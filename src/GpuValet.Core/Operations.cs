@@ -155,6 +155,7 @@ internal sealed class Operations
             case PowerOff.SettingsRefused: throw new Refused(Refusal.Failed, "The parked driver could not set its power settings");
             case PowerOff.Later: throw new Refused(Refusal.NotReady, "Windows started only moments ago");
         }
+        _w.Points.Reached(Points.Parked);
         WaitForExtraCycle(card.Gpu.Id, progress.Cancel);
         progress.At(ServiceState.Trial, OperationStep.MeasuringParked);
         Reading parked;

@@ -3,8 +3,14 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>GpuValetService</AssemblyName>
     <RootNamespace>GpuValet.Service</RootNamespace>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(GpuValetMachineTest)' == 'true'">
+    <DefineConstants>$(DefineConstants);MACHINE_TEST</DefineConstants>
+    <InformationalVersion>$(Version)-machinetest</InformationalVersion>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\GpuValet.Core\GpuValet.Core.csproj" />
+    <Reference Include="System.ServiceProcess" />
   </ItemGroup>
 </Project>

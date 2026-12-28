@@ -1,0 +1,361 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using GpuValet.Contracts;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace GpuValet.Core.Tests;
+
+/// <summary>What the service allows when, and what it notices by itself.</summary>
+[TestClass]
+public class ValetTests
+{
+    /// <summary>The table in contracts/README.md.</summary>
+    [TestMethod]
+    public void WhichCommandWorksWhen()
+    {
+        void Table(ServiceState state, Func<FakeWindows> make, params (Command, Refusal)[] answers)
+        {
+            foreach (var (command, want) in answers)
+            {
+                var v = make().Service();
+                Assert.AreEqual(state, v.GetStatus().State);
+                Assert.AreEqual(want, v.Do(command), $"{command} in {state}");
+            }
+        }
+        Table(ServiceState.Normal, () => new FakeWindows(), (Command.StartTrial, Refusal.None), (Command.Park, Refusal.None), (Command.PauseForUpdate, Refusal.None),
+            (Command.BringBack, Refusal.NothingToDo), (Command.CancelTrial, Refusal.NothingToDo));
+        Table(ServiceState.Parked, Helpers.Parked, (Command.BringBack, Refusal.None), (Command.PauseForUpdate, Refusal.None), (Command.Park, Refusal.NothingToDo),
+            (Command.CancelTrial, Refusal.NothingToDo), (Command.StartTrial, Refusal.NotReady));
+        Table(ServiceState.Replaced, Replaced, (Command.BringBack, Refusal.None), (Command.PauseForUpdate, Refusal.None), (Command.Park, Refusal.None), (Command.StartTrial, Refusal.NotReady));
+        Table(ServiceState.NeedsAttention, () => { var w = Helpers.Parked(); w.StateText = "{\"format\":9}"; return w; },
+            (Command.BringBack, Refusal.None), (Command.Park, Refusal.NotReady), (Command.StartTrial, Refusal.NotReady), (Command.PauseForUpdate, Refusal.NotReady));
+        // RestartNeeded: Rule08. Trial: CancellingAtAnyTimeBringsTheGpuBack. Parking and BringingBack: the next test.
+    }
+
+    [TestMethod]
+    public void OneOperationAtATime()
+    {
+        foreach (var command in new[] { Command.Park, Command.BringBack })
+        {
+            var w = command == Command.Park ? new FakeWindows() : Helpers.Parked();
+            Valet? v = null;
+            var asked = 0;
+            v = w.Service();
+            w.OnCall = c =>
+            {
+                Assert.AreEqual(command == Command.Park ? ServiceState.Parking : ServiceState.BringingBack, v.GetStatus().State);
+                foreach (var other in new[] { Command.Park, Command.BringBack, Command.StartTrial, Command.PauseForUpdate }) Assert.AreEqual(Refusal.Busy, v.Do(other));
+                foreach (var read in new[] { Command.GetStatus, Command.GetReadiness, Command.GetGpuUsers, Command.GetDiagnostics }) Assert.AreEqual(Refusal.None, v.Do(read), read.ToString());
+                asked++;
+                return null;
+            };
+            Assert.AreEqual(Refusal.None, v.Do(command));
+            Assert.IsTrue(asked > 0);
+            Assert.AreEqual(Outcome.Succeeded, v.GetStatus().LastOutcome);
+        }
+    }
+
+    [TestMethod]
+    public void AnOldConsentIsRefused()
+    {
+        var w = new FakeWindows();
+        Assert.AreEqual(Refusal.ConsentNeeded, w.Service().Handle(new Request(1, Command.StartTrial, Consent.Version - 1)).Refusal);
+        Assert.AreEqual(0, w.Events.Count);
+    }
+
+    [TestMethod]
+    public void ABuildWithoutADriverRefusesToSwitch()
+    {
+        Assert.AreEqual(SigningRoute.Test, Signing.Pins.OfThisBuild.Route, "tests must not run with a real driver");
+        var w = new FakeWindows { TheRoute = SigningRoute.Test };
+        var v = w.Service();
+        Assert.AreEqual(Refusal.SignatureProblem, v.Do(Command.Park));
+        Assert.AreEqual(Refusal.SignatureProblem, v.Do(Command.StartTrial));
+        Assert.AreEqual(0, w.Events.Count);
+        w = new FakeWindows { FilesOk = false };
+        Assert.AreEqual(Refusal.SignatureProblem, w.Service().Must(Command.Park, ServiceState.Normal).LastRefusal);
+        Assert.AreEqual(0, w.Events.Count, "altered files are noticed before anything changes");
+    }
+
+    [TestMethod]
+    public void FiveSecondsLieBetweenTwoOperations()
+    {
+        var w = new FakeWindows();
+        var v = w.Service();
+        v.Must(Command.Park, ServiceState.Parked);
+        var parked = w.Now;
+        double started = 0;
+        w.OnCall = _ => { if (started == 0) started = w.Now; return null; };
+        v.Must(Command.BringBack, ServiceState.Normal);
+        Assert.IsTrue(started - parked >= 5, $"{started - parked} s");
+    }
+
+    private static FakeWindows Replaced()
+    {
+        var w = Helpers.Parked();
+        NvidiaInstalls(w);
+        return w;
+    }
+
+    private static void NvidiaInstalls(FakeWindows w)
+    {
+        w.Store.Add("oem50.inf");
+        var gpu = w.Devs[FakeWindows.Gpu];
+        (gpu.Inf, gpu.Service, gpu.Running, gpu.Version, gpu.OwnInf) = ("oem50.inf", "nvlddmkm", "nvlddmkm", "32.0.15.8000", "oem50.inf");
+        gpu.D3cold.Clear();
+    }
+
+    [TestMethod]
+    public void AReplacedDriverIsNoticedAndCanBeParkedAgain()
+    {
+        var w = Helpers.Parked();
+        var v = w.Service();
+        NvidiaInstalls(w);
+        v.Poll();
+        Assert.AreEqual(ServiceState.Replaced, v.GetStatus().State);
+        v.Must(Command.Park, ServiceState.Parked);
+        Assert.AreEqual("oem50.inf", w.State().Devices.Last().Inf, "the new driver is the one to go back to");
+        v.Must(Command.BringBack, ServiceState.Normal);
+        w.IsClean();
+
+        w = Replaced();
+        w.Service().Must(Command.BringBack, ServiceState.Normal);
+        Assert.IsFalse(w.Store.Contains(FakeWindows.OurInf));
+        Assert.AreEqual("HDAudBus", w.Devs[FakeWindows.Audio].Running);
+    }
+
+    [TestMethod]
+    public void PauseReportsAnUpdateOnceItHasSettled()
+    {
+        var w = Helpers.Parked();
+        var v = w.Service();
+        var s = v.Must(Command.PauseForUpdate, ServiceState.Normal);
+        Assert.IsTrue(s.PausedForUpdate);
+        Assert.IsFalse(w.IsParked);
+        Assert.AreEqual(Refusal.NothingToDo, v.Do(Command.PauseForUpdate));
+
+        bool Finished(double after) { w.Now += after; v.Poll(); return v.GetStatus().UpdateFinished; }
+        Assert.IsFalse(Finished(3600), "nothing has changed yet");
+        w.Devs[FakeWindows.Gpu].Works = false;
+        Assert.IsFalse(Finished(60));
+        w.Devs[FakeWindows.Gpu].Works = true;
+        NvidiaInstalls(w);
+        Assert.IsFalse(Finished(1));
+        w.Devs[FakeWindows.Gpu].Version = "32.0.15.8001";      // the installer is not done yet
+        Assert.IsFalse(Finished(50));
+        Assert.IsFalse(Finished(50));
+        w.Devs[FakeWindows.Gpu].NeedsRestart = true;
+        Assert.IsFalse(Finished(60));
+
+        // The installer asked for a restart.
+        w.Restart(newWindows: true);
+        v = w.Service();
+        Assert.IsTrue(v.GetStatus().PausedForUpdate);
+        Assert.IsFalse(Finished(30));
+        Assert.IsTrue(Finished(61));
+        Assert.IsFalse(w.IsParked, "it never parks by itself");
+        w.Now = 1000;
+        s = v.Must(Command.Park, ServiceState.Parked);
+        Assert.IsFalse(s.PausedForUpdate || s.UpdateFinished);
+    }
+
+    [TestMethod]
+    public void APauseIsForgottenAfterAWeek()
+    {
+        var w = new FakeWindows();
+        var v = w.Service();
+        v.Must(Command.PauseForUpdate, ServiceState.Normal);
+        w.Now += 7 * 86400 - 100;
+        v.Poll();
+        Assert.IsTrue(v.GetStatus().PausedForUpdate);
+        w.Now += 200;
+        v.Poll();
+        Assert.IsFalse(v.GetStatus().PausedForUpdate);
+    }
+
+    [TestMethod]
+    public void SeesWhatRecoverDidOutsideTheService()
+    {
+        var w = Helpers.Parked();
+        w.FailAt = Points.RestoreStarted;
+        var v = w.Service();
+        v.Must(Command.BringBack, ServiceState.RestartNeeded);
+        w.FailAt = null;
+        Assert.AreEqual(0, Recovery.Run(w.World(), w));
+        Assert.AreEqual(ServiceState.Normal, Status.From(v.Handle(new Request(1, Command.GetStatus)).Data!).State);
+        w.IsClean();
+    }
+
+    [TestMethod]
+    public void FinishesWhatAnotherProgramLeftHalfWay()
+    {
+        var w = Helpers.Parked();
+        var v = w.Service();
+        w.CutAt = w.Steps + 4;
+        try { Recovery.Run(w.World(), w); } catch (PowerCut) { }      // the window of valetctl was closed
+        w.Dead = false;
+        w.CutAt = int.MaxValue;
+        Assert.AreEqual(Phase.BringingBack, w.State().Phase);
+        w.LockTaken = true;
+        v.Poll();
+        Assert.IsNotNull(w.StateText, "not while it is still at work");
+        w.LockTaken = false;
+        v.Poll();
+        Assert.AreEqual(ServiceState.Normal, v.GetStatus().State);
+        w.IsClean();
+    }
+
+    [TestMethod]
+    public void WaitsAtTheStartUntilAnotherProgramIsDone()
+    {
+        var w = Helpers.Parked();
+        w.StateText = w.StateText!.Replace("\"Parked\"", "\"Parking\"");
+        w.LockTaken = true;
+        var v = w.Service();
+        Assert.AreEqual(Refusal.Busy, v.Do(Command.Park));
+        Assert.IsTrue(w.IsParked);
+        w.LockTaken = false;
+        v.Poll();
+        Assert.AreEqual(ServiceState.Normal, v.GetStatus().State);
+        w.IsClean();
+    }
+
+    [TestMethod]
+    public void AfterAResumeTheGpuGetsTimeToTurnOff()
+    {
+        var w = Helpers.Parked();
+        var v = w.Service();
+        w.Now += 8 * 3600;
+        w.SlotDead = true;
+        v.Resumed();
+        Assert.AreEqual((ServiceState.Parked, ParkedDetail.TurningOff), (v.GetStatus().State, v.GetStatus().Parked));
+        w.SlotDead = false;
+        v.Poll();
+        Assert.AreEqual(ParkedDetail.Off, v.GetStatus().Parked);
+        w.SlotUnknown = true;
+        w.Now += 100;
+        v.Poll();
+        Assert.AreEqual(ParkedDetail.Unknown, v.GetStatus().Parked, "never off unless Windows says so");
+    }
+
+    [TestMethod]
+    public void StatusIsSentAfterEveryChangeOnly()
+    {
+        var w = new FakeWindows();
+        var v = w.Service();
+        var sent = new List<Status>();
+        v.StatusChanged += sent.Add;
+        v.Poll();
+        v.Poll();
+        Assert.AreEqual(0, sent.Count);
+        v.Poll(withBattery: true);
+        Assert.AreEqual((1, 6.0), (sent.Count, sent[0].Watts!.Value));
+        v.Must(Command.Park, ServiceState.Parked);
+        CollectionAssert.IsSubsetOf(new[] { OperationStep.Checking, OperationStep.WakingGpu, OperationStep.Preparing, OperationStep.SwappingDriver, OperationStep.WaitingForPowerOff },
+            sent.Select(s => s.Step).ToList());
+        Assert.IsTrue(sent.Where(s => s.Operation != OperationKind.None).All(s => s.SecondsLeft is >= 5 and <= 60));
+        Assert.AreEqual(ParkedDetail.Off, sent.Last().Parked);
+        Assert.AreEqual(sent[0].GpuName, sent.Last().GpuName, "not the name that the parked driver gives it");
+    }
+
+    [TestMethod]
+    public void NoBatteryValuesWhileTheTrialMeasures()
+    {
+        var w = new FakeWindows();
+        var v = w.Service();
+        var sent = new List<Status>();
+        v.StatusChanged += sent.Add;
+        w.OnSleep = x => { x.Percent = 41 + (int)x.Now % 50; v.Poll(withBattery: true); };
+        v.Must(Command.StartTrial, ServiceState.Normal);
+        Assert.IsTrue(sent.Count(s => s.Operation == OperationKind.Trial) < 15, $"{sent.Count} messages");
+        Assert.AreEqual(1, sent.Where(s => s.Operation == OperationKind.Trial).Select(s => s.BatteryPercent).Distinct().Count());
+    }
+
+    // ---------------------------------------------------------------- readiness, programs on the GPU
+
+    private static string Ready(Action<FakeWindows> set)
+    {
+        var w = new FakeWindows();
+        set(w);
+        var r = Readiness.From(w.Service().Handle(new Request(1, Command.GetReadiness)).Data!);
+        Assert.AreEqual(0, w.Events.Count, "the check changes nothing");
+        return string.Join(",", r.Items.Select(i => $"{i.Code}:{i.Severity}"));
+    }
+
+    [TestMethod]
+    public void ReadinessFindsEverything()
+    {
+        Assert.AreEqual("", Ready(_ => { }));
+        Assert.AreEqual("", Ready(w => { w.Devs[FakeWindows.Gpu].Class = "0302"; w.Devs.Remove(FakeWindows.Audio); }), "a GPU without a screen output, and without audio");
+        Assert.AreEqual("", Ready(w => w.Devs[FakeWindows.Audio].Service = w.Devs[FakeWindows.Audio].Running = "NVHDA"));
+        Assert.AreEqual("UsbControllerOnGpu:Notice", Ready(w => w.AddDevice(FakeWindows.Usb, "0C03", "USB", "usbxhci.inf", "USBXHCI")));
+        Assert.AreEqual("UnsupportedWindows:BlocksParking", Ready(w => w.WindowsOk = false));
+        Assert.AreEqual("NotLaptop:BlocksParking", Ready(w => w.Laptop = false));
+        Assert.AreEqual("NoNvidiaGpu:BlocksParking", Ready(w => w.Devs.Clear()));
+        Assert.AreEqual("SeveralNvidiaGpus:BlocksParking", Ready(w => w.AddDevice(@"PCI\VEN_10DE&DEV_2684&SUBSYS_1&REV_A1\9", "0300", "External", "oem7.inf", "nvlddmkm", "x")));
+        Assert.AreEqual("NotNvidiaDriver:BlocksParking", Ready(w => w.Devs[FakeWindows.Gpu].Service = "BasicDisplay"));
+        Assert.AreEqual("DeviceNotWorking:BlocksParking", Ready(w => w.Devs[FakeWindows.Audio].Works = false));
+        Assert.AreEqual("RestartPending:BlocksParking", Ready(w => w.Devs[FakeWindows.Audio].NeedsRestart = true));
+        Assert.AreEqual("OriginalPackageMissing:BlocksParking", Ready(w => w.Store.Remove(FakeWindows.NvInf)));
+        Assert.AreEqual("SmartAppControlOn:BlocksParking", Ready(w => w.Sac = true));
+        Assert.AreEqual("DisplayOnGpu:BlocksParking", Ready(w => w.Screens.Add(@"DISPLAY\X\1")));
+        Assert.AreEqual("OtherAppActive:BlocksParking", Ready(w => w.BladeEco = true));
+        Assert.AreEqual("DriverFilesChanged:BlocksParking", Ready(w => w.FilesOk = false));
+        Assert.AreEqual("RestartPending:Notice", Ready(w => w.RestartWanted = true));
+        Assert.AreEqual("JustStarted:BlocksTrial", Ready(w => w.Now = 329));
+        Assert.AreEqual("", Ready(w => w.Now = 330));
+        Assert.AreEqual("OnCharger:BlocksTrial", Ready(w => w.OnCharger = true));
+        Assert.AreEqual("BatteryLow:BlocksTrial", Ready(w => w.Percent = 39));
+        Assert.AreEqual("", Ready(w => w.Percent = 40));
+        Assert.AreEqual("BatteryUnreadable:BlocksTrial", Ready(w => w.HasBattery = false));
+        Assert.AreEqual("TaskManagerOpen:BlocksTrial", Ready(w => w.TaskManager = true));
+        Assert.AreEqual("TrialNeeded:Notice", Ready(w => w.TrialText = null));
+        Assert.AreEqual("AppsUsingGpu:BlocksParking", Ready(w => { w.GpuBusyAwake = true; w.Users.Add(new GpuUser(9, "game", false)); w.Users.Add(new GpuUser(4, "dwm", true)); }));
+        Assert.AreEqual("", Ready(w => { w.GpuBusyAwake = true; w.Users.Add(new GpuUser(4, "dwm", true)); }), "parts of Windows do not count");
+    }
+
+    [TestMethod]
+    public void AProgramOnTheGpuBlocksParkingAndTheTrial()
+    {
+        foreach (var command in new[] { Command.Park, Command.StartTrial })
+        {
+            var w = new FakeWindows { GpuBusyAwake = true };
+            w.Users.Add(new GpuUser(9, "game", false));
+            Assert.AreEqual(Refusal.GpuInUse, w.Service().Must(command, ServiceState.Normal).LastRefusal);
+            Assert.AreEqual(0, w.Events.Count);
+        }
+    }
+
+    [TestMethod]
+    public void ASleepingGpuIsNotWokenToAskWhoUsesIt()
+    {
+        var w = new FakeWindows();
+        w.Users.Add(new GpuUser(9, "game", false));
+        var users = GpuUsers.From(w.Service().Handle(new Request(1, Command.GetGpuUsers)).Data!);
+        Assert.AreEqual((true, 0, 0), (users.GpuAsleep, users.Users.Count, w.SmiRuns));
+        w.GpuBusyAwake = true;
+        users = GpuUsers.From(w.Service().Handle(new Request(1, Command.GetGpuUsers)).Data!);
+        Assert.AreEqual((false, "game", 9), (users.GpuAsleep, users.Users.Single().Name, users.Users.Single().ProcessId));
+    }
+
+    [TestMethod]
+    public void AHalfDescribedDeviceIsAnErrorAndNotLeftOut()
+    {
+        var w = new FakeWindows();
+        w.Devs[FakeWindows.Audio].Parent = "";
+        Assert.ThrowsException<Refused>(() => Card.Find(w));
+        Assert.AreEqual(Refusal.Failed, w.Service().Do(Command.GetReadiness));
+    }
+
+    [TestMethod]
+    public void ParksTheWholeCardAndNothingElse()
+    {
+        var w = new FakeWindows();
+        w.AddDevice(FakeWindows.Usb, "0C03", "USB", "usbxhci.inf", "USBXHCI");
+        w.AddDevice(@"PCI\VEN_10DE&DEV_1111&SUBSYS_1&REV_A1\8", "0403", "Other card", FakeWindows.AudioInf, "HDAudBus", "other slot");
+        w.Service().Must(Command.Park, ServiceState.Parked);
+        Assert.AreEqual("Audio,Usb,Gpu", string.Join(",", w.State().Devices.Select(d => d.Kind)));
+        Assert.AreEqual("HDAudBus", w.Devs[@"PCI\VEN_10DE&DEV_1111&SUBSYS_1&REV_A1\8"].Running);
+    }
+}

@@ -71,6 +71,7 @@ internal sealed class Valet
             {
                 case Command.GetStatus:
                 case Command.Subscribe:
+                    if (_started) Look();
                     ReadBattery();
                     return Reply.Accept(r.Id, GetStatus().ToFields());
                 case Command.GetReadiness: return Reply.Accept(r.Id, GetReadiness().ToFields());
@@ -324,6 +325,9 @@ internal sealed class Valet
     }
 
     // ---------------------------------------------------------------- watching
+
+    /// <summary>True if there is something that has to be watched closely, even if nobody looks.</summary>
+    public bool NeedsWatching { get { lock (_gate) return _running != null || _recoverLater || _state != ServiceState.Normal || _w.Pause.Load() != null; } }
 
     /// <summary>Every few seconds. Cheap, and wakes nothing.</summary>
     public void Poll(bool withBattery = false)
