@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using GpuValet.Contracts;
 
@@ -75,6 +77,18 @@ internal static class SafeFile
     private const int MaxBytes = 256 * 1024;
     private static readonly UTF8Encoding Utf8 = new(false, true);
 
+    private static readonly Lazy<bool> Elevated = new(() =>
+    {
+        using var me = WindowsIdentity.GetCurrent();
+        return !me.IsSystem && new WindowsPrincipal(me).IsInRole(WindowsBuiltInRole.Administrator);
+    });
+    private static FileSecurity OwnedByAdministrators()
+    {
+        var s = new FileSecurity();
+        s.SetOwner(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null));
+        return s;
+    }
+
     public static string? Read(string path)
     {
         try
@@ -97,6 +111,8 @@ internal static class SafeFile
             f.Write(bytes, 0, bytes.Length);
             f.Flush(flushToDisk: true);
         }
+        // valetctl recover runs as a person. What it writes must still count as ours when the service checks the folder.
+        if (Elevated.Value) File.SetAccessControl(temp, OwnedByAdministrators());
         // One call for both cases, and it returns once the change is on disk.
         if (!Windows.Native.MoveFileExW(temp, path, Windows.Native.MoveReplaceExisting | Windows.Native.MoveWriteThrough))
             throw new IOException("could not replace " + Path.GetFileName(path), new System.ComponentModel.Win32Exception());

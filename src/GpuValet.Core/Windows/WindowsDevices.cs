@@ -46,7 +46,7 @@ internal class WindowsDevices : IDevices
         if (string.IsNullOrEmpty(id) || Native.CM_Locate_DevNodeW(out var node, id, Native.LocatePhantom) != 0) return null;
         var d = new DeviceInfo
         {
-            Id = id, Name = Text(node, NameKey), HardwareIds = Texts(node, HardwareIdsKey), Parent = Text(node, ParentKey), Service = Text(node, ServiceKey),
+            Id = id, Name = Text(node, NameKey), HardwareIds = AllHardwareIds(id, Texts(node, HardwareIdsKey)), Parent = Text(node, ParentKey), Service = Text(node, ServiceKey),
             Inf = Text(node, InfKey), DriverVersion = Text(node, DriverVersionKey), Stack = Texts(node, StackKey), LocationPaths = Texts(node, LocationPathsKey),
             IdleStatus = Number(node, IdleStatusKey), Cycles = Number(node, CyclesKey),
         };
@@ -71,6 +71,7 @@ internal class WindowsDevices : IDevices
         return state is >= 1 and <= 4 ? state - 1 : -1;
     }
 
+    protected virtual IReadOnlyList<string> AllHardwareIds(string id, IReadOnlyList<string> hardwareIds) => hardwareIds;
     protected static IReadOnlyList<string> CompatibleIds(string id) =>
         Native.CM_Locate_DevNodeW(out var node, id, Native.LocatePhantom) == 0 ? Texts(node, CompatibleIdsKey) : Array.Empty<string>();
 
