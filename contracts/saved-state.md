@@ -15,6 +15,7 @@ code; this page is the contract, because the machine tests and support read the 
 | `devices[].kind` | `Gpu`, `Audio`, `Usb` or `Other` |
 | `devices[].inf`, `.service` | The original driver, as published on this PC (`oemNN.inf`), and its service |
 | `devices[].d3cold` | Registry keys that had `D3ColdSupported` before we changed anything |
+| `trust` | Certificates that we added to a store and have not removed yet: `store` and `thumbprint`. Empty outside a swap. Only these are removed, so that a certificate the user already trusted stays. |
 
 **Rules**
 

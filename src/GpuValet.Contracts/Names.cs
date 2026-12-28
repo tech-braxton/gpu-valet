@@ -37,6 +37,11 @@ public static class Names
     /// <summary>How many extra off/on cycles the driver has done.</summary>
     public const int DriverPropertyCycleCount = 3;
 
+    /// <summary>Held by the app while it runs, once per session.</summary>
+    public const string AppMutex = @"Local\GpuValet.App.v1";
+    /// <summary>Set by "GpuValet.exe --exit". The running app then exits, without questions.</summary>
+    public const string AppExitEvent = @"Local\GpuValet.App.Exit.v1";
+
     /// <summary>AppId of the installer.</summary>
     public const string InstallerAppId = "{335a6f4a-0429-49f0-8395-c5279423b59f}";
 }
