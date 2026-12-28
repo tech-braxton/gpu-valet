@@ -122,10 +122,12 @@ internal sealed class Engine
         for (var attempt = 0; attempt < 5; attempt++)
         {
             using var waker = _w.Pc.WakeGpu();
-            double start = _w.Clock.Seconds, exited = -1;
+            double start = _w.Clock.Seconds, exited = -1, before = start;
             var seen = false;
             while (_w.Clock.Seconds - start < perTry)
             {
+                if (_w.Clock.Seconds - before > perTry / 2) (start, seen) = (_w.Clock.Seconds, false);      // rule 9
+                before = _w.Clock.Seconds;
                 if (_w.Devices.PowerState(gpuId) == 0) seen = true;
                 if (waker.HasExited)
                 {

@@ -125,9 +125,9 @@ internal sealed class PipeServer : IDisposable
                 var request = Request.From(fields);
                 if (request.Command is Command.GetReadiness or Command.GetGpuUsers or Command.GetDiagnostics)
                 {
-                    // These can take seconds, and must not hold up a CancelTrial. One at a time is enough.
-                    if (!client.TakeSlow()) await client.SendAsync(Reply.Refuse(request.Id, Refusal.Busy).ToFields()).ConfigureAwait(false);
-                    else _ = AnswerSlowAsync(client, request);
+                    // These can take seconds, and must not hold up a CancelTrial. One after the other, and not without end.
+                    if (!client.Queue(() => AnswerSlowAsync(client, request)))
+                        await client.SendAsync(Reply.Refuse(request.Id, Refusal.Busy).ToFields()).ConfigureAwait(false);
                     continue;
                 }
                 if (request.Command == Command.Subscribe) client.Subscribed = true;      // first, so that no change is missed
@@ -162,7 +162,6 @@ internal sealed class PipeServer : IDisposable
             client.Dispose();
         }
         catch (Exception e) when (e is IOException or ObjectDisposedException or OperationCanceledException or InvalidOperationException) { }
-        finally { client.FreeSlow(); }
     }
 
     /// <summary>To everybody who subscribed. Never waits for them: whoever is slow gets only the newest.</summary>
@@ -194,7 +193,9 @@ internal sealed class PipeServer : IDisposable
         private readonly SemaphoreSlim _writing = new(1);
         private readonly Timer _deadline;
         private Fields? _newest;
-        private int _posting, _slow;
+        private const int MaxQueued = 4;
+        private Task _slow = Task.CompletedTask;
+        private int _posting, _queued;
         private bool _disposed;
         public Client(NamedPipeServerStream pipe, PipeLimits limits)
         {
@@ -206,8 +207,21 @@ internal sealed class PipeServer : IDisposable
         public uint Process;
         public volatile bool Subscribed;
 
-        public bool TakeSlow() => Interlocked.CompareExchange(ref _slow, 1, 0) == 0;
-        public void FreeSlow() => Interlocked.Exchange(ref _slow, 0);
+        /// <summary>False if too many wait already. Called by the reader of this connection only.</summary>
+        public bool Queue(Func<Task> work)
+        {
+            if (Volatile.Read(ref _queued) >= MaxQueued) return false;
+            Interlocked.Increment(ref _queued);
+            var before = _slow;
+            _slow = Task.Run(async () =>
+            {
+                try { await before.ConfigureAwait(false); }
+                catch (Exception) { }      // that was the one before
+                try { await work().ConfigureAwait(false); }
+                finally { Interlocked.Decrement(ref _queued); }
+            });
+            return true;
+        }
 
         public async Task<Fields?> ReadAsync()
         {

@@ -33,13 +33,13 @@ internal sealed class EngineLock : IEngineLock, IDisposable
     {
         foreach (var name in names ?? RealNames)
         {
-            var mutex = Open(name);
+            var mutex = Open(name, forTest: names != null);
             if (mutex == null) log.Write($"The lock {name} belongs to an ordinary user and is ignored");
             else _locks.Add(mutex);
         }
     }
 
-    private static Mutex? Open(string name)
+    private static Mutex? Open(string name, bool forTest)
     {
         var system = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
         var admins = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
@@ -51,7 +51,7 @@ internal sealed class EngineLock : IEngineLock, IDisposable
         catch (UnauthorizedAccessException) { return null; }        // ours and BladeEco's let SYSTEM and administrators in
         catch (WaitHandleCannotBeOpenedException) { return null; }  // something else has the name
         var owner = (SecurityIdentifier?)mutex.GetAccessControl().GetOwner(typeof(SecurityIdentifier));
-        if (owner != null && (owner == system || owner == admins || owner == WindowsIdentity.GetCurrent().User)) return mutex;
+        if (owner != null && (owner == system || owner == admins || forTest)) return mutex;
         mutex.Dispose();
         return null;
     }

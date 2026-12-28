@@ -17,7 +17,7 @@ internal static class RealWorld
 #if MACHINE_TEST
         IPoints points = new MachineTest.FilePoints(dataFolder, log);
         IDevices devices = new MachineTest.TestDevices(dataFolder);
-        IPc pc = new MachineTest.TestPc(dataFolder, log);
+        IPc pc = new MachineTest.TestPc(dataFolder, devices, log);
 #else
         IPoints points = new NoPoints();
         IDevices devices = new WindowsDevices();
@@ -28,7 +28,7 @@ internal static class RealWorld
             new PauseFile(dataFolder, log), package, new WindowsTrust(dataFolder), log, points)
         {
 #if MACHINE_TEST
-            Times = new TrialTimes { Settle = 1, Sample = 5, Max = 60 },
+            Times = new TrialTimes { WaitForSleep = 3, Settle = 1, Sample = 5, Max = 60 },
 #endif
         };
     }

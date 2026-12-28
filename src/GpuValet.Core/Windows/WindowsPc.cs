@@ -197,12 +197,15 @@ internal class WindowsPc : IPc
                 Watts = rate is > 0 and < 1_000_000 ? rate / 1000 : null,
             };
         }
+        catch (ManagementException e) when (e.ErrorCode is ManagementStatus.InvalidClass or ManagementStatus.NotSupported) { return null; }      // no battery
         catch (Exception e) when (e is ManagementException or COMException or UnauthorizedAccessException or InvalidCastException or NullReferenceException)
         {
-            _log.Write("The battery cannot be read: " + e.Message);
+            if (!_batteryFailed) _log.Write("The battery cannot be read: " + e.Message);      // once: this is asked every few seconds
+            _batteryFailed = true;
             return null;
         }
     }
+    private bool _batteryFailed;
 
     /// <summary>For the calling thread, so for as long as the operation runs. Whether the screen stays on is up to the app.</summary>
     public void KeepAwake(bool on) => Native.SetThreadExecutionState(on ? 0x80000001 : 0x80000000);      // ES_CONTINUOUS, ES_SYSTEM_REQUIRED

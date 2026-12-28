@@ -203,9 +203,12 @@ public class SigningTests
     private void MakeCatalog(string path)
     {
         File.Delete(path);
-        using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
-            Windows.Native.System32(@"WindowsPowerShell\v1.0\powershell.exe"), $"-NoProfile -Command New-FileCatalog -Path '{Installed}' -CatalogFilePath '{path}' -CatalogVersion 2") { UseShellExecute = false })!;
+        var start = new System.Diagnostics.ProcessStartInfo(Windows.Native.System32(@"WindowsPowerShell\v1.0\powershell.exe"),
+            $"-NoProfile -Command New-FileCatalog -Path '{Installed}' -CatalogFilePath '{path}' -CatalogVersion 2") { UseShellExecute = false, RedirectStandardError = true };
+        start.EnvironmentVariables.Remove("PSModulePath");      // inherited from a newer PowerShell, it hides the modules of this one
+        using var p = System.Diagnostics.Process.Start(start)!;
+        var error = p.StandardError.ReadToEnd();
         p.WaitForExit();
-        Assert.IsTrue(File.Exists(path), "no catalog was made");
+        Assert.IsTrue(File.Exists(path), "no catalog was made: " + error);
     }
 }

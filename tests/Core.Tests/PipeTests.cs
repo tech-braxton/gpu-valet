@@ -252,13 +252,13 @@ public class PipeTests
         using var go = new ManualResetEventSlim();
         Server(r => { if (r.Command == Command.GetReadiness) go.Wait(); return Reply.Accept(r.Id); });
         var c = await Connect();
-        await Frame.WriteAsync(c, new Request(1, Command.GetReadiness).ToFields());
-        await Frame.WriteAsync(c, new Request(2, Command.GetGpuUsers).ToFields());
-        var second = (await Read(c))!;
-        Assert.AreEqual((2, Refusal.Busy), (second.Id!.Value, second.Refusal));
-        await Frame.WriteAsync(c, new Request(3, Command.CancelTrial).ToFields());
-        Assert.AreEqual(3, (await Read(c))!.Id);
+        for (var i = 1; i <= 4; i++) await Frame.WriteAsync(c, new Request(i, i == 1 ? Command.GetReadiness : Command.GetGpuUsers).ToFields());
+        await Frame.WriteAsync(c, new Request(5, Command.GetReadiness).ToFields());
+        var tooMany = (await Read(c))!;
+        Assert.AreEqual((5, Refusal.Busy), (tooMany.Id!.Value, tooMany.Refusal));
+        await Frame.WriteAsync(c, new Request(6, Command.CancelTrial).ToFields());
+        Assert.AreEqual(6, (await Read(c))!.Id);
         go.Set();
-        Assert.AreEqual(1, (await Read(c))!.Id);
+        for (var i = 1; i <= 4; i++) Assert.AreEqual((i, true), ((await Read(c))!.Id!.Value, true), "in order");
     }
 }

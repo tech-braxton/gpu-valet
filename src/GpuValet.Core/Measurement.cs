@@ -8,7 +8,7 @@ namespace GpuValet.Core;
 /// <summary>How long the trial measures. Only the machine-test build uses other values.</summary>
 internal sealed class TrialTimes
 {
-    public double Settle = 10, Sample = 60, Max = 240;
+    public double WaitForSleep = 45, Settle = 10, Sample = 60, Max = 240;
 }
 
 internal sealed class Reading
@@ -92,7 +92,7 @@ internal sealed class Measurement
     /// </summary>
     public Reading Normal(Card card, CancellationToken cancel)
     {
-        for (var i = 0; i < 45; i++)
+        for (var i = 0; i < _w.Times.WaitForSleep; i++)
         {
             cancel.ThrowIfCancellationRequested();
             if (_w.Devices.PowerState(card.Gpu.Id) == 3)
