@@ -15,8 +15,8 @@ What the parts of GPU Valet agree on. **Changes go through the coordinator**, wh
 
 ## A conversation
 
-1. The client connects, and checks that the process at the other end is the `GpuValet` service: the process ID from
-   `GetNamedPipeServerProcessId` must be the one that the Service Control Manager reports.
+1. The client connects with `PipeClient.ConnectToServiceAsync`. It asks for no more rights than it gets, and checks that the process at
+   the other end is the `GpuValet` service. Do not open the pipe in any other way.
 2. It sends requests. Each gets one reply with the same `id`. A message that cannot be read gets `BadRequest` without an
    `id`, and then the service closes the connection.
 3. `StartTrial`, `CancelTrial`, `Park`, `BringBack` and `PauseForUpdate` are answered at once. *Accepted* only means started.
@@ -24,6 +24,11 @@ What the parts of GPU Valet agree on. **Changes go through the coordinator**, wh
 4. After `Subscribe`, the reply holds the current status. A new status follows after every change, and with new battery values
    at most every 5 seconds. None are sent for battery values while a trial measures.
 5. Operations do not belong to a connection. They go on if the client goes away.
+
+**Limits:** 16 connections, 4 for each process. A message has to be complete within 5 seconds after it began, and a client has 5
+seconds to take what the service sends. Without `Subscribe`, a connection is closed after 2 idle minutes.
+
+While parked, `GetReadiness` never wakes the GPU. `TrialNeeded` is only a `Notice` there, as it does not block the trial.
 
 `Subscribe` events and replies can arrive in any order. Only a reply has an `id`.
 

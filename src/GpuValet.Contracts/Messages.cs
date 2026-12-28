@@ -94,6 +94,9 @@ public sealed class Status
     /// <summary>A new NVIDIA driver is installed and working, so the app can offer to park again.</summary>
     public bool UpdateFinished { get; set; }
 
+    /// <summary>While parked: the original NVIDIA package is no longer on this PC, so the GPU cannot simply be brought back.</summary>
+    public bool OriginalDriverMissing { get; set; }
+
     public bool? OnCharger { get; set; }
     public int? BatteryPercent { get; set; }
     /// <summary>What the battery gives now. Null on the charger, or if it cannot be read.</summary>
@@ -109,6 +112,7 @@ public sealed class Status
         .Set("gpuName", GpuName).Set("trialPassed", TrialPassed).Set("verdict", Verdict)
         .Set("trialNormalWatts", TrialNormalWatts).Set("trialParkedWatts", TrialParkedWatts)
         .Set("pausedForUpdate", PausedForUpdate).Set("updateFinished", UpdateFinished)
+        .Set("originalDriverMissing", OriginalDriverMissing)
         .Set("onCharger", OnCharger).Set("batteryPercent", BatteryPercent).Set("watts", Watts)
         .Set("serviceVersion", ServiceVersion).Set("signing", Signing);
 
@@ -121,6 +125,7 @@ public sealed class Status
         GpuName = f.OptionalText("gpuName"), TrialPassed = f.Bool("trialPassed"), Verdict = f.Enum<TrialVerdict>("verdict"),
         TrialNormalWatts = f.OptionalNumber("trialNormalWatts"), TrialParkedWatts = f.OptionalNumber("trialParkedWatts"),
         PausedForUpdate = f.Bool("pausedForUpdate"), UpdateFinished = f.Bool("updateFinished"),
+        OriginalDriverMissing = f.Bool("originalDriverMissing"),
         OnCharger = f.Has("onCharger") ? f.Bool("onCharger") : null,
         BatteryPercent = f.OptionalInt("batteryPercent"), Watts = f.OptionalNumber("watts"),
         ServiceVersion = f.Text("serviceVersion"), Signing = f.Enum<SigningRoute>("signing"),

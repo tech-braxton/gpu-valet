@@ -44,7 +44,7 @@ public class ContractTests
             State = ServiceState.Parked, Parked = ParkedDetail.Off, Operation = OperationKind.Trial, Step = OperationStep.MeasuringParked,
             SecondsLeft = 90, LastOperation = OperationKind.Park, LastOutcome = Outcome.Failed, LastRefusal = Refusal.GpuInUse,
             LastFinished = new DateTime(2026, 12, 28, 1, 2, 3, 456, DateTimeKind.Utc), GpuName = "GPU \"ü\" \\ 名", TrialPassed = true,
-            Verdict = TrialVerdict.Works, TrialNormalWatts = 6, TrialParkedWatts = 3.9, PausedForUpdate = true, UpdateFinished = true,
+            Verdict = TrialVerdict.Works, TrialNormalWatts = 6, TrialParkedWatts = 3.9, PausedForUpdate = true, UpdateFinished = true, OriginalDriverMissing = true,
             OnCharger = false, BatteryPercent = 71, Watts = 4.25, ServiceVersion = "0.1.0", Signing = SigningRoute.PublicCertificate,
         };
         var reply = Reply.From(await OverTheWire(Reply.Event(sent).ToFields()));
