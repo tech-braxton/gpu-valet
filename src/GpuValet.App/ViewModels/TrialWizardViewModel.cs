@@ -199,7 +199,7 @@ public sealed class TrialWizardViewModel : ObservableObject
         private set => SetProperty(ref _stepProgressPercent, value);
     }
 
-    public CopyMessage VerdictMessage => AppCopy.ForTrialVerdict(_verdict, _trialNormalWatts, _trialParkedWatts);
+    public CopyMessage VerdictMessage => AppCopy.ForTrialVerdict(_verdict, _trialNormalWatts, _trialParkedWatts, _serviceState);
     public TrialVerdict Verdict => _verdict;
 
     public CopyMessage? ErrorBanner
@@ -247,6 +247,7 @@ public sealed class TrialWizardViewModel : ObservableObject
         SigningRoute = status.Signing;
         _trialNormalWatts = status.TrialNormalWatts;
         _trialParkedWatts = status.TrialParkedWatts;
+        OnPropertyChanged(nameof(VerdictMessage));
 
         if (status.State == ServiceState.Trial)
         {
@@ -314,6 +315,10 @@ public sealed class TrialWizardViewModel : ObservableObject
                 ApplyReadiness(readiness);
             }
         }
+        catch (TimeoutException)
+        {
+            ErrorBanner = AppCopy.ForCommandTimeout("Checking readiness");
+        }
         catch
         {
             ErrorBanner = AppCopy.ForDisconnected(connecting: false);
@@ -366,6 +371,10 @@ public sealed class TrialWizardViewModel : ObservableObject
                 StepText = AppCopy.ForOperationStep(OperationKind.Trial, OperationStep.Checking);
             }
         }
+        catch (TimeoutException)
+        {
+            ErrorBanner = AppCopy.ForCommandTimeout("Starting the trial");
+        }
         catch
         {
             ErrorBanner = AppCopy.ForDisconnected(connecting: false);
@@ -389,6 +398,10 @@ public sealed class TrialWizardViewModel : ObservableObject
             {
                 ErrorBanner = AppCopy.ForRefusal(refusal);
             }
+        }
+        catch (TimeoutException)
+        {
+            ErrorBanner = AppCopy.ForCommandTimeout("Cancelling the trial");
         }
         catch
         {

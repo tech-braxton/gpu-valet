@@ -41,15 +41,23 @@ public sealed class HelpViewModel : ObservableObject
     public RelayCommand OpenCompatibilityReportCommand { get; }
     public RelayCommand OpenStartupSettingsCommand { get; }
 
-    public string RecoveryCommandText => "valetctl recover";
+    public string RecoveryCommandText { get; } = BuildRecoveryCommand();
 
     public string[] RecoverySteps { get; } =
     {
         "1. If the laptop froze, hold the power button for 10 seconds, then turn it back on. GPU Valet brings the GPU back automatically within 2 minutes.",
         "2. If Windows is running and the GPU did not come back, select Bring back GPU in GPU Valet.",
-        "3. If the GPU Valet service is stopped or unreachable, open Windows Terminal as administrator and run: valetctl recover",
-        "4. Restart Windows if prompted, then run valetctl recover once more to confirm the original NVIDIA driver is active.",
+        $"3. If the GPU Valet service is stopped or unreachable, open Terminal (Admin) and run: {BuildRecoveryCommand()}",
+        "4. If prompted to restart, choose Restart (not Shut down), then run that command once more to confirm the original NVIDIA driver is active.",
     };
+
+    internal static string BuildRecoveryCommand()
+    {
+        var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        if (string.IsNullOrWhiteSpace(programFiles)) programFiles = @"C:\Program Files";
+        var valetctlPath = Path.Combine(programFiles, Names.ProgramFolder, "valetctl.exe");
+        return $"& \"{valetctlPath}\" recover";
+    }
 
     public bool IsLoadingDiagnostics
     {
@@ -151,6 +159,10 @@ public sealed class HelpViewModel : ObservableObject
             {
                 ApplyDiagnostics(diagnostics);
             }
+        }
+        catch (TimeoutException)
+        {
+            ErrorBanner = AppCopy.ForCommandTimeout("Loading diagnostics");
         }
         catch
         {

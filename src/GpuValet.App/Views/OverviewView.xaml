@@ -3,27 +3,6 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              AutomationProperties.Name="Overview">
     <StackPanel>
-        <!-- Original driver missing alert (when parked and stored NVIDIA driver disappeared) -->
-        <Border Style="{StaticResource CardBorderStyle}"
-                BorderBrush="{DynamicResource BadgeErrorFgBrush}"
-                Background="{DynamicResource BadgeErrorBgBrush}"
-                Visibility="{Binding ShowOriginalDriverMissingBanner, Converter={StaticResource BoolToVis}}">
-            <StackPanel>
-                <TextBlock Text="{Binding OriginalDriverMissingCopy.Title}"
-                           Style="{StaticResource SubheadingTextStyle}"
-                           Foreground="{DynamicResource BadgeErrorFgBrush}" />
-                <TextBlock Text="{Binding OriginalDriverMissingCopy.Detail}"
-                           Style="{StaticResource BodyTextStyle}"
-                           Foreground="{DynamicResource BadgeErrorFgBrush}"
-                           Margin="0,6,0,0" />
-                <TextBlock Text="{Binding OriginalDriverMissingCopy.NextStep}"
-                           Style="{StaticResource BodyTextStyle}"
-                           FontWeight="SemiBold"
-                           Foreground="{DynamicResource BadgeErrorFgBrush}"
-                           Margin="0,6,0,0" />
-            </StackPanel>
-        </Border>
-
         <!-- Refusal or last-outcome banner -->
         <Border Style="{StaticResource CardBorderStyle}"
                 BorderBrush="{DynamicResource BadgeWarningFgBrush}"
@@ -130,11 +109,13 @@
                     <Button Content="Apps using GPU"
                             Style="{StaticResource SecondaryButtonStyle}"
                             Command="{Binding OpenGpuUsersCommand}"
+                            Visibility="{Binding ShowGpuUsersAndReadinessActions, Converter={StaticResource BoolToVis}}"
                             Margin="0,0,8,8"
                             AutomationProperties.Name="Apps using GPU" />
                     <Button Content="Check readiness"
                             Style="{StaticResource SecondaryButtonStyle}"
                             Command="{Binding CheckReadinessCommand}"
+                            Visibility="{Binding ShowGpuUsersAndReadinessActions, Converter={StaticResource BoolToVis}}"
                             Margin="0,0,8,8"
                             AutomationProperties.Name="Check readiness" />
                 </WrapPanel>

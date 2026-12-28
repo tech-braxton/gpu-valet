@@ -28,16 +28,16 @@ Use this if GPU Valet says **Disconnected** or **Needs attention**.
 
 1. Right-click the **Start** button.
 2. Select **Terminal (Admin)** and approve the prompt.
-3. Type this command and press Enter:
+3. Paste this PowerShell command and press Enter:
 
-```text
-valetctl recover
+```powershell
+& "C:\Program Files\GPU Valet\valetctl.exe" recover
 ```
 
 4. Wait for it to finish.
-5. If it asks for a restart, choose **Restart** in the Start menu, then run `valetctl recover` one more time after signing in.
+5. If it asks for a restart, choose **Restart** in the Start menu, then run that same command once more after signing in.
 
-`valetctl recover` works even when the GPU Valet service is stopped or the saved state file is missing.
+This works even when the GPU Valet service is stopped or the saved state file is missing.
 
 ---
 
@@ -48,24 +48,30 @@ If GPU Valet says the original NVIDIA driver is no longer on your PC:
 1. Download the NVIDIA driver from NVIDIA or your laptop maker's support site.
 2. Run the NVIDIA installer.
 3. Choose **Restart** in the Start menu.
-4. Open GPU Valet or run `valetctl recover` to confirm everything is back to normal.
+4. Open GPU Valet or run `& "C:\Program Files\GPU Valet\valetctl.exe" recover` in **Terminal (Admin)** to confirm everything is back to normal.
 
 ---
 
-## 5. Last resort: Windows Safe Mode
+## 5. Last resort: Windows Safe Mode (by hand)
 
-If Windows itself will not boot normally:
+If Windows itself will not boot normally, recover the driver by hand in Safe Mode.
+
+> **BitLocker note:** Starting Safe Mode may ask for your BitLocker recovery key. Have it ready before continuing (`aka.ms/myrecoverykey`).
 
 1. Turn the laptop off and on **3 times** as Windows starts to open **Automatic Repair**.
 2. Go to **Advanced options > Troubleshoot > Advanced options > Startup Settings > Restart**.
 3. Press **4** (or **F4**) for **Safe Mode**.
-4. Sign in, open **Terminal (Admin)**, and run:
+4. Sign in and open **Device Manager**.
+5. Expand **System devices**.
+6. Right-click **NVIDIA GPU (parked by GPU Valet)** > **Uninstall device**, tick **Attempt to remove the driver for this device**, and confirm.
+7. Do the same for **NVIDIA GPU audio (parked by GPU Valet)** (and any other parked NVIDIA device listed under **System devices**).
+8. In Device Manager, choose **Action > Scan for hardware changes**.
+9. Choose **Restart** in the Start menu to boot back into normal Windows.
+10. Once back in normal Windows, open **Terminal (Admin)** and run:
 
-```text
-valetctl recover
+```powershell
+& "C:\Program Files\GPU Valet\valetctl.exe" recover
 ```
-
-5. Restart Windows normally.
 
 ---
 

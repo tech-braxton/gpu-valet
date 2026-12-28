@@ -15,19 +15,26 @@ public sealed class GpuUserItemViewModel : ObservableObject
     private bool _isSelected;
     private readonly Action _selectionChanged;
 
-    public GpuUserItemViewModel(GpuUser user, Action selectionChanged)
+    public GpuUserItemViewModel(GpuUser user, ProcessTarget target, Action selectionChanged)
     {
         User = user ?? throw new ArgumentNullException(nameof(user));
+        Target = target ?? throw new ArgumentNullException(nameof(target));
         _selectionChanged = selectionChanged ?? throw new ArgumentNullException(nameof(selectionChanged));
         _isSelected = false; // Nothing is ticked at first.
     }
 
     public GpuUser User { get; }
+    public ProcessTarget Target { get; }
     public int ProcessId => User.ProcessId;
     public string Name => User.Name;
     public bool IsSystem => User.System;
-    public bool CanSelect => !User.System;
-    public string KindLabel => User.System ? "Windows system process (cannot be closed here)" : "App";
+    public bool CanSelect => !User.System && Target.CanCloseInCurrentSession;
+
+    public string KindLabel => User.System
+        ? "Windows system process (cannot be closed here)"
+        : Target.CanCloseInCurrentSession
+            ? "App"
+            : "Running in another session or under another account (cannot be closed here)";
 
     public bool IsSelected
     {
@@ -83,6 +90,15 @@ public sealed class GpuUsersViewModel : ObservableObject
         private set
         {
             if (SetProperty(ref _isLoading, value)) RefreshCommandStates();
+        }
+    }
+
+    public bool IsClosing
+    {
+        get => _isClosing;
+        private set
+        {
+            if (SetProperty(ref _isClosing, value)) RefreshCommandStates();
         }
     }
 
@@ -151,7 +167,13 @@ public sealed class GpuUsersViewModel : ObservableObject
 
         foreach (var u in data.Users)
         {
-            Users.Add(new GpuUserItemViewModel(u, RefreshCommandStates));
+            var target = _processCloser.InspectProcess(u.ProcessId, u.Name, u.System);
+            // Do not offer programs belonging to other users or sessions for closing.
+            if (!u.System && !target.CanCloseInCurrentSession)
+            {
+                continue;
+            }
+            Users.Add(new GpuUserItemViewModel(u, target, RefreshCommandStates));
         }
 
         if (data.GpuAsleep)
@@ -160,9 +182,9 @@ public sealed class GpuUsersViewModel : ObservableObject
         }
         else if (Users.Count == 0)
         {
-            StatusMessage = "No apps are currently using the NVIDIA GPU.";
+            StatusMessage = "No apps in your session are currently using the NVIDIA GPU.";
         }
-        else if (Users.All(u => u.IsSystem))
+        else if (Users.All(u => !u.CanSelect))
         {
             StatusMessage = "Only Windows system processes are listed. Windows manages these automatically.";
         }
@@ -191,6 +213,10 @@ public sealed class GpuUsersViewModel : ObservableObject
                 ApplyUsers(users);
             }
         }
+        catch (TimeoutException)
+        {
+            ErrorBanner = AppCopy.ForCommandTimeout("Checking apps using the GPU");
+        }
         catch
         {
             ErrorBanner = AppCopy.ForDisconnected(connecting: false);
@@ -206,12 +232,13 @@ public sealed class GpuUsersViewModel : ObservableObject
         var selected = Users.Where(u => u.CanSelect && u.IsSelected).ToList();
         if (selected.Count == 0) return;
 
-        _isClosing = true;
+        IsClosing = true;
         ErrorBanner = null;
-        RefreshCommandStates();
+        var waitSeconds = Math.Max(1, (int)Math.Round(_processCloser.GracefulWaitPeriod.TotalSeconds));
+        StatusMessage = $"Asking selected apps to close normally... An app may be asking you to save your work. Waiting up to {waitSeconds} seconds.";
         try
         {
-            var result = await _processCloser.RequestGracefulCloseAsync(selected.Select(s => s.ProcessId).ToList());
+            var result = await _processCloser.RequestGracefulCloseAsync(selected.Select(s => s.Target).ToList());
             foreach (var closedPid in result.ClosedPids)
             {
                 var item = Users.FirstOrDefault(u => u.ProcessId == closedPid);
@@ -228,8 +255,8 @@ public sealed class GpuUsersViewModel : ObservableObject
             if (_pendingForceItems.Count > 0)
             {
                 var names = string.Join(", ", _pendingForceItems.Select(i => i.Name));
-                ForceWarningText = $"These apps did not close normally: {names}. Force-closing them can lose unsaved work. Save your work in those apps first, or choose Force close.";
-                StatusMessage = "Waiting for your choice before forcing apps to close.";
+                ForceWarningText = $"These apps did not close normally: {names}. One of them may be asking whether to save changes. Force-closing them can lose unsaved work.";
+                StatusMessage = "Choose Keep apps open to save your work first, or Force close.";
             }
             else
             {
@@ -239,8 +266,7 @@ public sealed class GpuUsersViewModel : ObservableObject
         }
         finally
         {
-            _isClosing = false;
-            RefreshCommandStates();
+            IsClosing = false;
         }
     }
 
@@ -248,12 +274,11 @@ public sealed class GpuUsersViewModel : ObservableObject
     {
         if (_pendingForceItems.Count == 0) return;
 
-        _isClosing = true;
-        RefreshCommandStates();
+        IsClosing = true;
         try
         {
             var toForce = _pendingForceItems.Where(i => i.CanSelect).ToList();
-            var result = await _processCloser.ForceCloseAsync(toForce.Select(i => i.ProcessId).ToList());
+            var result = await _processCloser.ForceCloseAsync(toForce.Select(i => i.Target).ToList());
 
             foreach (var closedPid in result.ClosedPids)
             {
@@ -275,8 +300,7 @@ public sealed class GpuUsersViewModel : ObservableObject
         }
         finally
         {
-            _isClosing = false;
-            RefreshCommandStates();
+            IsClosing = false;
         }
     }
 
@@ -296,7 +320,7 @@ public sealed class GpuUsersViewModel : ObservableObject
             item.IsSelected = true;
             _pendingForceItems.Add(item);
         }
-        ForceWarningText = $"These apps did not close normally: {appNames}. Force-closing them can lose unsaved work. Save your work in those apps first, or choose Force close.";
+        ForceWarningText = $"These apps did not close normally: {appNames}. One of them may be asking whether to save changes. Force-closing them can lose unsaved work.";
         RefreshCommandStates();
     }
 

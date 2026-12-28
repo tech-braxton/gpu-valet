@@ -9,7 +9,7 @@ Every laptop model handles GPU power differently. The firmware pre-check (*Looks
 ## Before you start
 
 1. **Save your work and close other programs.** Switching graphics drivers carries a small risk of a freeze.
-2. **Unplug the charger.** Your battery should be above 30%.
+2. **Unplug the charger.** Your battery should be at least 40%.
 3. **Disconnect external monitors** plugged into the NVIDIA GPU.
 4. **Close Task Manager** and any GPU-monitoring apps (they keep waking the GPU and spoil the reading).
 5. **Unplug devices on any NVIDIA USB-C port**, if your laptop has one.

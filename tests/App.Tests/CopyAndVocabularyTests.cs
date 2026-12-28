@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using GpuValet.App.Copy;
+using GpuValet.App.ViewModels;
 using GpuValet.Contracts;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -35,11 +37,11 @@ public class CopyAndVocabularyTests
                     }
                 }
 
-                var missing = AppCopy.ForState(ServiceState.Parked, ParkedDetail.Off, true, false, false, originalDriverMissing: true);
-                AssertValidCopy(missing, "Parked+OriginalDriverMissing");
-                StringAssert.Contains(missing.Title.ToLowerInvariant(), "missing");
-                StringAssert.Contains(missing.NextStep.ToLowerInvariant(), "nvidia");
-                StringAssert.Contains(missing.Detail.ToLowerInvariant(), "not be enough");
+                var missingParked = AppCopy.ForState(ServiceState.Parked, ParkedDetail.Off, true, false, false, originalDriverMissing: true);
+                AssertValidCopy(missingParked, "Parked+OriginalDriverMissing");
+                StringAssert.Contains(missingParked.Title.ToLowerInvariant(), "missing");
+                StringAssert.Contains(missingParked.NextStep.ToLowerInvariant(), "nvidia");
+                StringAssert.Contains(missingParked.Detail.ToLowerInvariant(), "not be enough");
             }
             else
             {
@@ -55,6 +57,11 @@ public class CopyAndVocabularyTests
                 }
             }
         }
+
+        var missingReplaced = AppCopy.ForState(ServiceState.Replaced, ParkedDetail.None, true, false, false, originalDriverMissing: true);
+        AssertValidCopy(missingReplaced, "Replaced+OriginalDriverMissing");
+        StringAssert.Contains(missingReplaced.Title.ToLowerInvariant(), "missing");
+        StringAssert.Contains(missingReplaced.Detail.ToLowerInvariant(), "not be enough");
     }
 
     [TestMethod]
@@ -74,6 +81,12 @@ public class CopyAndVocabularyTests
                 StringAssert.Contains(msg.Detail, "Shut down");
                 StringAssert.Contains(msg.Detail, "Fast Startup");
             }
+
+            if (refusal == Refusal.Failed)
+            {
+                Assert.IsFalse(msg.Detail.IndexOf("restored", StringComparison.OrdinalIgnoreCase) >= 0,
+                    "Refusal.Failed must not claim the GPU was restored when the app does not know.");
+            }
         }
     }
 
@@ -84,7 +97,55 @@ public class CopyAndVocabularyTests
         {
             var msg = AppCopy.ForReadiness(new ReadinessItem(code, Severity.BlocksParking, "SampleItem"));
             AssertValidCopy(msg, $"Readiness={code}");
+
+            if (code == ReadinessCode.SmartAppControlOn)
+            {
+                Assert.IsFalse(msg.NextStep.IndexOf("Windows Security", StringComparison.OrdinalIgnoreCase) >= 0,
+                    "Smart App Control message must not suggest changing Windows Security settings.");
+                StringAssert.Contains(msg.NextStep.ToLowerInvariant(), "do not turn off");
+            }
+
+            if (code == ReadinessCode.BatteryLow)
+            {
+                StringAssert.Contains(msg.NextStep, "40%");
+                Assert.IsFalse(msg.NextStep.Contains("30%"));
+            }
         }
+    }
+
+    [TestMethod]
+    public void TrialVerdictRefusalFailedAndReplacedExitDoNotMakeFalseClaims()
+    {
+        foreach (TrialVerdict verdict in new[] { TrialVerdict.Works, TrialVerdict.DoesNotWork, TrialVerdict.Unclear, TrialVerdict.NoAnswer })
+        {
+            foreach (var badState in new[] { ServiceState.RestartNeeded, ServiceState.NeedsAttention })
+            {
+                var msg = AppCopy.ForTrialVerdict(verdict, 15.2, 6.1, badState);
+                AssertValidCopy(msg, $"Verdict={verdict}, State={badState}");
+                Assert.IsFalse(msg.Detail.IndexOf("came back normally", StringComparison.OrdinalIgnoreCase) >= 0,
+                    $"Must not claim came back normally in state {badState}: {msg.Detail}");
+                Assert.IsFalse(msg.Detail.IndexOf("is back to normal", StringComparison.OrdinalIgnoreCase) >= 0,
+                    $"Must not claim back to normal in state {badState}: {msg.Detail}");
+            }
+
+            var normalMsg = AppCopy.ForTrialVerdict(verdict, 15.2, 6.1, ServiceState.Normal);
+            Assert.IsFalse(normalMsg.Detail.IndexOf("hours", StringComparison.OrdinalIgnoreCase) >= 0,
+                $"Trial verdict must not promise hours of battery life: {normalMsg.Detail}");
+        }
+
+        // Refusal.Failed must not claim the GPU was restored.
+        var failed = AppCopy.ForRefusal(Refusal.Failed);
+        Assert.IsFalse(failed.Detail.IndexOf("restored your gpu", StringComparison.OrdinalIgnoreCase) >= 0);
+
+        // Exit prompt in Replaced state must not claim the GPU will stay parked.
+        var client = new StubServiceClient();
+        using var vm = new MainViewModel(client, new StubScreenAwakeController(), new StubProcessCloser(), new StubExternalLauncher(), dispatch: a => a());
+        client.EmitStatus(new Status { State = ServiceState.Replaced, TrialPassed = true, ServiceVersion = "0.1.0" });
+        var prompt = vm.EvaluateUserExitPrompt(forcedByExitSignal: false);
+        Assert.AreEqual(ExitPromptKind.ConfirmWhileReplaced, prompt);
+        var text = vm.GetExitPromptMessage(prompt);
+        Assert.IsFalse(text.IndexOf("will stay parked", StringComparison.OrdinalIgnoreCase) >= 0,
+            "Exit prompt in Replaced state must not say the GPU will stay parked.");
     }
 
     [TestMethod]
@@ -99,7 +160,7 @@ public class CopyAndVocabularyTests
 
         foreach (TrialVerdict verdict in Enum.GetValues(typeof(TrialVerdict)))
         {
-            var msg = AppCopy.ForTrialVerdict(verdict, 15.2, 6.1);
+            var msg = AppCopy.ForTrialVerdict(verdict, 15.2, 6.1, ServiceState.Normal);
             AssertValidCopy(msg, $"TrialVerdict={verdict}");
             Assert.IsFalse(msg.Detail.IndexOf("hours", StringComparison.OrdinalIgnoreCase) >= 0,
                 $"Trial verdict must not promise hours of battery life: {msg.Detail}");
@@ -118,6 +179,49 @@ public class CopyAndVocabularyTests
     }
 
     [TestMethod]
+    public void RecoveryCommandUsesFullProgramFilesPathInPowerShellForm()
+    {
+        var expectedPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Names.ProgramFolder, "valetctl.exe");
+        var expectedCmd = $"& \"{expectedPath}\" recover";
+
+        var help = new HelpViewModel(new StubServiceClient(), new StubExternalLauncher());
+        Assert.AreEqual(expectedCmd, help.RecoveryCommandText);
+        Assert.IsTrue(help.RecoverySteps.Any(s => s.Contains(expectedCmd)), "Recovery steps must include the full PowerShell recovery command.");
+    }
+
+    [TestMethod]
+    public void DocsUserRecoverySecurityBatteryAndUninstallWordingMeetRequirements()
+    {
+        var root = FindRepoRoot();
+        var fullCmd = "& \"C:\\Program Files\\GPU Valet\\valetctl.exe\" recover";
+
+        var recovery = File.ReadAllText(Path.Combine(root, "docs", "user", "recovery.md"));
+        StringAssert.Contains(recovery, fullCmd);
+        Assert.IsFalse(Regex.IsMatch(recovery, @"(?m)^valetctl recover\s*$"), "recovery.md must not print bare valetctl recover.");
+        StringAssert.Contains(recovery, "Device Manager");
+        StringAssert.Contains(recovery, "System devices");
+        StringAssert.Contains(recovery, "NVIDIA GPU (parked by GPU Valet)");
+        StringAssert.Contains(recovery, "Attempt to remove the driver for this device");
+        StringAssert.Contains(recovery, "Scan for hardware changes");
+        StringAssert.Contains(recovery, "BitLocker");
+
+        var questions = File.ReadAllText(Path.Combine(root, "docs", "user", "questions.md"));
+        Assert.IsFalse(questions.IndexOf("Windows Security settings", StringComparison.OrdinalIgnoreCase) >= 0);
+        StringAssert.Contains(questions.ToLowerInvariant(), "do not turn off smart app control");
+
+        var trial = File.ReadAllText(Path.Combine(root, "docs", "user", "trial.md"));
+        StringAssert.Contains(trial, "40%");
+        Assert.IsFalse(trial.Contains("30%"));
+
+        var uninstall = File.ReadAllText(Path.Combine(root, "docs", "user", "uninstall.md"));
+        StringAssert.Contains(uninstall.ToLowerInvariant(), "missing or damaged");
+        StringAssert.Contains(uninstall.ToLowerInvariant(), "repair");
+
+        var daily = File.ReadAllText(Path.Combine(root, "docs", "user", "daily-use.md"));
+        StringAssert.Contains(daily, "& \"C:\\Program Files\\GPU Valet\\valetctl.exe\" status");
+    }
+
+    [TestMethod]
     public void UserFacingCopyContainsNoForbiddenJargon()
     {
         var texts = new List<string>();
@@ -129,7 +233,8 @@ public class CopyAndVocabularyTests
         AddMessage(texts, AppCopy.ForState(ServiceState.Normal, ParkedDetail.None, true, true, false));
         AddMessage(texts, AppCopy.ForState(ServiceState.Normal, ParkedDetail.None, true, true, true));
         AddMessage(texts, AppCopy.ForState(ServiceState.Parked, ParkedDetail.Off, true, false, false, true));
-        AddMessage(texts, AppCopy.ForOriginalDriverMissing());
+        AddMessage(texts, AppCopy.ForState(ServiceState.Replaced, ParkedDetail.None, true, false, false, true));
+        AddMessage(texts, AppCopy.ForCommandTimeout("Checking readiness"));
         AddMessage(texts, AppCopy.ForDisconnected(true));
         AddMessage(texts, AppCopy.ForDisconnected(false));
 
@@ -143,7 +248,8 @@ public class CopyAndVocabularyTests
             AddMessage(texts, AppCopy.ForFirmwareHint(h));
 
         foreach (TrialVerdict v in Enum.GetValues(typeof(TrialVerdict)))
-            AddMessage(texts, AppCopy.ForTrialVerdict(v, 15.0, 6.0));
+            foreach (ServiceState s in new[] { ServiceState.Normal, ServiceState.RestartNeeded, ServiceState.NeedsAttention })
+                AddMessage(texts, AppCopy.ForTrialVerdict(v, 15.0, 6.0, s));
 
         foreach (OperationKind op in Enum.GetValues(typeof(OperationKind)))
             foreach (OperationStep step in Enum.GetValues(typeof(OperationStep)))
@@ -153,6 +259,17 @@ public class CopyAndVocabularyTests
         {
             Assert.IsFalse(ForbiddenWords.IsMatch(text), $"Forbidden word found in user-facing copy: {text}");
         }
+    }
+
+    private static string FindRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppDomain.CurrentDomain.BaseDirectory);
+        while (dir != null)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "GpuValet.slnx"))) return dir.FullName;
+            dir = dir.Parent;
+        }
+        throw new DirectoryNotFoundException("Could not locate GpuValet.slnx above test output directory.");
     }
 
     private static void AddMessage(List<string> texts, CopyMessage msg)

@@ -139,4 +139,44 @@ public class PipeAndDisconnectTests
 
         Assert.AreEqual(countBefore, receivedCount, "No battery events should be pushed while a trial measures.");
     }
+
+    [TestMethod]
+    public async Task CommandTimeoutKeepsConnectionAndStatusAndSlowCommandsUse60Seconds()
+    {
+        var defaultClient = new PipeServiceClient();
+        Assert.AreEqual(TimeSpan.FromSeconds(60), defaultClient.GetTimeoutFor(Command.GetReadiness));
+        Assert.AreEqual(TimeSpan.FromSeconds(60), defaultClient.GetTimeoutFor(Command.GetGpuUsers));
+        Assert.AreEqual(TimeSpan.FromSeconds(60), defaultClient.GetTimeoutFor(Command.GetDiagnostics));
+        defaultClient.Dispose();
+
+        var pipeName = "GpuValet.TimeoutTest." + Guid.NewGuid().ToString("N");
+        var controller = new FakeServiceController(FakeScenario.Ready);
+        using var server = new FakeServiceServer(pipeName, controller)
+        {
+            CommandDelayMs = cmd => cmd == Command.GetReadiness ? 600 : 0,
+        };
+        server.Start();
+
+        using var client = new PipeServiceClient(
+            (ms, ct) => PipeClient.ConnectUncheckedAsync(pipeName, ms, ct),
+            connectTimeout: TimeSpan.FromSeconds(2),
+            requestTimeout: TimeSpan.FromSeconds(3),
+            slowRequestTimeout: TimeSpan.FromMilliseconds(150),
+            initialReconnectDelay: TimeSpan.FromMilliseconds(80),
+            maxReconnectDelay: TimeSpan.FromMilliseconds(250));
+
+        using var vm = new MainViewModel(client, new StubScreenAwakeController(), new StubProcessCloser(), new StubExternalLauncher(), dispatch: a => a());
+        vm.Start();
+
+        await WaitUntilAsync(() => vm.IsConnected && vm.CurrentStatus?.State == ServiceState.Normal);
+
+        // Trigger a slow GetReadiness that exceeds the test's 150ms slowRequestTimeout.
+        await vm.CheckReadinessAsync();
+
+        // App must NOT get stuck on "Lost connection": it stays connected, keeps Status, and shows a timeout alert.
+        Assert.IsTrue(vm.IsConnected, "A command timeout must not falsely mark the app disconnected.");
+        Assert.IsNotNull(vm.CurrentStatus, "CurrentStatus must be preserved on command timeout.");
+        Assert.IsTrue(vm.HasAlertBanner, "Timeout should surface an informative alert banner.");
+        StringAssert.Contains(vm.AlertBanner!.Title.ToLowerInvariant(), "too long");
+    }
 }

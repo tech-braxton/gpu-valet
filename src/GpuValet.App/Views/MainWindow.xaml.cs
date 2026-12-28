@@ -2,6 +2,7 @@ using System;
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Input;
+using GpuValet.App.SystemIntegration;
 using GpuValet.App.Theming;
 using GpuValet.App.ViewModels;
 using Microsoft.Win32;
@@ -33,10 +34,10 @@ public partial class MainWindow : Window
 
     public MainViewModel ViewModel => _viewModel;
 
-    public void ApplyTheme(AppThemeMode mode, bool lockTheme = false)
+    public void ApplyTheme(AppThemeMode mode, bool lockTheme = false, bool useSystemHighContrastColors = true)
     {
         _themeLockedForTest = lockTheme;
-        ThemeManager.Apply(Resources, mode);
+        ThemeManager.Apply(Resources, mode, useSystemHighContrastColors);
     }
 
     public void CloseWithoutQuestions()
@@ -66,7 +67,7 @@ public partial class MainWindow : Window
                 return;
 
             case WindowCloseDecision.WarnTrialRunsInService:
-                var answer = MessageBox.Show(
+                var answer = DialogHelper.ShowMessage(
                     this,
                     _viewModel.GetExitPromptMessage(ExitPromptKind.ConfirmWhileTrialRunning),
                     "GPU Valet",

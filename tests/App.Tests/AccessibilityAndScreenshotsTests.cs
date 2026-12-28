@@ -56,6 +56,13 @@ public class AccessibilityAndScreenshotsTests
 
                 ConfigureGpuUsers(vm);
                 AssertAccessibilityAndKeyboard(root, "GpuUsers");
+                var keepBtn = FindVisualChildren<Button>(root).Single(b => b.Name == "KeepAppsOpenButton");
+                var forceBtn = FindVisualChildren<Button>(root).Single(b => b.Name == "ForceCloseAppsButton");
+                Assert.AreSame(keepBtn.FindResource("PrimaryButtonStyle"), keepBtn.Style, "Keep apps open must be the highlighted choice.");
+                Assert.AreSame(forceBtn.FindResource("SecondaryButtonStyle"), forceBtn.Style, "Force close must be a plain secondary button.");
+                Assert.AreEqual(root.FindResource("AccentBrush"), keepBtn.Background, "Keep apps open must render with the accent highlight.");
+                Assert.AreNotEqual(root.FindResource("AccentBrush"), forceBtn.Background, "Force close must not use the primary accent highlight.");
+                Assert.IsFalse(forceBtn.IsDefault, "Force close button must not be default.");
 
                 ConfigureHelp(vm);
                 AssertAccessibilityAndKeyboard(root, "Help");
@@ -74,6 +81,25 @@ public class AccessibilityAndScreenshotsTests
     }
 
     [TestMethod]
+    public void LiveHighContrastUsesWindowsSystemColorsAndScreenshotsUseFixedPalette()
+    {
+        StaRunner.Run(() =>
+        {
+            var systemDict = new ResourceDictionary();
+            ThemeManager.ApplySystemHighContrast(systemDict);
+            Assert.AreSame(SystemColors.WindowBrush, systemDict["SurfaceCanvasBrush"]);
+            Assert.AreSame(SystemColors.WindowTextBrush, systemDict["InkPrimaryBrush"]);
+            Assert.AreSame(SystemColors.HighlightBrush, systemDict["AccentBrush"]);
+            Assert.AreSame(SystemColors.HighlightTextBrush, systemDict["AccentTextBrush"]);
+
+            var fixedDict = new ResourceDictionary();
+            ThemeManager.Apply(fixedDict, AppThemeMode.HighContrast, useSystemHighContrastColors: false);
+            var bg = (SolidColorBrush)fixedDict["SurfaceCanvasBrush"];
+            Assert.AreEqual(Colors.Black, bg.Color);
+        });
+    }
+
+    [TestMethod]
     public void RendersEveryScreenInLightDarkAndHighContrastAt100And200Percent()
     {
         var outDir = ResolveScreenshotOutputDirectory();
@@ -85,7 +111,7 @@ public class AccessibilityAndScreenshotsTests
             ("main-normal", ConfigureOverviewReady, 700),
             ("main-parked-off", ConfigureOverviewParkedOff, 680),
             ("main-parked-turning-off", ConfigureOverviewParkedTurningOff, 680),
-            ("main-driver-missing", ConfigureOverviewOriginalDriverMissing, 780),
+            ("main-driver-missing", ConfigureOverviewOriginalDriverMissing, 700),
             ("main-replaced", ConfigureOverviewReplaced, 700),
             ("main-update-finished", ConfigureOverviewUpdateFinished, 780),
             ("main-restart-needed", ConfigureOverviewRestartNeeded, 680),
@@ -163,7 +189,8 @@ public class AccessibilityAndScreenshotsTests
 
     private static FrameworkElement PrepareForRender(MainWindow window, AppThemeMode mode, double width, double height)
     {
-        window.ApplyTheme(mode, lockTheme: true);
+        // Use the fixed high-contrast palette for deterministic CI screenshots; live Windows High Contrast uses SystemColors.
+        window.ApplyTheme(mode, lockTheme: true, useSystemHighContrastColors: false);
         var root = (FrameworkElement)window.FindName("RootLayout")!;
         root.Resources = window.Resources;
         root.DataContext = window.ViewModel;

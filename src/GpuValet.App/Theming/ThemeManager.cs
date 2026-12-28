@@ -14,6 +14,7 @@ public enum AppThemeMode
 
 /// <summary>
 /// Manages Light, Dark, and High Contrast resource brushes.
+/// In live Windows High Contrast mode, binds to Windows SystemColors so the user's own high-contrast scheme is respected.
 /// Uses an original cool-slate and indigo palette with no NVIDIA green or third-party branding.
 /// </summary>
 public static class ThemeManager
@@ -44,7 +45,7 @@ public static class ThemeManager
         return AppThemeMode.Light;
     }
 
-    public static void Apply(ResourceDictionary resources, AppThemeMode mode)
+    public static void Apply(ResourceDictionary resources, AppThemeMode mode, bool useSystemHighContrastColors = true)
     {
         if (resources == null) throw new ArgumentNullException(nameof(resources));
 
@@ -54,12 +55,51 @@ public static class ThemeManager
                 ApplyDark(resources);
                 break;
             case AppThemeMode.HighContrast:
-                ApplyHighContrast(resources);
+                if (useSystemHighContrastColors && SystemParameters.HighContrast)
+                {
+                    ApplySystemHighContrast(resources);
+                }
+                else
+                {
+                    ApplyFixedHighContrast(resources);
+                }
                 break;
             default:
                 ApplyLight(resources);
                 break;
         }
+    }
+
+    internal static void ApplySystemHighContrast(ResourceDictionary r)
+    {
+        r["SurfaceCanvasBrush"] = SystemColors.WindowBrush;
+        r["SurfaceCardBrush"] = SystemColors.WindowBrush;
+        r["SurfaceSubtleBrush"] = SystemColors.WindowBrush;
+        r["BorderSubtleBrush"] = SystemColors.WindowTextBrush;
+        r["BorderStrongBrush"] = SystemColors.WindowTextBrush;
+        r["InkPrimaryBrush"] = SystemColors.WindowTextBrush;
+        r["InkSecondaryBrush"] = SystemColors.WindowTextBrush;
+        r["AccentBrush"] = SystemColors.HighlightBrush;
+        r["AccentHoverBrush"] = SystemColors.HotTrackBrush;
+        r["AccentTextBrush"] = SystemColors.HighlightTextBrush;
+        r["SecondaryButtonBgBrush"] = SystemColors.ControlBrush;
+        r["SecondaryButtonHoverBrush"] = SystemColors.HighlightBrush;
+        r["FocusRingBrush"] = SystemColors.HotTrackBrush;
+
+        r["BadgeNormalBgBrush"] = SystemColors.WindowBrush;
+        r["BadgeNormalFgBrush"] = SystemColors.WindowTextBrush;
+        r["BadgeParkedBgBrush"] = SystemColors.WindowBrush;
+        r["BadgeParkedFgBrush"] = SystemColors.HotTrackBrush;
+        r["BadgeTurningOffBgBrush"] = SystemColors.WindowBrush;
+        r["BadgeTurningOffFgBrush"] = SystemColors.WindowTextBrush;
+        r["BadgeBusyBgBrush"] = SystemColors.WindowBrush;
+        r["BadgeBusyFgBrush"] = SystemColors.HotTrackBrush;
+        r["BadgeWarningBgBrush"] = SystemColors.WindowBrush;
+        r["BadgeWarningFgBrush"] = SystemColors.WindowTextBrush;
+        r["BadgeErrorBgBrush"] = SystemColors.WindowBrush;
+        r["BadgeErrorFgBrush"] = SystemColors.HotTrackBrush;
+        r["BadgeDisconnectedBgBrush"] = SystemColors.WindowBrush;
+        r["BadgeDisconnectedFgBrush"] = SystemColors.GrayTextBrush;
     }
 
     private static void ApplyLight(ResourceDictionary r)
@@ -126,7 +166,7 @@ public static class ThemeManager
         SetBrush(r, "BadgeDisconnectedFgBrush", "#C3CDDB");
     }
 
-    private static void ApplyHighContrast(ResourceDictionary r)
+    private static void ApplyFixedHighContrast(ResourceDictionary r)
     {
         SetBrush(r, "SurfaceCanvasBrush", "#000000");
         SetBrush(r, "SurfaceCardBrush", "#000000");

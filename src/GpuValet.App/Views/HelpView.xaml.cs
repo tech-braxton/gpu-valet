@@ -1,6 +1,7 @@
 using System;
 using System.Windows;
 using System.Windows.Controls;
+using GpuValet.App.SystemIntegration;
 using GpuValet.App.Theming;
 using GpuValet.App.ViewModels;
 using Microsoft.Win32;
@@ -51,7 +52,8 @@ public partial class HelpView : UserControl
             }
             catch (Exception ex)
             {
-                MessageBox.Show(
+                DialogHelper.ShowMessage(
+                    Window.GetWindow(this),
                     $"Could not save the diagnostics file: {ex.Message}",
                     "GPU Valet",
                     MessageBoxButton.OK,

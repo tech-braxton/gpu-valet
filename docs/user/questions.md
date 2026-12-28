@@ -22,7 +22,7 @@ Both apps can be installed on the same PC, but they cannot turn the GPU off at t
 
 ## What if Smart App Control blocks GPU Valet?
 
-Windows Smart App Control blocks locally signed driver packages. Use an official publicly signed GPU Valet release, or check Windows Security settings.
+Windows Smart App Control blocks locally signed driver packages. Use an official publicly signed GPU Valet release. Do not turn off Smart App Control for this.
 
 ## Does GPU Valet connect to the internet or collect data?
 

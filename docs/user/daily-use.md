@@ -21,8 +21,8 @@ If apps are still using the NVIDIA GPU, GPU Valet will refuse to park.
 
 1. Select **Apps using GPU**.
 2. Tick the apps you want to close. Nothing is ticked by default.
-3. Select **Ask selected apps to close**. GPU Valet asks each app to close normally so it can ask you to save.
-4. If an app does not close normally, GPU Valet warns you that **unsaved work can be lost** before offering to force-close it.
+3. Select **Ask selected apps to close**. GPU Valet asks each app to close normally and waits up to 20 seconds so it can ask you to save your work.
+4. If an app does not close normally, GPU Valet warns you that **unsaved work can be lost** before offering to force-close it, with **Keep apps open** highlighted.
 
 Windows system processes are shown for information only and cannot be closed from GPU Valet.
 
@@ -51,14 +51,14 @@ If Windows removes the stored NVIDIA driver package while your GPU is parked, GP
 
 ## Command line
 
-GPU Valet also includes `valetctl` for scripts and quick checks:
+GPU Valet also includes `valetctl.exe` for scripts and quick checks. It is not added to `PATH`, so run it by full path in Windows Terminal (PowerShell):
 
-```text
-valetctl status
-valetctl check
-valetctl park
-valetctl back
-valetctl pause
+```powershell
+& "C:\Program Files\GPU Valet\valetctl.exe" status
+& "C:\Program Files\GPU Valet\valetctl.exe" check
+& "C:\Program Files\GPU Valet\valetctl.exe" park
+& "C:\Program Files\GPU Valet\valetctl.exe" back
+& "C:\Program Files\GPU Valet\valetctl.exe" pause
 ```
 
 ## When Windows needs a restart

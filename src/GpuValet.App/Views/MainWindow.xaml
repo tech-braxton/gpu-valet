@@ -199,6 +199,7 @@
                 </Button>
                 <Button Content="Apps using GPU"
                         Command="{Binding OpenGpuUsersCommand}"
+                        Visibility="{Binding ShowGpuUsersAndReadinessActions, Converter={StaticResource BoolToVis}}"
                         AutomationProperties.Name="Apps using GPU tab">
                     <Button.Style>
                         <Style TargetType="Button" BasedOn="{StaticResource NavButtonStyle}">

@@ -38,17 +38,20 @@
                            Foreground="{DynamicResource BadgeWarningFgBrush}"
                            Margin="0,6,0,12" />
                 <WrapPanel>
-                    <Button Content="Force close selected apps"
+                    <Button x:Name="KeepAppsOpenButton"
+                            Content="Keep apps open"
                             Style="{StaticResource PrimaryButtonStyle}"
+                            Command="{Binding CancelForceCloseCommand}"
+                            IsDefault="False"
+                            Margin="0,0,8,8"
+                            AutomationProperties.Name="Cancel force close and keep apps open" />
+                    <Button x:Name="ForceCloseAppsButton"
+                            Content="Force close selected apps"
+                            Style="{StaticResource SecondaryButtonStyle}"
                             Command="{Binding ForceCloseCommand}"
                             IsDefault="False"
                             Margin="0,0,8,8"
                             AutomationProperties.Name="Force close apps that did not close normally" />
-                    <Button Content="Keep apps open"
-                            Style="{StaticResource SecondaryButtonStyle}"
-                            Command="{Binding CancelForceCloseCommand}"
-                            Margin="0,0,8,8"
-                            AutomationProperties.Name="Cancel force close and keep apps open" />
                 </WrapPanel>
             </StackPanel>
         </Border>

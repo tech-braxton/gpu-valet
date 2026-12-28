@@ -1,5 +1,6 @@
 using System;
 using System.Reflection;
+using System.Threading;
 using System.Windows;
 using GpuValet.App.Protocol;
 using GpuValet.App.SystemIntegration;
@@ -99,6 +100,8 @@ internal static class Program
         var window = new MainWindow(viewModel, hasTrayIcon: true);
         app.MainWindow = window;
 
+        var cleanExitCompleted = 0;
+
         void ExitSilently()
         {
             window.CloseWithoutQuestions();
@@ -110,8 +113,8 @@ internal static class Program
             var promptKind = viewModel.EvaluateUserExitPrompt(forcedByExitSignal: false);
             if (promptKind != ExitPromptKind.None)
             {
-                var answer = MessageBox.Show(
-                    window.IsVisible ? window : null,
+                var answer = DialogHelper.ShowMessage(
+                    window,
                     viewModel.GetExitPromptMessage(promptKind),
                     Names.Product,
                     MessageBoxButton.YesNo,
@@ -130,8 +133,31 @@ internal static class Program
             openWindow: () => app.Dispatcher.BeginInvoke(new Action(window.BringToFront)),
             requestUserExit: () => app.Dispatcher.BeginInvoke(new Action(RequestUserExit)));
 
-        instance.ExitRequested += () => app.Dispatcher.BeginInvoke(new Action(ExitSilently));
+        // Wire exit and activation handlers BEFORE creating Names.AppExitEvent so no startup signal is missed.
+        // If a modal MessageBox or file dialog blocks the UI thread, the watchdog exits the process within ~1.5s.
+        instance.ExitRequested += () =>
+        {
+            try { screenAwake.SetKeepScreenOn(false); } catch { }
+            try { app.Dispatcher.BeginInvoke(new Action(ExitSilently)); } catch { }
+
+            var watchdog = new Thread(() =>
+            {
+                Thread.Sleep(1500);
+                if (Volatile.Read(ref cleanExitCompleted) == 0)
+                {
+                    try { tray.Dispose(); } catch { }
+                    try { instance.Dispose(); } catch { }
+                    Environment.Exit(0);
+                }
+            })
+            {
+                IsBackground = true,
+                Name = "GpuValet.ExitWatchdog",
+            };
+            watchdog.Start();
+        };
         instance.ActivateRequested += () => app.Dispatcher.BeginInvoke(new Action(window.BringToFront));
+        instance.StartWatchingSignals();
 
         viewModel.Start();
 
@@ -140,7 +166,9 @@ internal static class Program
             window.Show();
         }
 
-        return app.Run();
+        var code = app.Run();
+        Interlocked.Exchange(ref cleanExitCompleted, 1);
+        return code;
     }
 
     private static PipeServiceClient CreateServiceClient(AppLaunchOptions options)

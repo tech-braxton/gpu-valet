@@ -34,6 +34,9 @@ public sealed class FakeServiceServer : IDisposable
     public bool IsRunning => _cts != null && !_cts.IsCancellationRequested;
     public int ConnectedClientCount => _clients.Count;
 
+    /// <summary>Optional delay per command (milliseconds) to test slow service replies and timeouts.</summary>
+    public Func<Command, int>? CommandDelayMs { get; set; }
+
     public void Start()
     {
         if (_disposed) throw new ObjectDisposedException(nameof(FakeServiceServer));
@@ -170,6 +173,12 @@ public sealed class FakeServiceServer : IDisposable
                 if (request.Command == Command.Subscribe)
                 {
                     client.Subscribed = true;
+                }
+
+                var delayMs = CommandDelayMs?.Invoke(request.Command) ?? 0;
+                if (delayMs > 0)
+                {
+                    await Task.Delay(delayMs, cancel).ConfigureAwait(false);
                 }
 
                 var reply = _controller.HandleRequest(request, out var postReplyWork);

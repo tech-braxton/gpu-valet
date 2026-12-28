@@ -10,14 +10,16 @@ namespace GpuValet.App.Protocol;
 
 /// <summary>
 /// Reconnecting named-pipe client for the GpuValet v1 protocol.
-/// In production it connects exclusively via <see cref="PipeClient.ConnectToServiceAsync"/>,
-/// which checks the server PID against the GpuValet Windows service before any message is sent.
+/// Connects exclusively via <see cref="PipeClient.ConnectToServiceAsync"/> in production.
+/// Uses 60-second timeouts for slow GPU-waking inspection commands (GetReadiness, GetGpuUsers, GetDiagnostics),
+/// and throws <see cref="TimeoutException"/> on timeout without tearing down an otherwise healthy connection.
 /// </summary>
 internal sealed class PipeServiceClient : IServiceClient
 {
     private readonly Func<int, CancellationToken, Task<NamedPipeClientStream>> _connectAsync;
     private readonly TimeSpan _connectTimeout;
-    private readonly TimeSpan _requestTimeout;
+    private readonly TimeSpan _fastRequestTimeout;
+    private readonly TimeSpan _slowRequestTimeout;
     private readonly TimeSpan _initialReconnectDelay;
     private readonly TimeSpan _maxReconnectDelay;
 
@@ -41,12 +43,14 @@ internal sealed class PipeServiceClient : IServiceClient
         Func<int, CancellationToken, Task<NamedPipeClientStream>> connectAsync,
         TimeSpan? connectTimeout = null,
         TimeSpan? requestTimeout = null,
+        TimeSpan? slowRequestTimeout = null,
         TimeSpan? initialReconnectDelay = null,
         TimeSpan? maxReconnectDelay = null)
     {
         _connectAsync = connectAsync ?? throw new ArgumentNullException(nameof(connectAsync));
         _connectTimeout = connectTimeout ?? TimeSpan.FromSeconds(2);
-        _requestTimeout = requestTimeout ?? TimeSpan.FromSeconds(5);
+        _fastRequestTimeout = requestTimeout ?? TimeSpan.FromSeconds(15);
+        _slowRequestTimeout = slowRequestTimeout ?? TimeSpan.FromSeconds(60);
         _initialReconnectDelay = initialReconnectDelay ?? TimeSpan.FromMilliseconds(400);
         _maxReconnectDelay = maxReconnectDelay ?? TimeSpan.FromSeconds(4);
     }
@@ -60,6 +64,12 @@ internal sealed class PipeServiceClient : IServiceClient
 
     public event Action<ServiceConnectionState>? ConnectionStateChanged;
     public event Action<Status>? StatusReceived;
+
+    internal TimeSpan GetTimeoutFor(Command command) => command switch
+    {
+        Command.GetReadiness or Command.GetGpuUsers or Command.GetDiagnostics => _slowRequestTimeout,
+        _ => _fastRequestTimeout,
+    };
 
     public void Start()
     {
@@ -78,8 +88,17 @@ internal sealed class PipeServiceClient : IServiceClient
             throw new IOException("Not connected to the GPU Valet service.");
         }
 
-        var reply = await SendCoreAsync(pipe, command, consent, cancel).ConfigureAwait(false);
-        return new CommandReply(reply.Refusal, reply.Data);
+        try
+        {
+            var reply = await SendCoreAsync(pipe, command, consent, GetTimeoutFor(command), cancel).ConfigureAwait(false);
+            return new CommandReply(reply.Refusal, reply.Data);
+        }
+        catch (IOException)
+        {
+            // Really close the broken pipe so ConnectionLoopAsync reconnects promptly.
+            DisposeCurrentPipe();
+            throw;
+        }
     }
 
     public async Task<(Refusal Refusal, Status? Value)> GetStatusAsync(CancellationToken cancel = default)
@@ -150,7 +169,7 @@ internal sealed class PipeServiceClient : IServiceClient
                 Reply subReply;
                 try
                 {
-                    subReply = await SendCoreAsync(pipe, Command.Subscribe, null, sessionCts.Token).ConfigureAwait(false);
+                    subReply = await SendCoreAsync(pipe, Command.Subscribe, null, _fastRequestTimeout, sessionCts.Token).ConfigureAwait(false);
                 }
                 catch
                 {
@@ -237,7 +256,7 @@ internal sealed class PipeServiceClient : IServiceClient
         }
     }
 
-    private async Task<Reply> SendCoreAsync(NamedPipeClientStream pipe, Command command, int? consent, CancellationToken cancel)
+    private async Task<Reply> SendCoreAsync(NamedPipeClientStream pipe, Command command, int? consent, TimeSpan timeout, CancellationToken cancel)
     {
         var id = Interlocked.Increment(ref _nextId);
         var request = new Request(id, command, consent);
@@ -257,18 +276,23 @@ internal sealed class PipeServiceClient : IServiceClient
                 _writeLock.Release();
             }
 
-            using var timeoutCts = new CancellationTokenSource(_requestTimeout);
-            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancel, timeoutCts.Token);
-            using (linked.Token.Register(() =>
-                   {
-                       if (_pending.TryRemove(id, out var pending))
-                       {
-                           pending.TrySetCanceled();
-                       }
-                   }))
+            using var timeoutCts = new CancellationTokenSource(timeout);
+            using var cancelReg = cancel.Register(() =>
             {
-                return await tcs.Task.ConfigureAwait(false);
-            }
+                if (_pending.TryRemove(id, out var pending))
+                {
+                    pending.TrySetCanceled();
+                }
+            });
+            using var timeoutReg = timeoutCts.Token.Register(() =>
+            {
+                if (_pending.TryRemove(id, out var pending))
+                {
+                    pending.TrySetException(new TimeoutException($"Command {command} timed out after {timeout.TotalSeconds:0} seconds."));
+                }
+            });
+
+            return await tcs.Task.ConfigureAwait(false);
         }
         catch
         {

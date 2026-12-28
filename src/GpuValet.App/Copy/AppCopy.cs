@@ -122,6 +122,14 @@ public static class AppCopy
                 };
 
             case ServiceState.Replaced:
+                if (originalDriverMissing)
+                {
+                    return new CopyMessage(
+                        "The parked driver was replaced, and the original NVIDIA driver is missing from this PC.",
+                        "Windows no longer has the original NVIDIA driver package stored, so Bring back alone may not be enough and your GPU may be using power.",
+                        "Install the driver again from NVIDIA or your laptop maker, then select Bring back GPU or Park GPU again.",
+                        StatusBadgeKind.Error);
+                }
                 return new CopyMessage(
                     "Something replaced the parked driver, so your GPU may be using power.",
                     "This usually happens after Windows or an NVIDIA installer updates the driver.",
@@ -157,6 +165,12 @@ public static class AppCopy
                     StatusBadgeKind.Warning);
         }
     }
+
+    public static CopyMessage ForCommandTimeout(string actionName) => new(
+        $"{actionName} took too long to answer.",
+        "The GPU Valet service is still connected, but the request did not finish within the time limit.",
+        "Wait a moment and try again. If this keeps happening, check Diagnostics in Help.",
+        StatusBadgeKind.Warning);
 
     public static CopyMessage ForDisconnected(bool connecting) => connecting
         ? new CopyMessage(
@@ -235,8 +249,8 @@ public static class AppCopy
             StatusBadgeKind.Normal),
         Refusal.Failed => new CopyMessage(
             "That action did not finish.",
-            "The service could not complete the request and restored your GPU if needed.",
-            "Check Diagnostics in Help for details, or restart Windows before trying again.",
+            "The service could not complete the request. Check the current GPU state shown above.",
+            "Review the current status or Diagnostics in Help before trying again.",
             StatusBadgeKind.Error),
         _ => new CopyMessage(
             "The service refused that request.",
@@ -290,7 +304,7 @@ public static class AppCopy
             ReadinessCode.SmartAppControlOn => new CopyMessage(
                 "Windows Smart App Control would block the parked driver.",
                 "Smart App Control prevents locally signed or untrusted driver packages from loading.",
-                "Use a publicly signed GPU Valet release, or check Windows Security settings.",
+                "Use an official publicly signed GPU Valet release. Do not turn off Smart App Control for this.",
                 StatusBadgeKind.Error),
             ReadinessCode.DisplayOnGpu => new CopyMessage(
                 subject != null ? $"A display is running on the NVIDIA GPU ({subject})." : "A display is running on the NVIDIA GPU.",
@@ -320,7 +334,7 @@ public static class AppCopy
             ReadinessCode.BatteryLow => new CopyMessage(
                 "Battery charge is too low for the trial.",
                 "The trial needs enough charge to run safely for about 6 minutes.",
-                "Charge the battery above 30%, unplug, and try again.",
+                "Charge the battery to at least 40%, unplug, and try again.",
                 badge),
             ReadinessCode.BatteryUnreadable => new CopyMessage(
                 "Battery power draw could not be read.",
@@ -419,31 +433,52 @@ public static class AppCopy
         return $"About {mins} min {rem} s left";
     }
 
-    public static CopyMessage ForTrialVerdict(TrialVerdict verdict, double? normalWatts, double? parkedWatts)
+    public static CopyMessage ForTrialVerdict(
+        TrialVerdict verdict,
+        double? normalWatts,
+        double? parkedWatts,
+        ServiceState currentState = ServiceState.Normal)
     {
         var wattsNote = FormatTrialReadings(normalWatts, parkedWatts);
+        var returnNote = currentState switch
+        {
+            ServiceState.Normal => "Your GPU is back to normal.",
+            ServiceState.RestartNeeded => "Windows needs a restart before your GPU can finish returning to normal. Choose Restart, not Shut down.",
+            ServiceState.NeedsAttention => "Your GPU has not returned to normal yet. Select Bring back GPU or open Help for recovery steps.",
+            _ => "Check the Overview screen for your GPU's current state.",
+        };
+
+        var nextAfterFinish = currentState switch
+        {
+            ServiceState.RestartNeeded => "Save your work and choose Restart in the Start menu.",
+            ServiceState.NeedsAttention => "Select Bring back GPU on the Overview screen, or open Help for recovery steps.",
+            _ => null,
+        };
+
         return verdict switch
         {
             TrialVerdict.Works => new CopyMessage(
                 "The trial passed: parking works on this laptop.",
-                $"Your GPU powered down cleanly and came back normally.{wattsNote} Actual battery life depends on what you run.",
-                "You can now use Park GPU whenever you want on battery.",
-                StatusBadgeKind.ParkedOff),
+                currentState == ServiceState.Normal
+                    ? $"Your GPU powered down cleanly and came back normally.{wattsNote} Actual battery life depends on what you run."
+                    : $"Your GPU powered down during the trial.{wattsNote} {returnNote}",
+                nextAfterFinish ?? "You can now use Park GPU whenever you want on battery.",
+                currentState == ServiceState.Normal ? StatusBadgeKind.ParkedOff : StatusBadgeKind.Warning),
             TrialVerdict.DoesNotWork => new CopyMessage(
                 "Parking did not save power on this laptop.",
-                $"Your GPU is back to normal.{wattsNote} On this laptop, the slot stayed awake or drew as much power as before.",
-                "Parking remains turned off. You can share a compatibility report in Help to document this laptop.",
+                $"{returnNote}{wattsNote} On this laptop, the slot stayed awake or drew as much power as before.",
+                nextAfterFinish ?? "Parking remains turned off. You can share a compatibility report in Help to document this laptop.",
                 StatusBadgeKind.Warning),
             TrialVerdict.Unclear => new CopyMessage(
                 "The trial result was unclear.",
-                $"Your GPU is back to normal.{wattsNote} Battery draw changed too much during the test, or the slot woke up partway through.",
-                "Close background apps, stay on battery, and try the trial again when the laptop is idle.",
+                $"{returnNote}{wattsNote} Battery draw changed too much during the test, or the slot woke up partway through.",
+                nextAfterFinish ?? "Close background apps, stay on battery, and try the trial again when the laptop is idle.",
                 StatusBadgeKind.Warning),
             TrialVerdict.NoAnswer => new CopyMessage(
                 "The trial stopped before it could finish measuring.",
-                "Your GPU has been brought back to normal.",
-                "You can run the trial again whenever you are ready.",
-                StatusBadgeKind.Normal),
+                returnNote,
+                nextAfterFinish ?? "You can run the trial again whenever you are ready.",
+                currentState == ServiceState.Normal ? StatusBadgeKind.Normal : StatusBadgeKind.Warning),
             _ => new CopyMessage(
                 "No trial result yet.",
                 "Run the 6-minute trial on battery to check whether parking works on this laptop.",
@@ -521,7 +556,7 @@ public static class AppCopy
                     ParkedDetail.TurningOff => "Parked (turning off)",
                     _ => "Parked (unknown)",
                 },
-            ServiceState.Replaced => "Driver replaced",
+            ServiceState.Replaced => badge == StatusBadgeKind.Error ? "Driver missing" : "Driver replaced",
             ServiceState.BringingBack => "Bringing back",
             ServiceState.RestartNeeded => "Restart needed",
             ServiceState.NeedsAttention => "Needs attention",
