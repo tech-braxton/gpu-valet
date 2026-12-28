@@ -9,6 +9,8 @@ What the parts of GPU Valet agree on. **Changes go through the coordinator**, wh
 | Messages | [`Messages.cs`](../src/GpuValet.Contracts/Messages.cs) |
 | Message framing and strict JSON | [`Frame.cs`](../src/GpuValet.Contracts/Frame.cs), [`Fields.cs`](../src/GpuValet.Contracts/Fields.cs) |
 | Saved state | [`saved-state.md`](saved-state.md) |
+| Driver hashes, `valetctl`, setup and test build | [`build-and-test.md`](build-and-test.md) |
+| What the user agrees to | [`Consent.cs`](../src/GpuValet.Contracts/Consent.cs) |
 | Attackers, and what stops them | [`threat-model.md`](threat-model.md) |
 
 ## A conversation

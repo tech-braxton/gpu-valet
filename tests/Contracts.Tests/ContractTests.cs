@@ -115,3 +115,17 @@ public class ContractTests
     public void ATypeNamedByTheSenderIsIgnored() =>
         Refused("{\"__type\":\"System.IO.FileInfo\",\"v\":1,\"id\":1,\"cmd\":\"Park\"}");
 }
+
+[TestClass]
+public class ConsentTests
+{
+    [TestMethod]
+    public void EveryRouteExplainsFreezingRecoveryAndTrust()
+    {
+        foreach (SigningRoute route in Enum.GetValues(typeof(SigningRoute)))
+        {
+            var text = string.Join("\n", Consent.Points(route));
+            foreach (var must in new[] { "freeze", "Save your work", "power button for 10 seconds", "trust" }) StringAssert.Contains(text, must);
+        }
+    }
+}
