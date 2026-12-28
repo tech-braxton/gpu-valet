@@ -1,0 +1,810 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using GpuValet.App.Protocol;
+using GpuValet.App.SystemIntegration;
+using GpuValet.App.ViewModels;
+using GpuValet.App.Views;
+using GpuValet.Contracts;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace GpuValet.App.Tests;
+
+[TestClass]
+public class BehaviorAndSafetyTests
+{
+    private static (MainViewModel Vm, StubServiceClient Client, StubScreenAwakeController Awake, StubProcessCloser Closer, StubExternalLauncher Launcher) CreateVm()
+    {
+        var client = new StubServiceClient();
+        var awake = new StubScreenAwakeController();
+        var closer = new StubProcessCloser();
+        var launcher = new StubExternalLauncher();
+        var vm = new MainViewModel(client, awake, closer, launcher, dispatch: a => a());
+        return (vm, client, awake, closer, launcher);
+    }
+
+    [TestMethod]
+    public void MessageBoxHelperDoesNotPassHiddenOrNullOwnerToOwnerOverload()
+    {
+        Assert.IsFalse(DialogHelper.CanUseAsOwner(null), "Null window must never be passed as a MessageBox owner.");
+
+        StaRunner.Run(() =>
+        {
+            var (vm, _, _, _, _) = CreateVm();
+            using var _ = vm;
+            var hiddenWindow = new MainWindow(vm, hasTrayIcon: true);
+            try
+            {
+                // Window started in --tray is never shown, so passing it as owner would crash or fail.
+                Assert.IsFalse(DialogHelper.CanUseAsOwner(hiddenWindow), "Hidden/unshown window must use ownerless MessageBox overload.");
+            }
+            finally
+            {
+                hiddenWindow.CloseWithoutQuestions();
+            }
+        });
+    }
+
+    [TestMethod]
+    public void DismissedAlertDoesNotReappearOnBatteryTicksAndOldFailureIsNotShownAtStartup()
+    {
+        var (vm, client, _, _, _) = CreateVm();
+        using var _ = vm;
+
+        var oldFinished = new DateTime(2026, 12, 27, 10, 0, 0, DateTimeKind.Utc);
+        // Initial status on connect has an old failed operation: must NOT pop up an alert banner at startup.
+        client.EmitStatus(new Status
+        {
+            State = ServiceState.Normal,
+            TrialPassed = true,
+            LastOperation = OperationKind.Park,
+            LastOutcome = Outcome.Failed,
+            LastRefusal = Refusal.Failed,
+            LastFinished = oldFinished,
+            OnCharger = false,
+            Watts = 14.0,
+            ServiceVersion = "0.1.0-test",
+        });
+
+        Assert.IsFalse(vm.HasAlertBanner, "An old failure from before connecting must not be shown at startup.");
+
+        // Now a NEW failure happens while connected -> alert banner must appear once.
+        var newFinished = new DateTime(2026, 12, 28, 18, 0, 0, DateTimeKind.Utc);
+        client.EmitStatus(new Status
+        {
+            State = ServiceState.Normal,
+            TrialPassed = true,
+            LastOperation = OperationKind.Park,
+            LastOutcome = Outcome.Failed,
+            LastRefusal = Refusal.GpuInUse,
+            LastFinished = newFinished,
+            OnCharger = false,
+            Watts = 14.2,
+            ServiceVersion = "0.1.0-test",
+        });
+
+        Assert.IsTrue(vm.HasAlertBanner, "A new failure while connected should show the alert banner.");
+
+        // User dismisses the alert.
+        vm.DismissAlertCommand.Execute(null);
+        Assert.IsFalse(vm.HasAlertBanner);
+
+        // Subsequent 5-second battery ticks carrying the same LastFinished must NOT re-show the dismissed banner.
+        for (var i = 0; i < 3; i++)
+        {
+            client.EmitStatus(new Status
+            {
+                State = ServiceState.Normal,
+                TrialPassed = true,
+                LastOperation = OperationKind.Park,
+                LastOutcome = Outcome.Failed,
+                LastRefusal = Refusal.GpuInUse,
+                LastFinished = newFinished,
+                OnCharger = false,
+                Watts = 14.0 + i * 0.2,
+                ServiceVersion = "0.1.0-test",
+            });
+            Assert.IsFalse(vm.HasAlertBanner, $"Dismissed alert reappeared on battery tick {i + 1}.");
+        }
+    }
+
+    [TestMethod]
+    public void ReadinessRefreshesWhenReturningToNormalOrTrialPassesAndHidesWhileParked()
+    {
+        var (vm, client, _, _, _) = CreateVm();
+        using var _ = vm;
+
+        client.NextReadiness = new Readiness(FirmwareHint.LooksSupported, new[]
+        {
+            new ReadinessItem(ReadinessCode.TrialNeeded, Severity.BlocksParking),
+        });
+
+        client.EmitStatus(new Status
+        {
+            State = ServiceState.Normal,
+            TrialPassed = false,
+            ServiceVersion = "0.1.0-test",
+        });
+
+        Assert.AreEqual(1, client.SentCommands.Count(c => c.Command == Command.GetReadiness));
+        Assert.IsTrue(vm.HasBlockers);
+
+        // Trial runs -> blockers cleared while not Normal.
+        client.EmitStatus(new Status
+        {
+            State = ServiceState.Trial,
+            Operation = OperationKind.Trial,
+            Step = OperationStep.MeasuringNormal,
+            TrialPassed = false,
+            ServiceVersion = "0.1.0-test",
+        });
+        Assert.IsFalse(vm.HasBlockers);
+
+        // Trial finishes -> returns to Normal with TrialPassed = true -> readiness reloads automatically and clears TrialNeeded.
+        client.NextReadiness = new Readiness(FirmwareHint.LooksSupported, Array.Empty<ReadinessItem>());
+        client.EmitStatus(new Status
+        {
+            State = ServiceState.Normal,
+            TrialPassed = true,
+            Verdict = TrialVerdict.Works,
+            LastOperation = OperationKind.Trial,
+            LastOutcome = Outcome.Succeeded,
+            ServiceVersion = "0.1.0-test",
+        });
+
+        Assert.AreEqual(2, client.SentCommands.Count(c => c.Command == Command.GetReadiness), "Readiness must reload when returning to Normal with TrialPassed=true.");
+        Assert.IsFalse(vm.HasBlockers);
+
+        // Suppose a blocker appears in Normal, then GPU parks -> blockers must hide while Parked.
+        client.NextReadiness = new Readiness(FirmwareHint.LooksSupported, new[]
+        {
+            new ReadinessItem(ReadinessCode.UsbControllerOnGpu, Severity.Notice),
+        });
+        vm.ApplyReadiness(client.NextReadiness);
+        Assert.IsTrue(vm.HasBlockers);
+
+        client.EmitStatus(new Status
+        {
+            State = ServiceState.Parked,
+            Parked = ParkedDetail.Off,
+            TrialPassed = true,
+            ServiceVersion = "0.1.0-test",
+        });
+        Assert.IsFalse(vm.HasBlockers, "What is in the way must not stay visible while parked.");
+
+        // Returning from Parked to Normal triggers a fresh readiness check.
+        client.EmitStatus(new Status
+        {
+            State = ServiceState.Normal,
+            TrialPassed = true,
+            ServiceVersion = "0.1.0-test",
+        });
+        Assert.AreEqual(3, client.SentCommands.Count(c => c.Command == Command.GetReadiness), "Readiness must reload on change back to Normal.");
+    }
+
+    [TestMethod]
+    public void MissingDriverAndRestartNeededAreShownOnceAndMissingDriverWorksInReplaced()
+    {
+        var (vm, client, _, _, _) = CreateVm();
+        using var _ = vm;
+
+        // First status -> Normal, then transition to RestartNeeded with LastOutcome = RestartNeeded.
+        client.EmitStatus(new Status { State = ServiceState.Normal, TrialPassed = true, ServiceVersion = "0.1.0" });
+        client.EmitStatus(new Status
+        {
+            State = ServiceState.RestartNeeded,
+            LastOperation = OperationKind.Park,
+            LastOutcome = Outcome.RestartNeeded,
+            LastRefusal = Refusal.RestartNeeded,
+            LastFinished = new DateTime(2026, 12, 28, 19, 0, 0, DateTimeKind.Utc),
+            TrialPassed = true,
+            ServiceVersion = "0.1.0",
+        });
+
+        Assert.IsFalse(vm.HasAlertBanner, "RestartNeeded is already shown in the main status card and must not also duplicate as an alert banner.");
+        StringAssert.Contains(vm.StatusSentence, "Restart Windows");
+
+        // Missing original driver in Replaced state surfaces in the main status card once.
+        client.EmitStatus(new Status
+        {
+            State = ServiceState.Replaced,
+            OriginalDriverMissing = true,
+            TrialPassed = true,
+            ServiceVersion = "0.1.0",
+        });
+        StringAssert.Contains(vm.StatusSentence.ToLowerInvariant(), "missing");
+        StringAssert.Contains(vm.StatusDetail.ToLowerInvariant(), "not be enough");
+        Assert.AreEqual("Driver missing", vm.StatusBadgeLabel);
+    }
+
+    [TestMethod]
+    public void ParkedStateHidesAppsUsingGpuAndCheckReadiness()
+    {
+        var (vm, client, _, _, _) = CreateVm();
+        using var _ = vm;
+
+        client.EmitStatus(new Status { State = ServiceState.Normal, TrialPassed = true, ServiceVersion = "0.1.0" });
+        Assert.IsTrue(vm.ShowGpuUsersAndReadinessActions);
+        Assert.IsTrue(vm.CanCheckReadiness);
+        Assert.IsTrue(vm.OpenGpuUsersCommand.CanExecute(null));
+
+        vm.ActivePage = AppPage.GpuUsers;
+        client.EmitStatus(new Status { State = ServiceState.Parked, Parked = ParkedDetail.Off, TrialPassed = true, ServiceVersion = "0.1.0" });
+
+        Assert.IsFalse(vm.ShowGpuUsersAndReadinessActions, "Apps using GPU and Check readiness must be hidden while parked.");
+        Assert.IsFalse(vm.CanCheckReadiness);
+        Assert.IsFalse(vm.OpenGpuUsersCommand.CanExecute(null));
+        Assert.AreEqual(AppPage.Overview, vm.ActivePage, "Entering Parked state should leave the GpuUsers page.");
+    }
+
+    [TestMethod]
+    public async Task ParkCannotStartWithoutPassedTrial()
+    {
+        var (vm, client, _, _, _) = CreateVm();
+        using var _ = vm;
+
+        client.EmitStatus(new Status
+        {
+            State = ServiceState.Normal,
+            TrialPassed = false,
+            ServiceVersion = "0.1.0-test",
+            Signing = SigningRoute.LocalCertificate,
+        });
+
+        Assert.IsFalse(vm.CanPark);
+        Assert.IsFalse(vm.ParkCommand.CanExecute(null));
+        Assert.AreEqual("Start 6-minute trial", vm.PrimaryActionLabel);
+
+        await vm.ParkAsync();
+        Assert.IsFalse(client.SentCommands.Any(c => c.Command == Command.Park), "Park must never be sent without a passed trial.");
+    }
+
+    [TestMethod]
+    public async Task TrialCannotStartWithoutConsentAndSendsCurrentVersionWithConsent()
+    {
+        var (vm, client, _, _, _) = CreateVm();
+        using var _ = vm;
+
+        client.EmitStatus(new Status
+        {
+            State = ServiceState.Normal,
+            TrialPassed = false,
+            ServiceVersion = "0.1.0-test",
+            Signing = SigningRoute.LocalCertificate,
+        });
+
+        await vm.OpenTrialAsync();
+        Assert.AreEqual(TrialStage.Readiness, vm.Trial.Stage);
+        Assert.IsTrue(vm.Trial.CanProceedToConsent);
+
+        vm.Trial.GoToConsent();
+        Assert.AreEqual(TrialStage.Consent, vm.Trial.Stage);
+        Assert.IsFalse(vm.Trial.ConsentAccepted);
+        Assert.IsFalse(vm.Trial.CanStartTrial);
+        Assert.IsFalse(vm.Trial.StartTrialCommand.CanExecute(null));
+
+        await vm.Trial.StartTrialAsync();
+        Assert.IsFalse(client.SentCommands.Any(c => c.Command == Command.StartTrial), "StartTrial must not be sent without consent.");
+
+        CollectionAssert.AreEqual(Consent.Points(SigningRoute.LocalCertificate).ToList(), vm.Trial.ConsentPoints.ToList());
+
+        vm.Trial.ConsentAccepted = true;
+        Assert.IsTrue(vm.Trial.CanStartTrial);
+        await vm.Trial.StartTrialAsync();
+
+        var sent = client.SentCommands.Single(c => c.Command == Command.StartTrial);
+        Assert.AreEqual(Consent.Version, sent.Consent);
+    }
+
+    [TestMethod]
+    public void TrialMeasurementStopsAnimationsKeepsScreenOnAndPausesPowerAveraging()
+    {
+        var (vm, client, awake, _, _) = CreateVm();
+        using var _ = vm;
+
+        client.EmitStatus(new Status
+        {
+            State = ServiceState.Normal,
+            TrialPassed = false,
+            OnCharger = false,
+            Watts = 14.0,
+            ServiceVersion = "0.1.0-test",
+            Signing = SigningRoute.PublicCertificate,
+        });
+        Assert.IsFalse(awake.IsKeepingScreenOn);
+        Assert.IsTrue(vm.AreAnimationsAllowed);
+        Assert.AreEqual("14.0 W", vm.BatteryNowText);
+
+        client.EmitStatus(new Status
+        {
+            State = ServiceState.Trial,
+            Operation = OperationKind.Trial,
+            Step = OperationStep.MeasuringNormal,
+            SecondsLeft = 300,
+            OnCharger = false,
+            Watts = 22.5,
+            ServiceVersion = "0.1.0-test",
+            Signing = SigningRoute.PublicCertificate,
+        });
+
+        Assert.IsTrue(vm.IsTrialActive);
+        Assert.IsTrue(vm.IsMeasuringTrial);
+        Assert.IsFalse(vm.AreAnimationsAllowed);
+        Assert.IsTrue(awake.IsKeepingScreenOn);
+        Assert.AreEqual("14.0 W", vm.BatteryNowText);
+
+        client.EmitStatus(new Status
+        {
+            State = ServiceState.Normal,
+            TrialPassed = true,
+            Verdict = TrialVerdict.Works,
+            TrialNormalWatts = 14.2,
+            TrialParkedWatts = 6.1,
+            LastOperation = OperationKind.Trial,
+            LastOutcome = Outcome.Succeeded,
+            OnCharger = false,
+            Watts = 14.2,
+            ServiceVersion = "0.1.0-test",
+            Signing = SigningRoute.PublicCertificate,
+        });
+
+        Assert.IsFalse(vm.IsTrialActive);
+        Assert.IsFalse(vm.IsMeasuringTrial);
+        Assert.IsTrue(vm.AreAnimationsAllowed);
+        Assert.IsFalse(awake.IsKeepingScreenOn);
+        Assert.AreEqual(TrialStage.Result, vm.Trial.Stage);
+    }
+
+    [TestMethod]
+    public async Task GpuUsersStartsUncheckedBlocksSystemAndOtherSessionAndWarnsBeforeForceClose()
+    {
+        var (vm, client, _, closer, _) = CreateVm();
+        using var _ = vm;
+
+        closer.Inspector = (pid, name, sys) =>
+        {
+            if (sys || pid == 2002)
+            {
+                // pid 2002 simulates a process from another user/session.
+                return new ProcessTarget(pid, name, null, null, canCloseInCurrentSession: false);
+            }
+            return new ProcessTarget(pid, name, name, new DateTime(2026, 12, 28, 12, 0, 0, DateTimeKind.Utc), canCloseInCurrentSession: true);
+        };
+
+        client.NextGpuUsers = new GpuUsers(false, new[]
+        {
+            new GpuUser(1001, "EditorApp", false),
+            new GpuUser(1002, "StubbornApp", false),
+            new GpuUser(2002, "OtherUserApp", false),
+            new GpuUser(4, "dwm.exe", true),
+        });
+
+        client.EmitStatus(new Status { State = ServiceState.Normal, TrialPassed = true, ServiceVersion = "0.1.0-test" });
+        await vm.OpenGpuUsersAsync();
+
+        // Other-user/session process must NOT be offered in the list.
+        Assert.IsFalse(vm.GpuUsers.Users.Any(u => u.ProcessId == 2002), "Programs from other sessions or users must not be offered.");
+        Assert.AreEqual(3, vm.GpuUsers.Users.Count);
+        Assert.IsTrue(vm.GpuUsers.Users.All(u => !u.IsSelected));
+        Assert.IsFalse(vm.GpuUsers.CloseSelectedCommand.CanExecute(null));
+
+        var systemUser = vm.GpuUsers.Users.Single(u => u.IsSystem);
+        Assert.IsFalse(systemUser.CanSelect);
+        systemUser.IsSelected = true;
+        Assert.IsFalse(systemUser.IsSelected);
+
+        // Verify 20-second default grace period on real Win32ProcessCloser and non-blocking closing message.
+        Assert.AreEqual(TimeSpan.FromSeconds(20), new Win32ProcessCloser().GracefulWaitPeriod);
+
+        vm.GpuUsers.Users[0].IsSelected = true;
+        vm.GpuUsers.Users[1].IsSelected = true;
+        var tcs = new TaskCompletionSource<CloseAttemptResult>();
+        closer.GracefulAsyncHandler = _ => tcs.Task;
+
+        var closeTask = vm.GpuUsers.CloseSelectedNormallyAsync();
+        Assert.IsTrue(vm.GpuUsers.IsClosing);
+        StringAssert.Contains(vm.GpuUsers.StatusMessage.ToLowerInvariant(), "save");
+        StringAssert.Contains(vm.GpuUsers.StatusMessage, "20 seconds");
+
+        tcs.SetResult(new CloseAttemptResult(new[] { 1001 }, new[] { 1002 }));
+        await closeTask;
+
+        Assert.AreEqual(1, closer.GracefulCalls.Count);
+        Assert.AreEqual(0, closer.ForceCalls.Count);
+        CollectionAssert.DoesNotContain(closer.GracefulCalls[0].Select(t => t.ProcessId).ToList(), 4);
+        Assert.IsTrue(vm.GpuUsers.NeedsForceConfirmation);
+        StringAssert.Contains(vm.GpuUsers.ForceWarningText.ToLowerInvariant(), "unsaved work");
+        StringAssert.Contains(vm.GpuUsers.ForceWarningText.ToLowerInvariant(), "save");
+
+        closer.ForceHandler = _ => new CloseAttemptResult(new[] { 1002 }, Array.Empty<int>());
+        await vm.GpuUsers.ForceClosePendingAsync();
+
+        Assert.AreEqual(1, closer.ForceCalls.Count);
+        CollectionAssert.AreEqual(new[] { 1002 }, closer.ForceCalls[0].Select(t => t.ProcessId).ToList());
+        Assert.IsFalse(vm.GpuUsers.NeedsForceConfirmation);
+    }
+
+    [TestMethod]
+    public async Task ProcessCloserGuardsAgainstPidReuseOnOwnHelperProcess()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), "GpuValetPidGuardTest_" + Guid.NewGuid().ToString("N"));
+        Process? helper = null;
+        try
+        {
+            var exePath = TempHelperCompiler.CompileExecutable(tempDir, "GpuValetTestSleeper.exe", @"
+using System.Threading;
+public static class Program { public static void Main() { Thread.Sleep(30000); } }");
+
+            helper = Process.Start(new ProcessStartInfo(exePath) { UseShellExecute = false, CreateNoWindow = true })!;
+            var closer = new Win32ProcessCloser(TimeSpan.FromMilliseconds(200));
+
+            var inspected = closer.InspectProcess(helper.Id, "GpuValetTestSleeper", reportedSystem: false);
+            Assert.IsTrue(inspected.CanCloseInCurrentSession);
+            Assert.IsNotNull(inspected.CapturedStartTimeUtc);
+            Assert.AreEqual("GpuValetTestSleeper", inspected.CapturedProcessName);
+
+            // Simulate PID reuse: wrong start time -> must NOT kill helper and must treat original app as closed.
+            var reusedStartTarget = new ProcessTarget(
+                helper.Id,
+                "OldApp",
+                inspected.CapturedProcessName,
+                inspected.CapturedStartTimeUtc!.Value.AddSeconds(-30),
+                canCloseInCurrentSession: true);
+            var startMismatchResult = await closer.ForceCloseAsync(new[] { reusedStartTarget });
+            CollectionAssert.Contains(startMismatchResult.ClosedPids.ToList(), helper.Id);
+            Assert.IsFalse(helper.HasExited, "Process with mismatched start time must NEVER be killed.");
+
+            // Simulate PID reuse: wrong process name -> must NOT kill helper.
+            var reusedNameTarget = new ProcessTarget(
+                helper.Id,
+                "DifferentApp",
+                "DifferentApp",
+                inspected.CapturedStartTimeUtc,
+                canCloseInCurrentSession: true);
+            var nameMismatchResult = await closer.ForceCloseAsync(new[] { reusedNameTarget });
+            CollectionAssert.Contains(nameMismatchResult.ClosedPids.ToList(), helper.Id);
+            Assert.IsFalse(helper.HasExited, "Process with mismatched name must NEVER be killed.");
+
+            // Matching identity (same PID, same name, same start time) -> kills our own helper cleanly.
+            var validResult = await closer.ForceCloseAsync(new[] { inspected });
+            CollectionAssert.Contains(validResult.ClosedPids.ToList(), helper.Id);
+            Assert.IsTrue(helper.WaitForExit(3000), "Matching helper process should be closed.");
+        }
+        finally
+        {
+            if (helper != null)
+            {
+                try { if (!helper.HasExited) helper.Kill(); } catch { }
+                helper.Dispose();
+            }
+            try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); } catch { }
+        }
+    }
+
+    [TestMethod]
+    public async Task ExitCommandTerminatesBlockedModalHelperWithin5SecondsAndWaitsForProcessExit()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), "GpuValetExitTest_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var exePath = TempHelperCompiler.CompileExecutable(tempDir, "GpuValetExitHelper.exe", @"
+using System;
+using System.Diagnostics;
+using System.IO.MemoryMappedFiles;
+using System.Threading;
+public static class Program
+{
+    public static int Main(string[] args)
+    {
+        var mode = args[0];
+        var mutexName = args[1];
+        var exitName = args[2];
+        var readyName = args[3];
+
+        bool created;
+        var mutex = new Mutex(true, mutexName, out created);
+        var pidMap = MemoryMappedFile.CreateOrOpen(mutexName + "".pid"", 4);
+        using (var acc = pidMap.CreateViewAccessor(0, 4)) acc.Write(0, Process.GetCurrentProcess().Id);
+        var exitEvent = new EventWaitHandle(false, EventResetMode.AutoReset, exitName);
+        var readyEvent = EventWaitHandle.OpenExisting(readyName);
+
+        if (mode == ""modal"")
+        {
+            // Simulate a UI thread blocked inside a modal dialog while the watchdog enforces exit within ~1.5s.
+            var watcher = new Thread(() =>
+            {
+                exitEvent.WaitOne();
+                var watchdog = new Thread(() =>
+                {
+                    Thread.Sleep(600);
+                    try { pidMap.Dispose(); } catch { }
+                    try { mutex.ReleaseMutex(); mutex.Dispose(); } catch { }
+                    Environment.Exit(0);
+                }) { IsBackground = true };
+                watchdog.Start();
+            }) { IsBackground = true };
+            watcher.Start();
+            readyEvent.Set();
+            // Blocked indefinitely like a modal MessageBox / SaveFileDialog.
+            Thread.Sleep(Timeout.Infinite);
+        }
+        else if (mode == ""delayed-after-mutex"")
+        {
+            readyEvent.Set();
+            exitEvent.WaitOne();
+            // Release mutex early, then keep process alive for 500ms to verify --exit waits for process termination.
+            mutex.ReleaseMutex();
+            mutex.Dispose();
+            Thread.Sleep(500);
+            pidMap.Dispose();
+            return 0;
+        }
+        return 0;
+    }
+}");
+
+            // Case 8(a): Helper blocked behind modal dialog must terminate within 5 seconds.
+            var s1 = Guid.NewGuid().ToString("N");
+            var m1 = @"Local\GpuValet.Test.Modal." + s1;
+            var e1 = @"Local\GpuValet.Test.ModalExit." + s1;
+            var r1 = @"Local\GpuValet.Test.ModalReady." + s1;
+            using (var ready1 = new EventWaitHandle(false, EventResetMode.ManualReset, r1))
+            using (var p1 = Process.Start(new ProcessStartInfo(exePath, $"modal {m1} {e1} {r1}") { UseShellExecute = false, CreateNoWindow = true })!)
+            {
+                Assert.IsTrue(ready1.WaitOne(5000), "Modal helper did not start in time.");
+                var sw = Stopwatch.StartNew();
+                var code = await Task.Run(() => AppInstanceManager.SignalExitAndWait(TimeSpan.FromSeconds(5), m1, e1));
+                sw.Stop();
+                Assert.AreEqual(0, code);
+                Assert.IsTrue(p1.HasExited, "Modal helper process must have fully exited before --exit returned.");
+                Assert.IsTrue(sw.Elapsed < TimeSpan.FromSeconds(5), $"--exit took {sw.Elapsed.TotalSeconds:0.0}s, exceeding 5s limit.");
+            }
+
+            // Case 8(b): Helper releases mutex early and exits 500ms later -> --exit must wait until process itself exits.
+            var s2 = Guid.NewGuid().ToString("N");
+            var m2 = @"Local\GpuValet.Test.Delay." + s2;
+            var e2 = @"Local\GpuValet.Test.DelayExit." + s2;
+            var r2 = @"Local\GpuValet.Test.DelayReady." + s2;
+            using (var ready2 = new EventWaitHandle(false, EventResetMode.ManualReset, r2))
+            using (var p2 = Process.Start(new ProcessStartInfo(exePath, $"delayed-after-mutex {m2} {e2} {r2}") { UseShellExecute = false, CreateNoWindow = true })!)
+            {
+                Assert.IsTrue(ready2.WaitOne(5000), "Delayed helper did not start in time.");
+                var code = await Task.Run(() => AppInstanceManager.SignalExitAndWait(TimeSpan.FromSeconds(10), m2, e2));
+                Assert.AreEqual(0, code);
+                Assert.IsTrue(p2.HasExited, "--exit must not return while the old process is still alive after releasing the mutex.");
+            }
+        }
+        finally
+        {
+            try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); } catch { }
+        }
+    }
+
+    [TestMethod]
+    public async Task ClosingWindowDuringTrialAndExitSignalBehaveSafely()
+    {
+        var (vm, client, awake, _, _) = CreateVm();
+        using var _ = vm;
+
+        client.EmitStatus(new Status
+        {
+            State = ServiceState.Trial,
+            Operation = OperationKind.Trial,
+            Step = OperationStep.MeasuringParked,
+            SecondsLeft = 90,
+            ServiceVersion = "0.1.0-test",
+        });
+
+        Assert.IsTrue(awake.IsKeepingScreenOn);
+        Assert.AreEqual(WindowCloseDecision.HideToTray, vm.EvaluateWindowClose(forcedByExitSignal: false, hasTrayIcon: true));
+        Assert.AreEqual(WindowCloseDecision.WarnTrialRunsInService, vm.EvaluateWindowClose(forcedByExitSignal: false, hasTrayIcon: false));
+        Assert.AreEqual(ExitPromptKind.ConfirmWhileTrialRunning, vm.EvaluateUserExitPrompt(forcedByExitSignal: false));
+
+        Assert.AreEqual(WindowCloseDecision.CloseImmediately, vm.EvaluateWindowClose(forcedByExitSignal: true, hasTrayIcon: true));
+        Assert.AreEqual(ExitPromptKind.None, vm.EvaluateUserExitPrompt(forcedByExitSignal: true));
+        Assert.IsFalse(client.SentCommands.Any(c => c.Command == Command.CancelTrial));
+
+        var suffix = Guid.NewGuid().ToString("N");
+        var mutexName = @"Local\GpuValet.Test.Mutex." + suffix;
+        var exitEventName = @"Local\GpuValet.Test.Exit." + suffix;
+        var activateEventName = @"Local\GpuValet.Test.Activate." + suffix;
+
+        Assert.AreEqual(0, AppInstanceManager.SignalExitAndWait(TimeSpan.FromSeconds(2), mutexName, exitEventName));
+
+        var exitSignaled = new ManualResetEventSlim(false);
+        var holderReady = new ManualResetEventSlim(false);
+
+        var holderThread = new Thread(() =>
+        {
+            using var primary = new AppInstanceManager(mutexName, exitEventName, activateEventName);
+            Assert.IsTrue(primary.TryAcquirePrimaryInstance());
+            primary.ExitRequested += () =>
+            {
+                Assert.AreEqual(WindowCloseDecision.CloseImmediately, vm.EvaluateWindowClose(forcedByExitSignal: true, hasTrayIcon: true));
+                vm.Dispose();
+                exitSignaled.Set();
+            };
+            primary.StartWatchingSignals();
+            holderReady.Set();
+            Assert.IsTrue(exitSignaled.Wait(TimeSpan.FromSeconds(5)));
+        });
+        holderThread.Start();
+        Assert.IsTrue(holderReady.Wait(TimeSpan.FromSeconds(3)));
+
+        var exitCode = await Task.Run(() => AppInstanceManager.SignalExitAndWait(TimeSpan.FromSeconds(5), mutexName, exitEventName));
+        holderThread.Join(TimeSpan.FromSeconds(5));
+
+        Assert.AreEqual(0, exitCode);
+        Assert.IsTrue(exitSignaled.IsSet);
+        Assert.IsFalse(awake.IsKeepingScreenOn, "Screen awake must be cleared when exiting during a trial.");
+        Assert.IsFalse(client.SentCommands.Any(c => c.Command == Command.CancelTrial), "--exit must not cancel the trial or change the GPU.");
+    }
+
+    [TestMethod]
+    public void UserExitWhileParkedWarnsThatGpuStaysParked()
+    {
+        var (vm, client, _, _, _) = CreateVm();
+        using var _ = vm;
+
+        client.EmitStatus(new Status
+        {
+            State = ServiceState.Parked,
+            Parked = ParkedDetail.Off,
+            TrialPassed = true,
+            ServiceVersion = "0.1.0-test",
+        });
+
+        var prompt = vm.EvaluateUserExitPrompt(forcedByExitSignal: false);
+        Assert.AreEqual(ExitPromptKind.ConfirmWhileParked, prompt);
+        var text = vm.GetExitPromptMessage(prompt);
+        StringAssert.Contains(text.ToLowerInvariant(), "stay parked");
+        StringAssert.Contains(text.ToLowerInvariant(), "does not change");
+    }
+
+    [TestMethod]
+    public void UpdateFlowAndOriginalDriverMissingSurfaceCorrectly()
+    {
+        var (vm, client, _, _, _) = CreateVm();
+        using var _ = vm;
+
+        client.EmitStatus(new Status
+        {
+            State = ServiceState.Normal,
+            TrialPassed = true,
+            PausedForUpdate = true,
+            UpdateFinished = true,
+            ServiceVersion = "0.1.0-test",
+        });
+        Assert.IsTrue(vm.ShowUpdateFinishedBanner);
+        Assert.IsTrue(vm.CanPark);
+
+        client.EmitStatus(new Status
+        {
+            State = ServiceState.Parked,
+            Parked = ParkedDetail.Off,
+            TrialPassed = true,
+            OriginalDriverMissing = true,
+            ServiceVersion = "0.1.0-test",
+        });
+        StringAssert.Contains(vm.StatusSentence.ToLowerInvariant(), "missing");
+        StringAssert.Contains(vm.StatusDetail.ToLowerInvariant(), "not be enough");
+    }
+
+    [TestMethod]
+    public async Task DiagnosticsPreviewMustBeLoadedBeforeSavingAndCompatibilityReportIsBoundedAndPrivate()
+    {
+        var (vm, client, _, _, launcher) = CreateVm();
+        using var _ = vm;
+
+        Assert.IsFalse(vm.Help.HasDiagnosticsPreview);
+        Assert.ThrowsException<InvalidOperationException>(() => vm.Help.SaveDiagnosticsToFile("ignored.txt"));
+
+        client.EmitStatus(new Status
+        {
+            State = ServiceState.Normal,
+            GpuName = "NVIDIA GeForce RTX 4070 Laptop GPU",
+            Verdict = TrialVerdict.Works,
+            TrialNormalWatts = 15.1,
+            TrialParkedWatts = 6.2,
+            ServiceVersion = "0.1.0-test",
+            Signing = SigningRoute.PublicCertificate,
+        });
+
+        await vm.Help.LoadDiagnosticsAsync();
+        Assert.IsTrue(vm.Help.HasDiagnosticsPreview);
+
+        var tempFile = Path.Combine(Path.GetTempPath(), $"gpuvalet-diag-{Guid.NewGuid():N}.txt");
+        try
+        {
+            vm.Help.SaveDiagnosticsToFile(tempFile);
+            Assert.AreEqual(vm.Help.DiagnosticsPreview, File.ReadAllText(tempFile));
+        }
+        finally
+        {
+            if (File.Exists(tempFile)) File.Delete(tempFile);
+        }
+
+        var hugeReadiness = new Readiness(
+            FirmwareHint.LooksSupported,
+            Enumerable.Range(0, 20).Select(i => new ReadinessItem((ReadinessCode)(i % 20), Severity.Notice, new string('X', 500))).ToList());
+        var report = CompatibilityReportBuilder.Build(
+            new Status { GpuName = "NVIDIA GeForce RTX 4070 Laptop GPU", Verdict = TrialVerdict.Works, ServiceVersion = "0.1.0" },
+            hugeReadiness,
+            "0.1.0");
+
+        StringAssert.StartsWith(report.Url, CompatibilityReportBuilder.NewIssueBaseUrl);
+        Assert.IsTrue(report.Url.Length < 6000, $"URL length {report.Url.Length} exceeded limit.");
+        if (!string.IsNullOrWhiteSpace(Environment.UserName) && Environment.UserName.Length >= 3)
+        {
+            Assert.IsFalse(report.Body.IndexOf(Environment.UserName, StringComparison.OrdinalIgnoreCase) >= 0, "Report must not contain user name.");
+        }
+        if (!string.IsNullOrWhiteSpace(Environment.MachineName) && Environment.MachineName.Length >= 3)
+        {
+            Assert.IsFalse(report.Body.IndexOf(Environment.MachineName, StringComparison.OrdinalIgnoreCase) >= 0, "Report must not contain machine name.");
+        }
+
+        vm.Help.OpenCompatibilityReportCommand.Execute(null);
+        Assert.AreEqual(1, launcher.OpenedUrls.Count);
+        StringAssert.StartsWith(launcher.OpenedUrls[0], CompatibilityReportBuilder.NewIssueBaseUrl);
+
+        vm.Help.OpenStartupSettingsCommand.Execute(null);
+        Assert.AreEqual(1, launcher.StartupSettingsOpens);
+    }
+
+    [TestMethod]
+    public void ReleaseBuildContainsNoFakePipeSwitchOrUncheckedConnect()
+    {
+        var appAssembly = typeof(MainViewModel).Assembly;
+        var exePath = appAssembly.Location;
+        Assert.IsTrue(File.Exists(exePath));
+
+#if !DEBUG
+        Assert.IsFalse(AppLaunchOptions.TryParse(new[] { "--fake" }, out _, out _), "Release build must reject --fake.");
+
+        var rawBytes = File.ReadAllBytes(exePath);
+        var asciiStripped = Encoding.ASCII.GetString(rawBytes).Replace("\0", string.Empty);
+
+        Assert.IsFalse(asciiStripped.Contains("GpuValet.Fake"),
+            "Release GpuValet.exe must not contain GpuValet.Fake.");
+        Assert.IsFalse(asciiStripped.Contains("--fake"),
+            "Release GpuValet.exe must not contain the --fake switch.");
+
+        var uncheckedMethod = typeof(PipeClient).GetMethod(nameof(PipeClient.ConnectUncheckedAsync), BindingFlags.Public | BindingFlags.Static)!;
+        foreach (var type in appAssembly.GetTypes())
+        {
+            foreach (var method in type.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly))
+            {
+                var body = method.GetMethodBody();
+                if (body == null) continue;
+                var il = body.GetILAsByteArray();
+                if (il == null) continue;
+                for (var i = 0; i <= il.Length - 5; i++)
+                {
+                    if (il[i] == 0x28 || il[i] == 0x6F || (il[i] == 0xFE && i <= il.Length - 6 && il[i + 1] == 0x06))
+                    {
+                        var offset = il[i] == 0xFE ? i + 2 : i + 1;
+                        var token = BitConverter.ToInt32(il, offset);
+                        try
+                        {
+                            var resolved = type.Module.ResolveMethod(token);
+                            Assert.AreNotEqual(uncheckedMethod, resolved, $"Release method {type.FullName}.{method.Name} must not reference ConnectUncheckedAsync.");
+                        }
+                        catch
+                        {
+                        }
+                    }
+                }
+            }
+        }
+#else
+        Assert.IsTrue(AppLaunchOptions.TryParse(new[] { "--fake" }, out var opts, out _));
+        Assert.IsTrue(opts.UseFakeService);
+#endif
+    }
+}

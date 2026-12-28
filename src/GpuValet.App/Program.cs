@@ -1,8 +1,185 @@
+using System;
+using System.Reflection;
+using System.Threading;
+using System.Windows;
+using GpuValet.App.Protocol;
+using GpuValet.App.SystemIntegration;
+using GpuValet.App.Tray;
+using GpuValet.App.ViewModels;
+using GpuValet.App.Views;
+using GpuValet.Contracts;
+
 namespace GpuValet.App;
+
+internal sealed class AppLaunchOptions
+{
+    public bool StartInTray { get; private set; }
+    public bool SignalExit { get; private set; }
+#if DEBUG
+    public bool UseFakeService { get; private set; }
+#endif
+
+    public static bool TryParse(string[] args, out AppLaunchOptions options, out string error)
+    {
+        options = new AppLaunchOptions();
+        error = string.Empty;
+
+        foreach (var raw in args)
+        {
+            switch (raw)
+            {
+                case "--tray":
+                    options.StartInTray = true;
+                    break;
+                case "--exit":
+                    options.SignalExit = true;
+                    break;
+#if DEBUG
+                case "--fake":
+                    options.UseFakeService = true;
+                    break;
+#endif
+                default:
+                    error = $"Unknown option: {raw}";
+                    return false;
+            }
+        }
+
+        return true;
+    }
+}
 
 internal static class Program
 {
-    // Placeholder from Phase 0.
-    [System.STAThread]
-    private static int Main() => 1;
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        if (!AppLaunchOptions.TryParse(args, out var options, out var error))
+        {
+            Console.Error.WriteLine(error);
+            return 2;
+        }
+
+        if (options.SignalExit)
+        {
+            return AppInstanceManager.SignalExitAndWait(TimeSpan.FromSeconds(10));
+        }
+
+        using var instance = new AppInstanceManager();
+        if (!instance.TryAcquirePrimaryInstance())
+        {
+            if (!options.StartInTray)
+            {
+                AppInstanceManager.SignalActivate();
+            }
+            return 0;
+        }
+
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        var appVersion = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.1.0";
+
+        using var client = CreateServiceClient(options);
+        using var screenAwake = new Win32ScreenAwakeController();
+        var processCloser = new Win32ProcessCloser();
+        var launcher = new ShellExternalLauncher();
+
+        using var viewModel = new MainViewModel(
+            client,
+            screenAwake,
+            processCloser,
+            launcher,
+            dispatch: action =>
+            {
+                var dispatcher = app.Dispatcher;
+                if (dispatcher == null || dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished) return;
+                if (dispatcher.CheckAccess()) action();
+                else dispatcher.BeginInvoke(action);
+            },
+            appVersion: appVersion);
+
+        var window = new MainWindow(viewModel, hasTrayIcon: true);
+        app.MainWindow = window;
+
+        var cleanExitCompleted = 0;
+
+        void ExitSilently()
+        {
+            window.CloseWithoutQuestions();
+            app.Shutdown(0);
+        }
+
+        void RequestUserExit()
+        {
+            var promptKind = viewModel.EvaluateUserExitPrompt(forcedByExitSignal: false);
+            if (promptKind != ExitPromptKind.None)
+            {
+                var answer = DialogHelper.ShowMessage(
+                    window,
+                    viewModel.GetExitPromptMessage(promptKind),
+                    Names.Product,
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Warning,
+                    MessageBoxResult.No);
+                if (answer != MessageBoxResult.Yes)
+                {
+                    return;
+                }
+            }
+            ExitSilently();
+        }
+
+        using var tray = new TrayController(
+            viewModel,
+            openWindow: () => app.Dispatcher.BeginInvoke(new Action(window.BringToFront)),
+            requestUserExit: () => app.Dispatcher.BeginInvoke(new Action(RequestUserExit)));
+
+        // Wire exit and activation handlers BEFORE creating Names.AppExitEvent so no startup signal is missed.
+        // If a modal MessageBox or file dialog blocks the UI thread, the watchdog exits the process within ~1.5s.
+        instance.ExitRequested += () =>
+        {
+            try { screenAwake.SetKeepScreenOn(false); } catch { }
+            try { app.Dispatcher.BeginInvoke(new Action(ExitSilently)); } catch { }
+
+            var watchdog = new Thread(() =>
+            {
+                Thread.Sleep(1500);
+                if (Volatile.Read(ref cleanExitCompleted) == 0)
+                {
+                    try { tray.Dispose(); } catch { }
+                    try { instance.Dispose(); } catch { }
+                    Environment.Exit(0);
+                }
+            })
+            {
+                IsBackground = true,
+                Name = "GpuValet.ExitWatchdog",
+            };
+            watchdog.Start();
+        };
+        instance.ActivateRequested += () => app.Dispatcher.BeginInvoke(new Action(window.BringToFront));
+        instance.StartWatchingSignals();
+
+        viewModel.Start();
+
+        if (!options.StartInTray)
+        {
+            window.Show();
+        }
+
+        var code = app.Run();
+        Interlocked.Exchange(ref cleanExitCompleted, 1);
+        return code;
+    }
+
+    private static PipeServiceClient CreateServiceClient(AppLaunchOptions options)
+    {
+#if DEBUG
+        if (options.UseFakeService)
+        {
+            return new PipeServiceClient((timeoutMs, cancel) =>
+                PipeClient.ConnectUncheckedAsync(Names.FakePipeName, timeoutMs, cancel));
+        }
+#endif
+        return new PipeServiceClient();
+    }
 }
