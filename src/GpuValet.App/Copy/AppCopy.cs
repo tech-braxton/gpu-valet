@@ -513,12 +513,14 @@ public static class AppCopy
             ServiceState.Normal => "Active",
             ServiceState.Trial => "Trial running",
             ServiceState.Parking => "Parking",
-            ServiceState.Parked => parkedDetail switch
-            {
-                ParkedDetail.Off => "Parked (off)",
-                ParkedDetail.TurningOff => "Parked (turning off)",
-                _ => "Parked (unknown)",
-            },
+            ServiceState.Parked => badge == StatusBadgeKind.Error
+                ? "Parked (driver missing)"
+                : parkedDetail switch
+                {
+                    ParkedDetail.Off => "Parked (off)",
+                    ParkedDetail.TurningOff => "Parked (turning off)",
+                    _ => "Parked (unknown)",
+                },
             ServiceState.Replaced => "Driver replaced",
             ServiceState.BringingBack => "Bringing back",
             ServiceState.RestartNeeded => "Restart needed",

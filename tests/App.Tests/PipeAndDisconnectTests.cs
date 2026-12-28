@@ -1,0 +1,142 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using GpuValet.App.Protocol;
+using GpuValet.App.ViewModels;
+using GpuValet.Contracts;
+using GpuValet.FakeService;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace GpuValet.App.Tests;
+
+[TestClass]
+public class PipeAndDisconnectTests
+{
+    private static async Task WaitUntilAsync(Func<bool> condition, int timeoutMs = 4000)
+    {
+        var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+        while (!condition())
+        {
+            if (DateTime.UtcNow > deadline)
+            {
+                Assert.Fail("Condition did not become true before timeout.");
+            }
+            await Task.Delay(25);
+        }
+    }
+
+    [TestMethod]
+    public async Task LostConnectionInEveryStateClearsOldStatusAndReconnects()
+    {
+        var pipeName = "GpuValet.AppTest." + Guid.NewGuid().ToString("N");
+        var controller = new FakeServiceController(FakeScenario.Ready);
+        using var server = new FakeServiceServer(pipeName, controller);
+        server.Start();
+
+        using var client = new PipeServiceClient(
+            (ms, ct) => PipeClient.ConnectUncheckedAsync(pipeName, ms, ct),
+            connectTimeout: TimeSpan.FromSeconds(2),
+            requestTimeout: TimeSpan.FromSeconds(3),
+            initialReconnectDelay: TimeSpan.FromMilliseconds(80),
+            maxReconnectDelay: TimeSpan.FromMilliseconds(250));
+
+        var awake = new StubScreenAwakeController();
+        using var vm = new MainViewModel(client, awake, new StubProcessCloser(), new StubExternalLauncher(), dispatch: a => a());
+        vm.Start();
+
+        await WaitUntilAsync(() => vm.IsConnected && vm.CurrentStatus != null);
+
+        foreach (ServiceState state in Enum.GetValues(typeof(ServiceState)))
+        {
+            controller.UpdateStatus(s =>
+            {
+                s.State = state;
+                s.Parked = state == ServiceState.Parked ? ParkedDetail.Off : ParkedDetail.None;
+                s.Operation = state == ServiceState.Trial ? OperationKind.Trial : OperationKind.None;
+                s.Step = state == ServiceState.Trial ? OperationStep.MeasuringNormal : OperationStep.None;
+                s.TrialPassed = true;
+            });
+
+            await WaitUntilAsync(() => vm.IsConnected && vm.CurrentStatus?.State == state);
+
+            // Stop server abruptly to simulate service crash/stop in this state.
+            await server.StopAsync();
+
+            await WaitUntilAsync(() => !vm.IsConnected && vm.CurrentStatus == null);
+            Assert.IsNull(vm.CurrentStatus, $"Stale status must be cleared on disconnect in state {state}.");
+            Assert.IsFalse(vm.CanPark, $"CanPark must be false while disconnected from {state}.");
+            Assert.IsFalse(vm.CanBringBack, $"CanBringBack must be false while disconnected from {state}.");
+            Assert.IsFalse(vm.CanRunPrimaryAction, $"Primary button must be disabled while disconnected from {state}.");
+            Assert.IsFalse(awake.IsKeepingScreenOn, $"Keep-awake must be released on disconnect in state {state}.");
+            StringAssert.Contains(vm.StatusSentence.ToLowerInvariant(), "lost connection");
+
+            // Restart server and verify automatic reconnection receives fresh status.
+            server.Start();
+            await WaitUntilAsync(() => vm.IsConnected && vm.CurrentStatus?.State == state);
+        }
+    }
+
+    [TestMethod]
+    public async Task EveryRefusalOverTheWireProducesClearBannerAndNextStep()
+    {
+        var pipeName = "GpuValet.RefusalTest." + Guid.NewGuid().ToString("N");
+        var controller = new FakeServiceController(FakeScenario.Ready);
+        using var server = new FakeServiceServer(pipeName, controller);
+        server.Start();
+
+        using var client = new PipeServiceClient(
+            (ms, ct) => PipeClient.ConnectUncheckedAsync(pipeName, ms, ct),
+            connectTimeout: TimeSpan.FromSeconds(2),
+            requestTimeout: TimeSpan.FromSeconds(3),
+            initialReconnectDelay: TimeSpan.FromMilliseconds(80),
+            maxReconnectDelay: TimeSpan.FromMilliseconds(250));
+
+        using var vm = new MainViewModel(client, new StubScreenAwakeController(), new StubProcessCloser(), new StubExternalLauncher(), dispatch: a => a());
+        vm.Start();
+
+        await WaitUntilAsync(() => vm.IsConnected && vm.CanPark);
+
+        foreach (Refusal refusal in Enum.GetValues(typeof(Refusal)))
+        {
+            if (refusal == Refusal.None) continue;
+
+            controller.SetForcedRefusal(Command.Park, refusal);
+            vm.DismissAlertCommand.Execute(null);
+            await vm.ParkAsync();
+
+            Assert.IsTrue(vm.HasAlertBanner, $"Expected alert banner for refusal {refusal}.");
+            Assert.IsFalse(string.IsNullOrWhiteSpace(vm.AlertBanner!.Title), $"Missing title for {refusal}.");
+            Assert.IsFalse(string.IsNullOrWhiteSpace(vm.AlertBanner!.NextStep), $"Missing next step for {refusal}.");
+        }
+    }
+
+    [TestMethod]
+    public async Task FakeServiceSuppressesBatteryEventsDuringTrialMeasurement()
+    {
+        var pipeName = "GpuValet.MeasureTest." + Guid.NewGuid().ToString("N");
+        var controller = new FakeServiceController(FakeScenario.TrialMeasuring);
+        using var server = new FakeServiceServer(pipeName, controller);
+        server.Start();
+
+        using var client = new PipeServiceClient(
+            (ms, ct) => PipeClient.ConnectUncheckedAsync(pipeName, ms, ct),
+            connectTimeout: TimeSpan.FromSeconds(2),
+            requestTimeout: TimeSpan.FromSeconds(3),
+            initialReconnectDelay: TimeSpan.FromMilliseconds(80),
+            maxReconnectDelay: TimeSpan.FromMilliseconds(250));
+
+        var receivedCount = 0;
+        client.StatusReceived += _ => Interlocked.Increment(ref receivedCount);
+        client.Start();
+
+        await WaitUntilAsync(() => receivedCount >= 1);
+        var countBefore = receivedCount;
+
+        // Pushing battery ticks while measuring must NOT broadcast status events.
+        server.PushBatteryTick(9.5, onCharger: false, batteryPercent: 74);
+        server.PushBatteryTick(9.1, onCharger: false, batteryPercent: 73);
+        await Task.Delay(200);
+
+        Assert.AreEqual(countBefore, receivedCount, "No battery events should be pushed while a trial measures.");
+    }
+}

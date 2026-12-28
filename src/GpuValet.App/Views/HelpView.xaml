@@ -97,7 +97,7 @@
 
                 <TextBox Text="{Binding DiagnosticsPreview, Mode=OneWay}"
                          Style="{StaticResource PreviewTextBoxStyle}"
-                         Height="140"
+                         Height="105"
                          Visibility="{Binding HasDiagnosticsPreview, Converter={StaticResource BoolToVis}}"
                          AutomationProperties.Name="Diagnostics text preview" />
             </StackPanel>
@@ -118,7 +118,7 @@
 
                 <TextBox Text="{Binding ReportBody, Mode=OneWay}"
                          Style="{StaticResource PreviewTextBoxStyle}"
-                         Height="140"
+                         Height="105"
                          AutomationProperties.Name="Compatibility report text preview" />
 
                 <WrapPanel Margin="0,10,0,0">

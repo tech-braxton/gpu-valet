@@ -1,6 +1,7 @@
 using System;
 using System.Windows;
 using System.Windows.Controls;
+using GpuValet.App.Theming;
 using GpuValet.App.ViewModels;
 using Microsoft.Win32;
 
@@ -10,6 +11,7 @@ public partial class HelpView : UserControl
 {
     public HelpView()
     {
+        Resources.MergedDictionaries.Add(new StylesDictionary());
         InitializeComponent();
     }
 

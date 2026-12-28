@@ -7,38 +7,6 @@
     <t:InverseBoolToVisibilityConverter x:Key="InverseBoolToVis" />
     <t:StringNotEmptyToVisibilityConverter x:Key="StringNotEmptyToVis" />
     <t:BadgeGeometryConverter x:Key="BadgeGeometry" />
-    <t:BadgeBackgroundConverter x:Key="BadgeBackground" />
-    <t:BadgeForegroundConverter x:Key="BadgeForeground" />
-
-    <!-- Default Light brushes so design-time and standalone controls always resolve cleanly -->
-    <SolidColorBrush x:Key="SurfaceCanvasBrush" Color="#F5F7FA" />
-    <SolidColorBrush x:Key="SurfaceCardBrush" Color="#FFFFFF" />
-    <SolidColorBrush x:Key="SurfaceSubtleBrush" Color="#EDF1F7" />
-    <SolidColorBrush x:Key="BorderSubtleBrush" Color="#D3DCE8" />
-    <SolidColorBrush x:Key="BorderStrongBrush" Color="#8C9CB0" />
-    <SolidColorBrush x:Key="InkPrimaryBrush" Color="#161E29" />
-    <SolidColorBrush x:Key="InkSecondaryBrush" Color="#445164" />
-    <SolidColorBrush x:Key="AccentBrush" Color="#224FA3" />
-    <SolidColorBrush x:Key="AccentHoverBrush" Color="#1A3E82" />
-    <SolidColorBrush x:Key="AccentTextBrush" Color="#FFFFFF" />
-    <SolidColorBrush x:Key="SecondaryButtonBgBrush" Color="#E9EEF6" />
-    <SolidColorBrush x:Key="SecondaryButtonHoverBrush" Color="#DCE4F0" />
-    <SolidColorBrush x:Key="FocusRingBrush" Color="#1D4ED8" />
-
-    <SolidColorBrush x:Key="BadgeNormalBgBrush" Color="#E7EFFB" />
-    <SolidColorBrush x:Key="BadgeNormalFgBrush" Color="#1D468F" />
-    <SolidColorBrush x:Key="BadgeParkedBgBrush" Color="#E1F2F6" />
-    <SolidColorBrush x:Key="BadgeParkedFgBrush" Color="#0D5566" />
-    <SolidColorBrush x:Key="BadgeTurningOffBgBrush" Color="#E8EEF7" />
-    <SolidColorBrush x:Key="BadgeTurningOffFgBrush" Color="#294D7A" />
-    <SolidColorBrush x:Key="BadgeBusyBgBrush" Color="#ECEBFA" />
-    <SolidColorBrush x:Key="BadgeBusyFgBrush" Color="#3F378F" />
-    <SolidColorBrush x:Key="BadgeWarningBgBrush" Color="#FDF3DF" />
-    <SolidColorBrush x:Key="BadgeWarningFgBrush" Color="#824D00" />
-    <SolidColorBrush x:Key="BadgeErrorBgBrush" Color="#FCEAE9" />
-    <SolidColorBrush x:Key="BadgeErrorFgBrush" Color="#9E1F16" />
-    <SolidColorBrush x:Key="BadgeDisconnectedBgBrush" Color="#ECEFF4" />
-    <SolidColorBrush x:Key="BadgeDisconnectedFgBrush" Color="#455264" />
 
     <Style x:Key="KeyboardFocusStyle" TargetType="Control">
         <Setter Property="Template">
