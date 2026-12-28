@@ -17,13 +17,13 @@
 
 /*
  * Shortly after a cold boot the GPU stays on for longer. If powering it back on ever hangs in the
- * firmware, the user has to force the laptop off; this window lets the restore task put the NVIDIA
+ * firmware, the user has to force the laptop off; this window lets the recovery service put the NVIDIA
  * driver back on the next boot while the GPU is still on, so that the same hang is not hit again.
  */
 #define BOOT_WINDOW_MS  (5 * 60 * 1000)
 #define BOOT_IDLE_MS    (2 * 60 * 1000)
 
-/* Volatile device properties, read by the scripts and tests: {guid} 2 = NTSTATUS of the idle
+/* Volatile device properties, read by the service and tests: {guid} 2 = NTSTATUS of the idle
  * settings, {guid} 3 = number of extra off/on cycles done. */
 DEFINE_DEVPROPKEY(DEVPKEY_GpuValetPark_IdleStatus, 0x595893f7, 0xff11, 0x4ef7, 0x8e, 0xf0, 0x6e, 0x0c, 0xec, 0xac, 0xd7, 0x3a, 2);
 DEFINE_DEVPROPKEY(DEVPKEY_GpuValetPark_CycleCount, 0x595893f7, 0xff11, 0x4ef7, 0x8e, 0xf0, 0x6e, 0x0c, 0xec, 0xac, 0xd7, 0x3a, 3);
@@ -31,9 +31,10 @@ DEFINE_DEVPROPKEY(DEVPKEY_GpuValetPark_CycleCount, 0x595893f7, 0xff11, 0x4ef7, 0
 typedef struct _PARK_CONTEXT {
     WDFTIMER      Timer;
     WDFWORKITEM   WorkItem;
-    ULONG         IdleMs;           /* idle timeout currently in force */
+    volatile LONG IdleMs;           /* idle timeout currently in force */
     BOOLEAN       CyclesSlot;       /* TRUE on PCI function 0 only: one function is enough */
     volatile LONG InCycle;
+    volatile LONG WorkActive;
     ULONG         Cycles;
 } PARK_CONTEXT;
 WDF_DECLARE_CONTEXT_TYPE_WITH_NAME(PARK_CONTEXT, ParkGetContext)
@@ -131,7 +132,7 @@ NTSTATUS GpuValetParkDeviceAdd(_In_ WDFDRIVER Driver, _Inout_ PWDFDEVICE_INIT De
     }
 
     /* Microsoft: do not fail device start on an error here. The device then just stays on, and the
-     * scripts report the status. */
+     * service report the status. */
     SetProperty(device, &DEVPKEY_GpuValetPark_IdleStatus, (ULONG)SetIdle(device, context->IdleMs));
     SetProperty(device, &DEVPKEY_GpuValetPark_CycleCount, 0);
     return STATUS_SUCCESS;
@@ -145,7 +146,7 @@ NTSTATUS GpuValetParkD0Entry(_In_ WDFDEVICE Device, _In_ WDF_POWER_DEVICE_STATE 
 
     /* Started, or woken by the system rather than by GpuValetParkWork: do the extra cycle later. */
     if (InterlockedCompareExchange(&context->InCycle, 0, 0) == 0) {
-        (void)WdfTimerStart(context->Timer, WDF_REL_TIMEOUT_IN_MS(context->IdleMs + SETTLE_MS));
+        (void)WdfTimerStart(context->Timer, WDF_REL_TIMEOUT_IN_MS(InterlockedCompareExchange(&context->IdleMs, 0, 0) + SETTLE_MS));
     }
     return STATUS_SUCCESS;
 }
@@ -167,12 +168,23 @@ void GpuValetParkWork(_In_ WDFWORKITEM WorkItem)
     ULONGLONG start;
     NTSTATUS status;
 
-    if (context->IdleMs != IDLE_MS) {               /* the boot window is over */
-        context->IdleMs = IDLE_MS;
-        SetProperty(device, &DEVPKEY_GpuValetPark_IdleStatus, (ULONG)SetIdle(device, IDLE_MS));
+    /* WDF can enqueue this item again once a callback starts. Never overlap
+     * StopIdle calls or race updates to the cycle counter. Do not lock D0Entry:
+     * StopIdle waits for it. */
+    if (InterlockedCompareExchange(&context->WorkActive, 1, 0) != 0) {
+        (void)WdfTimerStart(context->Timer, WDF_REL_TIMEOUT_IN_MS(IDLE_MS + SETTLE_MS));
+        return;
+    }
+
+    if (context->IdleMs != IDLE_MS) {
+        status = SetIdle(device, IDLE_MS);
+        if (NT_SUCCESS(status)) {
+            InterlockedExchange(&context->IdleMs, IDLE_MS);
+        }
+        SetProperty(device, &DEVPKEY_GpuValetPark_IdleStatus, (ULONG)status);
     }
     if (!context->CyclesSlot) {
-        return;
+        goto done;
     }
 
     start = GetTickCount64();
@@ -180,7 +192,7 @@ void GpuValetParkWork(_In_ WDFWORKITEM WorkItem)
     status = WdfDeviceStopIdle(device, TRUE);       /* returns once the device is in D0 */
     InterlockedExchange(&context->InCycle, 0);
     if (!NT_SUCCESS(status)) {
-        return;
+        goto done;
     }
     WdfDeviceResumeIdle(device);
     SetProperty(device, &DEVPKEY_GpuValetPark_CycleCount, ++context->Cycles);
@@ -189,4 +201,7 @@ void GpuValetParkWork(_In_ WDFWORKITEM WorkItem)
     if (GetTickCount64() - start > 10000) {
         (void)WdfTimerStart(context->Timer, WDF_REL_TIMEOUT_IN_MS(IDLE_MS + SETTLE_MS));
     }
+
+done:
+    InterlockedExchange(&context->WorkActive, 0);
 }
