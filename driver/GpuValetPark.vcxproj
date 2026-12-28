@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Needs Visual Studio 2022 and WDK 10.0.26100. Signing and the catalog are separate steps: see .github/workflows/driver.yml. -->
+<!-- Needs Visual Studio 2022 and WDK 10.0.26100. See build/Driver.ps1. -->
 <Project DefaultTargets="Build" ToolsVersion="12.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Release|x64">

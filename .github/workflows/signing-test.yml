@@ -1,9 +1,6 @@
 name: Stand-in signing test
 
 on:
-  push:
-    branches: [main]
-    paths: ['driver/**', 'spikes/signing/**', '.github/workflows/signing-test.yml']
   workflow_dispatch:
 
 permissions:
