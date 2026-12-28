@@ -1,0 +1,67 @@
+name: Machine
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: machine-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  driver:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ./build/Driver.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages
+          path: artifacts/packages
+          retention-days: 1
+          if-no-files-found: error
+
+  pair:
+    needs: driver
+    runs-on: windows-2025
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [Local, StandIn]
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: artifacts/packages
+      - name: Build production layout and compile installer
+        run: ./build/Package.ps1 -Mode ${{ matrix.mode }} -Smoke
+      - name: Driver alone on a GPU and audio pair
+        run: ./tests/Machine/Driver.ps1 -Mode ${{ matrix.mode }}
+      - name: Exercise installed service and CLI with real driver swaps
+        run: |
+          foreach ($part in 'Service','App') {
+            $entry = "src\GpuValet.$part\Program.cs"
+            if ((Test-Path $entry) -and (Select-String -Path $entry -Pattern 'Placeholder from Phase 0' -SimpleMatch -Quiet)) {
+              Add-Content $env:GITHUB_STEP_SUMMARY "Pending integration with $part. Only the driver and package checks ran."
+              Write-Warning "$part is still a placeholder. Service scenarios did not run."
+              exit 0
+            }
+          }
+          ./build/Package.ps1 -Mode ${{ matrix.mode }} -Machine
+      - name: Device installer log
+        if: failure()
+        run: Get-Content "$env:windir\INF\setupapi.dev.log" -Tail 180
