@@ -5,6 +5,8 @@ foreach ($file in Get-ChildItem $Payload -File -Recurse | Where-Object Extension
     $bytes = [IO.File]::ReadAllBytes($file.FullName)
     # Match metadata and UTF-16 user strings, even when not word-aligned.
     $text = [Text.Encoding]::ASCII.GetString($bytes).Replace([string][char]0,'')
+    if (!$Machine -and $file.Name -in 'GpuValet.exe','GpuValetService.exe','valetctl.exe' -and
+        $text -match 'GpuValet\.Fake') { throw "Fake service reference in $file" }
     if ($text -match 'GPUVALET-MACHINE-TEST|-machinetest|GPUVALET_MACHINE_TEST|ROOT\\GpuValetTest') {
         if (!$Machine) { throw "Machine test code in $file" }
         if ($text -match 'GPUVALET-MACHINE-TEST') { $found = $true }

@@ -1,6 +1,7 @@
 # Platform build and release
 
-Use **Machine** on a pull request or by hand. Never run its machine steps on a development PC.
+**Machine** runs automatically on non-draft pull requests, including when marked ready.
+Start it by hand for drafts. Never run its machine steps on a development PC.
 The Windows 2022 job builds with VS 2022 and WDK 26100. It checks DLL imports, verifies both
 INFs and catalogs both packages. The Windows 2025 jobs use Windows PowerShell 5.1 for the
 certificate provider and Inno Setup 6 for the installer.
@@ -21,10 +22,14 @@ certificate provider and Inno Setup 6 for the installer.
 
 ## One-time release configuration
 
-1. Protect main, including edits to workflows, build scripts and installer sources. Configure
-   a GitHub environment named `release`. Limit deployment to the main branch, require an
-   independent reviewer, prevent self-review and disable administrator bypass. If the current
-   plan cannot require approval, leave releases disabled. Only after setting these rules, add
+1. Wait until this repository is public to enable releases. GitHub's
+   [required reviewers](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/review-deployments)
+   need a public repository or an eligible paid plan (Enterprise for private repositories).
+   Protect main, including edits to workflows, build scripts and installer sources. Create
+   a GitHub environment named `release` and limit deployment to the main branch only.
+   Make the owner a required reviewer and allow self-review so the sole maintainer can
+   approve a run after checking its commit. Disable administrator bypass. Add a second
+   reviewer when available. Only after setting these rules, add
    **environment secret** `RELEASE_ENABLED` with value `yes`. Never set it at repository scope.
    This switch prevents accidental runs with an automatically created environment. The actual
    security boundary is the environment protection and the review of the exact commit.
@@ -57,8 +62,10 @@ After all checks pass on the integrated commit, confirm its version in Directory
 Dispatch **Draft release** on main, choose Azure for public signing or Local for an unsigned
 fallback build, and review the commit before approving. Local requires the protected GitHub
 environment only. There is no automatic route change. The Azure job uses OIDC, x64 SignTool,
-the pinned [Artifact Signing client](https://www.nuget.org/packages/Microsoft.ArtifactSigning.Client/1.0.151)
-and Microsoft's RFC 3161 service. A missing timestamp fails the build.
+the [Artifact Signing client](https://www.nuget.org/packages/Microsoft.ArtifactSigning.Client/1.0.151)
+and Microsoft's RFC 3161 service. The archive SHA-256 in Signing.ps1 is checked before
+extraction. Inno signs Setup and its embedded uninstaller with the same signer used for
+the payload. A missing timestamp fails the build.
 
 The release job checks the compiled route and three pins against the shipped package, scans for
 machine markers, and creates a draft prerelease with GpuValetSetup.exe, SHA256SUMS.txt and

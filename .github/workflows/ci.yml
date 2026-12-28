@@ -27,7 +27,7 @@ jobs:
       - run: dotnet test GpuValet.slnx -c Release --no-build
         env:
           GPUVALET_SCREENSHOTS: ${{ runner.temp }}/screenshots
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: app-pictures

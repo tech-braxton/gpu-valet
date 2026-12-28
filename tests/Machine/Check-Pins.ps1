@@ -22,6 +22,17 @@ foreach ($ext in 'dll','inf','cat') {
         Write-Host "PASS altered $ext fails pin verification"
     } finally { [IO.File]::WriteAllBytes($file,$original) }
 }
+foreach ($program in 'GpuValet.exe','GpuValetService.exe','valetctl.exe') {
+    $path = "$test\$program"
+    Set-Content $path -Value 'GpuValet.Fake.v1' -Encoding Unicode
+    try {
+        & ./build/Verify.ps1 $test LocalCertificate
+        throw "Fake pipe missed in $program"
+    } catch {
+        if ($_ -notmatch 'Fake service reference') { throw }
+        Write-Host "PASS rejected fake pipe in $program"
+    } finally { Remove-Item -LiteralPath $path }
+}
 foreach ($marker in 'GPUVALET-MACHINE-TEST','-machinetest') {
     Set-Content "$test\Fake.exe" -Value $marker -Encoding Unicode
     try {
