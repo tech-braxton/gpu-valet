@@ -45,6 +45,8 @@ jobs:
         with:
           name: packages
           path: artifacts/packages
+      - name: Build production layout and compile installer
+        run: ./build/Package.ps1 -Mode ${{ matrix.mode }} -Smoke
       - name: Driver alone on a GPU and audio pair
         run: ./tests/Machine/Driver.ps1 -Mode ${{ matrix.mode }}
       - name: Device installer log

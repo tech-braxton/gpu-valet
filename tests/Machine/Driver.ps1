@@ -5,7 +5,7 @@ if ($env:GITHUB_ACTIONS -cne 'true') { throw 'Disposable GitHub runner required'
 $path = (Resolve-Path artifacts\packages\dummy).Path
 $inf = "$path\GpuValetPark.inf"
 $cat = "$path\GpuValetPark.cat"
-Assert-True (!(Select-String $inf -SimpleMatch 'PCI\' -Quiet)) 'no PCI matches'
+Assert-True (!(Select-String -LiteralPath $inf -SimpleMatch -Pattern 'PCI\' -Quiet)) 'no PCI matches'
 try {
     New-Pair
     Assert-True ([Dev]::Install(@($pair.Keys)[0], $inf) -ne 0) 'unsigned package refused'
