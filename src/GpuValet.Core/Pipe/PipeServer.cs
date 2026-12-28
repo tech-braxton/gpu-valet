@@ -41,6 +41,7 @@ internal sealed class PipeServer : IDisposable
     private readonly SemaphoreSlim _places;
     private readonly CancellationTokenSource _stop = new();
     private NamedPipeServerStream? _listening;
+    private int _refusedAt = Environment.TickCount - 60000;
 
     /// <param name="rules">Others only in tests, which run as an ordinary user and could not add an instance themselves.</param>
     public PipeServer(string name, Func<Request, Reply> handle, ILog log, PipeLimits? limits = null, string rules = Rules)
@@ -80,31 +81,33 @@ internal sealed class PipeServer : IDisposable
     {
         while (!_stop.IsCancellationRequested)
         {
+            var connected = true;
             try
             {
                 await pipe.WaitForConnectionAsync(_stop.Token).ConfigureAwait(false);
                 await _places.WaitAsync(_stop.Token).ConfigureAwait(false);
-                _ = ServeAsync(new Client(pipe, _limits));
             }
-            catch (IOException) { pipe.Dispose(); }                      // gone before we got to it
+            catch (IOException) { connected = false; }                   // gone before we got to it
             catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException) { pipe.Dispose(); return; }
-            while (true)
-                try
-                {
-                    // While any instance is open, the name is ours, and only SYSTEM and administrators can add one.
-                    pipe = Create(first: false);
-                    lock (_gate)
-                    {
-                        if (_stop.IsCancellationRequested) { pipe.Dispose(); return; }
-                        _listening = pipe;
-                    }
-                    break;
-                }
+
+            // The next one before this one can close: while any instance is open, the name is ours, and only SYSTEM and
+            // administrators can add one.
+            NamedPipeServerStream? next = null;
+            while (next == null)
+                try { next = Create(first: false); }
                 catch (IOException e)
                 {
                     _log.Write("Pipe: " + e.Message);
-                    try { await Task.Delay(1000, _stop.Token).ConfigureAwait(false); } catch (OperationCanceledException) { return; }
+                    try { await Task.Delay(1000, _stop.Token).ConfigureAwait(false); }
+                    catch (OperationCanceledException) { pipe.Dispose(); return; }
                 }
+            if (connected) _ = ServeAsync(new Client(pipe, _limits));
+            else pipe.Dispose();
+            lock (_gate)
+            {
+                if (_stop.IsCancellationRequested) { next.Dispose(); return; }
+                _listening = pipe = next;
+            }
         }
     }
 
@@ -136,7 +139,8 @@ internal sealed class PipeServer : IDisposable
         }
         catch (ProtocolException e)
         {
-            _log.Write($"Pipe: a message was refused: {e.Message}");
+            // Not for every one: nobody may fill our log by sending nonsense.
+            if (Environment.TickCount - Interlocked.Exchange(ref _refusedAt, Environment.TickCount) is < 0 or > 10000) _log.Write($"Pipe: a message was refused: {e.Message}");
             await client.SendLastAsync(Reply.Refuse(null, e.Refusal).ToFields()).ConfigureAwait(false);
         }
         catch (Exception e) when (e is IOException or ObjectDisposedException or OperationCanceledException or InvalidOperationException) { }      // gone, or too slow

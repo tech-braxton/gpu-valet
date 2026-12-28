@@ -234,7 +234,23 @@ internal class WindowsPc : IPc
         public void Dispose() => _p.Dispose();
     }
 
+    private readonly object _smiGate = new();
+    private double _smiAt = double.NegativeInfinity;
+    private IReadOnlyList<GpuUser>? _smiUsers;
+
+    /// <summary>One nvidia-smi at a time, however many programs ask, and the same answer for 2 seconds.</summary>
     public virtual IReadOnlyList<GpuUser>? GpuUsers()
+    {
+        lock (_smiGate)
+        {
+            if (Native.GetTickCount64() / 1000.0 - _smiAt < 2) return _smiUsers;
+            _smiUsers = AskGpuUsers();
+            _smiAt = Native.GetTickCount64() / 1000.0;
+            return _smiUsers;
+        }
+    }
+
+    private static IReadOnlyList<GpuUser>? AskGpuUsers()
     {
         using var p = StartSmi("");
         if (p == null) return null;

@@ -203,7 +203,8 @@ internal sealed class Engine
             _w.State.Save(state);                        // first the note, then the change
             _w.Trust.Add(store, package.Certificate);
         }
-        if (!_w.Trust.WaitUntilTrusted(Path.Combine(package.Folder, Names.DriverCatalog), 20))
+        // Route A does not have to wait: its root is not new. If Windows has yet to fetch it, the installation does that.
+        if (!_w.Trust.WaitUntilTrusted(Path.Combine(package.Folder, Names.DriverCatalog), package.Stores.Contains("Root") ? 20 : 2))
             _w.Log.Write("Windows does not trust the driver's signature yet; trying anyway");
     }
 

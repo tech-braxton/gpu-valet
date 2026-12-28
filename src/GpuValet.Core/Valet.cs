@@ -327,7 +327,7 @@ internal sealed class Valet
     // ---------------------------------------------------------------- watching
 
     /// <summary>True if there is something that has to be watched closely, even if nobody looks.</summary>
-    public bool NeedsWatching { get { lock (_gate) return _running != null || _recoverLater || _state != ServiceState.Normal || _w.Pause.Load() != null; } }
+    public bool NeedsWatching { get { lock (_gate) return _running != null || _recoverLater || _state == ServiceState.Parked && _detail != ParkedDetail.Off || _w.Pause.Load() != null; } }
 
     /// <summary>Every few seconds. Cheap, and wakes nothing.</summary>
     public void Poll(bool withBattery = false)

@@ -3,6 +3,9 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 
+// Never from the folder of the program, where somebody could have planted one.
+[assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+
 namespace GpuValet.Core.Windows;
 
 /// <summary>Windows functions that .NET Framework does not have. Declared once, used by the classes in this folder.</summary>
