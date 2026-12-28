@@ -1,0 +1,112 @@
+<UserControl x:Class="GpuValet.App.Views.GpuUsersView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             AutomationProperties.Name="Apps using the GPU">
+    <StackPanel>
+        <!-- Error banner -->
+        <Border Style="{StaticResource CardBorderStyle}"
+                BorderBrush="{DynamicResource BadgeErrorFgBrush}"
+                Background="{DynamicResource BadgeErrorBgBrush}"
+                Visibility="{Binding HasErrorBanner, Converter={StaticResource BoolToVis}}">
+            <StackPanel>
+                <TextBlock Text="{Binding ErrorBanner.Title}"
+                           Style="{StaticResource SubheadingTextStyle}"
+                           Foreground="{DynamicResource BadgeErrorFgBrush}" />
+                <TextBlock Text="{Binding ErrorBanner.Detail}"
+                           Style="{StaticResource BodyTextStyle}"
+                           Foreground="{DynamicResource BadgeErrorFgBrush}"
+                           Margin="0,4,0,0" />
+                <TextBlock Text="{Binding ErrorBanner.NextStep}"
+                           Style="{StaticResource BodyTextStyle}"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource BadgeErrorFgBrush}"
+                           Margin="0,4,0,0" />
+            </StackPanel>
+        </Border>
+
+        <!-- Force-close confirmation warning -->
+        <Border Style="{StaticResource CardBorderStyle}"
+                BorderBrush="{DynamicResource BadgeWarningFgBrush}"
+                Background="{DynamicResource BadgeWarningBgBrush}"
+                Visibility="{Binding NeedsForceConfirmation, Converter={StaticResource BoolToVis}}">
+            <StackPanel>
+                <TextBlock Text="Unsaved work can be lost"
+                           Style="{StaticResource SubheadingTextStyle}"
+                           Foreground="{DynamicResource BadgeWarningFgBrush}" />
+                <TextBlock Text="{Binding ForceWarningText}"
+                           Style="{StaticResource BodyTextStyle}"
+                           Foreground="{DynamicResource BadgeWarningFgBrush}"
+                           Margin="0,6,0,12" />
+                <WrapPanel>
+                    <Button Content="Force close selected apps"
+                            Style="{StaticResource PrimaryButtonStyle}"
+                            Command="{Binding ForceCloseCommand}"
+                            IsDefault="False"
+                            Margin="0,0,8,8"
+                            AutomationProperties.Name="Force close apps that did not close normally" />
+                    <Button Content="Keep apps open"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            Command="{Binding CancelForceCloseCommand}"
+                            Margin="0,0,8,8"
+                            AutomationProperties.Name="Cancel force close and keep apps open" />
+                </WrapPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- Apps list card -->
+        <Border Style="{StaticResource CardBorderStyle}">
+            <StackPanel>
+                <DockPanel LastChildFill="True">
+                    <Button DockPanel.Dock="Right"
+                            Content="Refresh"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            Command="{Binding RefreshCommand}"
+                            Margin="8,0,0,0"
+                            AutomationProperties.Name="Refresh list of apps using GPU" />
+                    <TextBlock Text="Apps using the NVIDIA GPU"
+                               Style="{StaticResource HeadingTextStyle}"
+                               VerticalAlignment="Center" />
+                </DockPanel>
+
+                <TextBlock Text="{Binding StatusMessage}"
+                           Style="{StaticResource MutedTextStyle}"
+                           Margin="0,8,0,12"
+                           AutomationProperties.LiveSetting="Polite" />
+
+                <ItemsControl ItemsSource="{Binding Users}"
+                              AutomationProperties.Name="Programs using the NVIDIA GPU">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Style="{StaticResource SubtlePanelStyle}" Margin="0,0,0,8">
+                                <DockPanel LastChildFill="True">
+                                    <CheckBox DockPanel.Dock="Left"
+                                              IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                              IsEnabled="{Binding CanSelect}"
+                                              VerticalAlignment="Center"
+                                              Margin="0,0,10,0"
+                                              FocusVisualStyle="{StaticResource KeyboardFocusStyle}"
+                                              AutomationProperties.Name="{Binding Name}" />
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Name}"
+                                                   Style="{StaticResource SubheadingTextStyle}" />
+                                        <TextBlock Text="{Binding KindLabel}"
+                                                   Style="{StaticResource MutedTextStyle}"
+                                                   Margin="0,2,0,0" />
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <Button Content="Ask selected apps to close"
+                        Style="{StaticResource PrimaryButtonStyle}"
+                        Command="{Binding CloseSelectedCommand}"
+                        IsDefault="False"
+                        HorizontalAlignment="Left"
+                        Margin="0,8,0,0"
+                        AutomationProperties.Name="Ask selected apps to close normally" />
+            </StackPanel>
+        </Border>
+    </StackPanel>
+</UserControl>

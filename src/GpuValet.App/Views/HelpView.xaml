@@ -1,0 +1,140 @@
+<UserControl x:Class="GpuValet.App.Views.HelpView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             AutomationProperties.Name="Help and recovery">
+    <StackPanel>
+        <!-- Error banner -->
+        <Border Style="{StaticResource CardBorderStyle}"
+                BorderBrush="{DynamicResource BadgeErrorFgBrush}"
+                Background="{DynamicResource BadgeErrorBgBrush}"
+                Visibility="{Binding HasErrorBanner, Converter={StaticResource BoolToVis}}">
+            <StackPanel>
+                <TextBlock Text="{Binding ErrorBanner.Title}"
+                           Style="{StaticResource SubheadingTextStyle}"
+                           Foreground="{DynamicResource BadgeErrorFgBrush}" />
+                <TextBlock Text="{Binding ErrorBanner.Detail}"
+                           Style="{StaticResource BodyTextStyle}"
+                           Foreground="{DynamicResource BadgeErrorFgBrush}"
+                           Margin="0,4,0,0" />
+            </StackPanel>
+        </Border>
+
+        <!-- Recovery card -->
+        <Border Style="{StaticResource CardBorderStyle}">
+            <StackPanel>
+                <TextBlock Text="Recovery steps"
+                           Style="{StaticResource HeadingTextStyle}" />
+                <TextBlock Text="If your laptop ever freezes or the GPU does not come back, follow these steps."
+                           Style="{StaticResource MutedTextStyle}"
+                           Margin="0,4,0,10" />
+
+                <ItemsControl ItemsSource="{Binding RecoverySteps}"
+                              AutomationProperties.Name="Recovery steps list">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding}"
+                                       Style="{StaticResource BodyTextStyle}"
+                                       Margin="0,0,0,6" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <DockPanel Margin="0,8,0,0" LastChildFill="True">
+                    <Button DockPanel.Dock="Right"
+                            Content="Copy command"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            Click="OnCopyRecoveryCommandClick"
+                            Margin="8,0,0,0"
+                            AutomationProperties.Name="Copy valetctl recover command" />
+                    <TextBox Text="{Binding RecoveryCommandText, Mode=OneWay}"
+                             Style="{StaticResource PreviewTextBoxStyle}"
+                             VerticalScrollBarVisibility="Disabled"
+                             Padding="8,6"
+                             AutomationProperties.Name="Recovery command" />
+                </DockPanel>
+
+                <Border Style="{StaticResource SubtlePanelStyle}" Margin="0,12,0,0">
+                    <DockPanel LastChildFill="True">
+                        <Button DockPanel.Dock="Right"
+                                Content="Open Startup settings"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Command="{Binding OpenStartupSettingsCommand}"
+                                Margin="8,0,0,0"
+                                AutomationProperties.Name="Open Windows Settings Apps Startup" />
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Start with Windows" Style="{StaticResource SubheadingTextStyle}" />
+                            <TextBlock Text="Manage startup in Windows Settings > Apps > Startup."
+                                       Style="{StaticResource MutedTextStyle}" />
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+            </StackPanel>
+        </Border>
+
+        <!-- Diagnostics card -->
+        <Border Style="{StaticResource CardBorderStyle}">
+            <StackPanel>
+                <TextBlock Text="Diagnostics"
+                           Style="{StaticResource HeadingTextStyle}" />
+                <TextBlock Text="{Binding DiagnosticsNotice}"
+                           Style="{StaticResource MutedTextStyle}"
+                           Margin="0,4,0,10" />
+
+                <WrapPanel Margin="0,0,0,10">
+                    <Button Content="Load diagnostics preview"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            Command="{Binding LoadDiagnosticsCommand}"
+                            Margin="0,0,8,8"
+                            AutomationProperties.Name="Load diagnostics preview" />
+                    <Button Content="Save to file..."
+                            Style="{StaticResource PrimaryButtonStyle}"
+                            IsEnabled="{Binding HasDiagnosticsPreview}"
+                            Click="OnSaveDiagnosticsClick"
+                            IsDefault="False"
+                            Margin="0,0,8,8"
+                            AutomationProperties.Name="Save diagnostics preview to file" />
+                </WrapPanel>
+
+                <TextBox Text="{Binding DiagnosticsPreview, Mode=OneWay}"
+                         Style="{StaticResource PreviewTextBoxStyle}"
+                         Height="140"
+                         Visibility="{Binding HasDiagnosticsPreview, Converter={StaticResource BoolToVis}}"
+                         AutomationProperties.Name="Diagnostics text preview" />
+            </StackPanel>
+        </Border>
+
+        <!-- Compatibility report card -->
+        <Border Style="{StaticResource CardBorderStyle}">
+            <StackPanel>
+                <TextBlock Text="Compatibility report"
+                           Style="{StaticResource HeadingTextStyle}" />
+                <TextBlock Text="Opens a filled-in GitHub issue in your browser. Nothing is posted until you submit it, and no personal details are included."
+                           Style="{StaticResource MutedTextStyle}"
+                           Margin="0,4,0,10" />
+
+                <TextBlock Text="Preview of what will be filled in:"
+                           Style="{StaticResource SubheadingTextStyle}"
+                           Margin="0,0,0,6" />
+
+                <TextBox Text="{Binding ReportBody, Mode=OneWay}"
+                         Style="{StaticResource PreviewTextBoxStyle}"
+                         Height="140"
+                         AutomationProperties.Name="Compatibility report text preview" />
+
+                <WrapPanel Margin="0,10,0,0">
+                    <Button Content="Open report on GitHub"
+                            Style="{StaticResource PrimaryButtonStyle}"
+                            Command="{Binding OpenCompatibilityReportCommand}"
+                            IsDefault="False"
+                            Margin="0,0,8,8"
+                            AutomationProperties.Name="Open prefilled compatibility report on GitHub in browser" />
+                    <Button Content="Copy report text"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            Click="OnCopyReportClick"
+                            Margin="0,0,8,8"
+                            AutomationProperties.Name="Copy compatibility report text" />
+                </WrapPanel>
+            </StackPanel>
+        </Border>
+    </StackPanel>
+</UserControl>
