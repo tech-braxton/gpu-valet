@@ -21,7 +21,7 @@ internal static class DeviceIds
     private static readonly Regex PlainInf = Pattern(@"^[0-9A-Z][0-9A-Z_\-]{0,63}\.inf\z");
     private static readonly Regex ServiceName = Pattern(@"^[0-9A-Z_.\-]{1,80}\z");
     private static readonly Regex Class = Pattern(@"&CC_([0-9A-F]{4})\z");
-    private static readonly Regex KeyBelow = Pattern(@"^(\\[^\\/\x00-\x1f]{1,255}){0,8}\z");
+    private static readonly Regex KeyBelow = Pattern(@"^(\\(?!\.{1,2}(\\|\z))[^\\/\x00-\x1f]{1,255}){0,8}\z");
     private static readonly Regex Hex = Pattern(@"^[0-9A-F]{40}\z");
 
     private const string EnumKey = @"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Enum\";

@@ -106,7 +106,7 @@ internal sealed class Scrubber
         Sid = Make(@"\bS-1-\d+(-\d+){2,}"),
         Mac = Make(@"\b[0-9a-f]{2}([:-][0-9a-f]{2}){5}\b"),
         Ip4 = Make(@"(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\d.])"),
-        Ip6 = Make(@"(?<![\w:])(?:[0-9a-f]{1,4}:){2,7}(?::|[0-9a-f]{1,4})(?::?[0-9a-f]{1,4})*(?![\w:])"),
+        MaybeIp6 = Make(@"(?<![\w:.])[0-9a-f:]*:[0-9a-f]*:[0-9a-f:]*(?![\w:])"),
         Mail = Make(@"[\w.+-]+@[\w-]+(\.[\w-]+)+");
     private readonly Regex? _private;
 
@@ -127,7 +127,8 @@ internal sealed class Scrubber
         text = Mail.Replace(text, Hidden);
         text = Sid.Replace(text, Hidden);
         text = Mac.Replace(text, Hidden);
-        text = Ip6.Replace(text, Hidden);
+        // A time of day looks similar, so let .NET decide.
+        text = MaybeIp6.Replace(text, m => System.Net.IPAddress.TryParse(m.Value, out _) ? Hidden : m.Value);
         // A driver version, such as 32.0.15.7000, does not fit this pattern: its last part is too large. Others are kept by their label.
         return Regex.Replace(text, @"(?<label>driver \S+ )?" + Ip4, m => m.Groups["label"].Success ? m.Value : Hidden, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     }
