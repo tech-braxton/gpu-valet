@@ -1,0 +1,39 @@
+# Contracts
+
+What the parts of GPU Valet agree on. **Changes go through the coordinator**, who tells every worker.
+
+| What | Where |
+|---|---|
+| Names, folders, pipe, GUIDs | [`Names.cs`](../src/GpuValet.Contracts/Names.cs) |
+| Commands, states, refusals and other fixed words | [`Vocabulary.cs`](../src/GpuValet.Contracts/Vocabulary.cs) |
+| Messages | [`Messages.cs`](../src/GpuValet.Contracts/Messages.cs) |
+| Message framing and strict JSON | [`Frame.cs`](../src/GpuValet.Contracts/Frame.cs), [`Fields.cs`](../src/GpuValet.Contracts/Fields.cs) |
+| Saved state | [`saved-state.md`](saved-state.md) |
+| Attackers, and what stops them | [`threat-model.md`](threat-model.md) |
+
+## A conversation
+
+1. The client connects, and checks that the process at the other end is the `GpuValet` service: the process ID from
+   `GetNamedPipeServerProcessId` must be the one that the Service Control Manager reports.
+2. It sends requests. Each gets one reply with the same `id`. A message that cannot be read gets `BadRequest` without an
+   `id`, and then the service closes the connection.
+3. `StartTrial`, `CancelTrial`, `Park`, `BringBack` and `PauseForUpdate` are answered at once. *Accepted* only means started.
+   `GetStatus` tells how it goes, in `operation` and `step`, and how it ended, in `lastOperation` and `lastOutcome`.
+4. After `Subscribe`, the reply holds the current status. A new status follows after every change, and with new battery values
+   at most every 5 seconds. None are sent for battery values while a trial measures.
+5. Operations do not belong to a connection. They go on if the client goes away.
+
+`Subscribe` events and replies can arrive in any order. Only a reply has an `id`.
+
+## Which commands work when
+
+| State | Allowed, besides the reading commands |
+|---|---|
+| `Normal` | `StartTrial`, `Park`, `PauseForUpdate` |
+| `Trial` | `CancelTrial` |
+| `Parking`, `BringingBack` | none: `Busy` |
+| `Parked`, `Replaced` | `BringBack`, `PauseForUpdate`; in `Replaced` also `Park` |
+| `RestartNeeded` | none: `RestartNeeded` |
+| `NeedsAttention` | `BringBack` |
+
+`BringBack` in `Normal` answers `NothingToDo`.

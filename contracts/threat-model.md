@@ -1,0 +1,45 @@
+# Threat model
+
+## What we protect
+
+1. **SYSTEM rights.** The service must not become a way for a program to gain them.
+2. **The driver.** Nobody else's file may be signed or installed through us.
+3. **The PC's trust in certificates.** Nothing that outlives its purpose, and no key that anyone could reuse.
+4. **The way back.** The original driver can always be restored.
+5. **Privacy** of diagnostics and reports.
+
+## Who we expect
+
+| Attacker | Can | Must not be able to |
+|---|---|---|
+| A program running as the user | Talk to the pipe, read our folders, start and stop the app | Gain SYSTEM rights, choose what is installed, change our files or saved state |
+| Another user of the same PC | The same, when signed in | The same |
+| Somebody on the network | Reach the PC | Reach the pipe |
+| Somebody who offers an altered download | Put anything in it | Pass the published checksums and, for signed releases, the signature |
+
+An administrator can already do everything that we can, so we do not defend against one.
+
+## Accepted
+
+- A program running as the user can park the GPU or bring it back. That can close nothing and loses no data, but it can be a
+  nuisance. The service allows one operation at a time and waits 5 seconds between two.
+- A crash of the firmware while the GPU powers on cannot be prevented by software. It can be survived: recovery runs at the
+  next start.
+
+## Threats and answers
+
+| Threat | Answer | Checked by |
+|---|---|---|
+| Commands that carry paths, IDs or code | There are none; unknown fields are refused | Contract tests |
+| Huge, broken or endless messages | Length checked before memory is taken; time limit per message; limit on connections | Contract and Engine tests |
+| Fake server on our pipe name | First instance only; the client checks the process | Engine and App tests |
+| Service passes on the caller's rights, or takes them | It never impersonates. Clients connect with identification only | Review |
+| Planted `nvidia-smi.exe`, DLL or script | Full paths; no third-party DLLs; no scripts at run time | Review, machine tests |
+| Driver files swapped between check and use | Copied to an admin-only folder first, then checked there | Machine tests |
+| Altered saved state | Admin-only folder, and every value is checked | Engine tests |
+| Data folder made beforehand by another user, or a link in its place | Owner and permissions are set at each start; links are refused | Engine and machine tests |
+| Signing key left behind | Made as not exportable, deleted right after use, and checked | Machine tests |
+| Certificate trusted for longer than needed | Trusted only while it is needed, see SPEC.md section 7 | Machine tests |
+| Service settings changed by a user | Default service permissions, checked after installing | Machine tests |
+| Release job signs something it should not | Protected environment with approval by hand; pinned actions | Review |
+| Personal details in diagnostics | Left out, and shown to the user before saving | Engine tests |

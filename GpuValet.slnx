@@ -1,0 +1,15 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/GpuValet.Contracts/GpuValet.Contracts.csproj" />
+    <Project Path="src/GpuValet.Core/GpuValet.Core.csproj" />
+    <Project Path="src/GpuValet.Service/GpuValet.Service.csproj" />
+    <Project Path="src/GpuValet.Cli/GpuValet.Cli.csproj" />
+    <Project Path="src/GpuValet.App/GpuValet.App.csproj" />
+    <Project Path="src/GpuValet.FakeService/GpuValet.FakeService.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Contracts.Tests/Contracts.Tests.csproj" />
+    <Project Path="tests/Core.Tests/Core.Tests.csproj" />
+    <Project Path="tests/App.Tests/App.Tests.csproj" />
+  </Folder>
+</Solution>

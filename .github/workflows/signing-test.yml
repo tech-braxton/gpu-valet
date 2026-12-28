@@ -1,0 +1,59 @@
+name: Stand-in signing test
+
+on:
+  push:
+    branches: [main]
+    paths: ['driver/**', 'spikes/signing/**', '.github/workflows/signing-test.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  driver:
+    runs-on: windows-2022   # has Visual Studio 2022 and WDK 10.0.26100
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build the driver
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          & "$vs\MSBuild\Current\Bin\amd64\MSBuild.exe" driver\GpuValetPark.vcxproj /p:Configuration=Release /p:Platform=x64 /m /v:minimal
+          if ($LASTEXITCODE) { throw 'build failed' }
+      - name: Check and catalog the package, for a dummy device
+        shell: pwsh
+        run: |
+          $kit = "${env:ProgramFiles(x86)}\Windows Kits\10"; $ver = '10.0.26100.0'
+          $test = New-Item -ItemType Directory "$env:RUNNER_TEMP\test-package"
+          foreach ($n in 'GpuValetPark.dll', 'GpuValetPark.inf') { Copy-Item (Get-ChildItem driver\x64 -Recurse -Filter $n | Select-Object -First 1).FullName $test }
+          & "$kit\Tools\$ver\x64\infverif.exe" /v /w "$test\GpuValetPark.inf"
+          if ($LASTEXITCODE) { throw 'InfVerif failed' }
+          (Get-Content "$test\GpuValetPark.inf") -replace 'PCI\\VEN_10DE', 'ROOT\GpuValetTest' | Set-Content "$test\GpuValetPark.inf" -Encoding ascii
+          if (-not (Select-String -Path "$test\GpuValetPark.inf" -SimpleMatch 'ROOT\GpuValetTest&CC_0300' -Quiet)) { throw 'the INF no longer has the ID the dummy uses' }
+          & "$kit\bin\$ver\x86\inf2cat.exe" "/driver:$test" /os:10_GE_X64
+          if ($LASTEXITCODE) { throw 'Inf2Cat failed' }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-package
+          path: ${{ runner.temp }}/test-package
+          if-no-files-found: error
+          retention-days: 3
+
+  signing:
+    needs: driver
+    runs-on: windows-2025   # same Windows generation as Windows 11 24H2
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: test-package
+          path: ${{ runner.temp }}/test-package
+      - name: Which signatures does Windows accept?
+        shell: powershell
+        run: .\spikes\signing\Test-StandInSigning.ps1 -Package "$env:RUNNER_TEMP\test-package"
+      - name: Device installer log
+        if: always()
+        shell: pwsh
+        run: Get-Content "$env:windir\INF\setupapi.dev.log" -Tail 400 | Select-String 'sig:|!!!|!  |Install Device|Exit status|flq|publisher' | Select-Object -Last 150

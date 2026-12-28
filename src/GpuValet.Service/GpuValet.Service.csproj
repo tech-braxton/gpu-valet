@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>GpuValetService</AssemblyName>
+    <RootNamespace>GpuValet.Service</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\GpuValet.Core\GpuValet.Core.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,13 @@
+bin/
+obj/
+.vs/
+*.user
+TestResults/
+driver/x64/
+driver/GpuValetPark/
+artifacts/
+# never commit keys
+*.pfx
+*.p12
+*.key
+*.pvk

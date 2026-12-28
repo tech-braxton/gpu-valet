@@ -1,0 +1,65 @@
+;
+; GpuValetPark.inf - "parked GPU" driver for laptops with an NVIDIA GPU.
+; Installed and removed only by the GPU Valet service.
+;
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = System
+ClassGuid   = {4d36e97d-e325-11ce-bfc1-08002be10318}
+Provider    = %Provider%
+CatalogFile = GpuValetPark.cat
+DriverVer   =                       ; filled in by stampinf
+PnpLockdown = 1
+
+[DestinationDirs]
+DefaultDestDir = 13
+
+[SourceDisksNames]
+1 = %DiskName%
+
+[SourceDisksFiles]
+GpuValetPark.dll = 1
+
+[Manufacturer]
+%Provider% = Parked, NT$ARCH$.10.0...22000
+
+; Generic on purpose: a GPU, its audio, and anything else on an NVIDIA card. NVIDIA's own GPU driver matches more
+; exactly, so Windows prefers that. For the audio it would prefer this package over its own class driver, so the package
+; must not stay on the PC: the service adds it when parking, by force, and deletes it when the NVIDIA driver goes back.
+[Parked.NT$ARCH$.10.0...22000]
+%GpuDesc%   = Park, PCI\VEN_10DE&CC_0300
+%GpuDesc%   = Park, PCI\VEN_10DE&CC_0302
+%AudioDesc% = Park, PCI\VEN_10DE&CC_0403
+%OtherDesc% = Park, PCI\VEN_10DE
+
+[Park.NT]
+Include   = WUDFRD.inf
+Needs     = WUDFRD.NT
+CopyFiles = Park.Copy
+
+[Park.Copy]
+GpuValetPark.dll
+
+[Park.NT.HW]
+Include = machine.inf, WUDFRD.inf
+Needs   = PciD3ColdSupported.HW, WUDFRD.NT.HW
+
+[Park.NT.Services]
+Include = WUDFRD.inf
+Needs   = WUDFRD.NT.Services
+
+[Park.NT.Wdf]
+UmdfService            = GpuValetPark, Park.Umdf
+UmdfServiceOrder       = GpuValetPark
+UmdfHostProcessSharing = ProcessSharingDisabled
+
+[Park.Umdf]
+UmdfLibraryVersion = $UMDFVERSION$
+ServiceBinary      = %13%\GpuValetPark.dll
+
+[Strings]
+Provider  = "GPU Valet"
+DiskName  = "GPU Valet parked GPU driver"
+GpuDesc   = "NVIDIA GPU (parked by GPU Valet)"
+AudioDesc = "NVIDIA GPU audio (parked by GPU Valet)"
+OtherDesc = "NVIDIA GPU extra device (parked by GPU Valet)"

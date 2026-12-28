@@ -1,0 +1,230 @@
+# GPU Valet: specification
+
+Status: **draft for approval**, 28 December 2026. Nothing has been built or dispatched.
+
+GPU Valet is a standalone Windows 11 app that parks a laptop's NVIDIA GPU so that it uses no power, and brings it back
+when you ask. It is the Park feature of BladeEco, rebuilt for the public. Eject, the boot loader and everything about
+Secure Boot stay behind in BladeEco.
+
+Reference code: BladeEco at commit `e13ea9a`, mainly `files/ParkCommon.ps1`, the Park part of `files/BladeIGPUMode.ps1`,
+`driver/` and `tests/Test-ParkedDriver.ps1`. Where this spec is silent, the behaviour of that code is the requirement.
+
+## 1. Decisions
+
+| Topic | Decision |
+|---|---|
+| Name | GPU Valet. The two actions are **Park** and **Bring back**. |
+| License, repository | MIT, new repository `gpu-valet`. Private until the beta is ready, then public. |
+| Platform | Windows 11 x64 laptops with exactly one NVIDIA GPU |
+| Technology | C# and WPF on .NET Framework 4.8, C for the driver |
+| Dependencies | No third-party binaries at run time. Fewer files to sign and trust, and no DLLs to plant. |
+| Installer | Inno Setup |
+| Signing | Azure Artifact Signing if the Phase 0 tests pass. Otherwise see section 7. |
+| Network | The first release makes no network connections of its own |
+
+Not planned: AMD GPUs, desktops, external GPUs, Arm, overclocking, fan control, anything in the boot chain.
+
+## 2. Features
+
+**First release**
+
+1. Readiness check: says in plain words what is in the way. Changes nothing.
+2. Firmware pre-check: *looks supported*, *unknown* or *looks unsupported*. Advice only; the trial decides.
+3. Guided trial: about 6 minutes on battery. Always brings the GPU back.
+4. Park and Bring back, from the window, the tray and the command line.
+5. The apps that are using the GPU, with an offer to close the ones the user picks.
+6. Pause for NVIDIA update: brings the GPU back, and offers to park again once the update is finished.
+7. Notices when an update has replaced the parked driver, and offers to park again.
+8. Recovery: automatic after a crash, and one button or command by hand.
+9. Diagnostics file, shown to the user before it is saved. Never sent anywhere.
+10. Compatibility report: opens a filled-in GitHub issue in the browser. The user decides whether to post it.
+
+**Later:** automatic parking on battery (off by default, never closes apps), a "this game needs the GPU" prompt, battery
+history, update notices, winget, translations.
+
+Automatic parking waits because each switch carries a small risk of a freeze: some firmware waits for the GPU without
+a time limit.
+
+## 3. Parts
+
+| Part | Runs as | Does |
+|---|---|---|
+| `GpuValetService.exe` | SYSTEM, starts with Windows | The only part that changes the PC |
+| `GpuValet.exe` | The user, **not** elevated | Window and tray |
+| `valetctl.exe` | The user; elevated for `recover` | Command line |
+| `GpuValetPark.dll` | Windows' user-mode driver host | The parked driver. Lets the device sleep, does nothing else. |
+
+```
+contracts/   protocol, state format and threat model          coordinator
+src/GpuValet.Contracts                                        coordinator
+src/GpuValet.Core, .Service, .Cli     tests/Core.Tests        Engine
+driver/  installer/  build/  .github/  tests/Machine          Platform
+src/GpuValet.App, .FakeService   tests/App.Tests   docs/user  App
+```
+
+## 4. Names
+
+| Item | Value |
+|---|---|
+| Service, pipe | `GpuValet`, `\\.\pipe\GpuValet.v1` |
+| Program folder | `%ProgramFiles%\GPU Valet` |
+| Data folder | `%ProgramData%\GpuValet` (SYSTEM and Administrators write, Users read) |
+| Driver package | `GpuValetPark.inf`, `.dll`, `.cat` |
+| Device name | `NVIDIA GPU (parked by GPU Valet)`, and the same pattern for audio and other functions |
+| Local certificate | `CN=GPU Valet local driver (this PC only)` |
+
+GUIDs are generated in Phase 0. None is reused from BladeEco, because both apps can be on one PC.
+
+## 5. Service commands
+
+Length-prefixed UTF-8 JSON, at most 64 KB per message, version 1.
+
+| Command | Argument | Changes the PC |
+|---|---|---|
+| `GetStatus`, `Subscribe` | none | No |
+| `GetReadiness` | none | No, but it can wake the GPU |
+| `GetGpuUsers` | none | No, but it can wake the GPU |
+| `GetDiagnostics` | none | No |
+| `StartTrial` | version of the consent text that was shown | Yes |
+| `CancelTrial` | none | Yes: brings the GPU back |
+| `Park` | none | Yes |
+| `BringBack` | none | Yes |
+| `PauseForUpdate` | none | Yes: brings the GPU back |
+
+Refusals are fixed codes, such as `NotReady`, `TrialNeeded`, `GpuInUse`, `DisplayAttached`, `Busy`, `RestartNeeded`,
+`OtherAppActive`, `SignatureProblem` and `Failed`. The app turns them into text.
+
+**States:** `Normal`, `Trial`, `Parking`, `Parked`, `Replaced`, `BringingBack`, `RestartNeeded`, `NeedsAttention`.
+`Parked` has a detail: `TurningOff`, `Off` or `Unknown`. The app never says *off* unless Windows reports the slot asleep.
+
+## 6. Safety rules
+
+These come from faults already found in BladeEco. Each one needs a test.
+
+**Order**
+
+1. The saved state is on disk, and recovery is armed, before the first change.
+2. The GPU is seen awake (D0) right before each driver is swapped.
+3. Parking swaps the GPU last. Bringing back does the GPU first.
+4. Our D3cold setting is removed before the original driver starts.
+5. Our driver package never stays installed while the GPU is not parked: Windows would prefer it for the audio device.
+
+**Truth**
+
+6. Check which driver really runs (the device stack), not only which one is configured.
+7. After each swap, confirm that the device took our package.
+8. A step that takes more than 180 seconds is stuck. Do not retry it. Say that a restart is needed.
+9. A long gap in the clock means the PC slept: start that wait again.
+10. In the first 330 seconds after a start, the driver keeps the GPU on for longer. That is not a failure.
+
+**Recovery**
+
+11. Never stay parked without a working way back.
+12. Any failure while parking ends in Bring back.
+13. Bring back can be run at any time, twice, and with the saved state lost.
+14. The saved state stays until every device is confirmed back.
+15. After an unclean shutdown while parked, bring the GPU back at the next start. After a normal start, stay parked.
+16. `valetctl recover` works without the service.
+17. If the original NVIDIA package is no longer on the PC, do not park. If it disappears while parked, say so.
+
+**Permission**
+
+18. Park needs a trial that passed on this GPU and BIOS version.
+19. Refuse if a screen runs on the GPU, if there is not exactly one NVIDIA GPU, or if Smart App Control would block us.
+20. Refuse while BladeEco has the GPU off. Take BladeEco's lock (`Global\BladeEcoEngineLock`) as well as our own.
+
+### Trial result
+
+Same measurement and limits as `Measure-Watts` and `Get-ParkVerdict`. *Extra* is parked minus normal; *saved* is the
+opposite. The first line that fits counts.
+
+| Situation | Condition | Result |
+|---|---|---|
+| Any | Slot never slept | Does not work |
+| Any | Slot slept less than 90% of the time | Unclear |
+| Normal driver slept, slot at least 90% | Extra at most 1.5 W, noise at most 3 W | Works |
+| | Extra above 6 W and above 2 x noise | Does not work |
+| Normal driver did not sleep like that | Saved at least 5 W and above 2 x noise | Works |
+| | Saved below 2 W, noise at most 2 W | Does not work |
+| | Anything else | Unclear |
+
+## 7. Security
+
+The service runs as SYSTEM and takes requests from ordinary programs. That boundary is the most sensitive part.
+
+- Requests carry **no** paths, device IDs, process IDs, command lines or file names.
+- The pipe admits local interactive users, SYSTEM and Administrators. It refuses network callers.
+- The service creates the first pipe instance or stops. Clients check that the other end is our service.
+- The service never closes apps. The app does, as the user, for the apps the user ticked.
+- System programs are started by full path, never through `PATH`. That includes `nvidia-smi.exe`.
+- The driver files are copied to an admin-only folder first, and then compared with SHA-256 values built into the service.
+- Device IDs read from the saved state are validated before use.
+
+### Signing the driver
+
+The driver is user-mode, so Microsoft's kernel-mode signing rules should not apply to it. Its catalog still needs a
+signature that Windows trusts.
+
+**Route A, public certificate (preferred).** The catalog is signed and timestamped in CI. Nothing is added to the PC's
+trusted roots. Still to be shown, in this order:
+
+1. In CI, with a stand-in certificate chain: does the silent install work, and does it need our certificate in *Trusted
+   Publishers*? Free.
+2. With a real Artifact Signing certificate: does Windows accept the catalog? Microsoft's documentation does not say so.
+   Costs one month ($9.99) and an identity check of 1 to 30 business days.
+
+**Route B, each PC signs once (test builds and fallback).**
+
+1. The user reads what will happen and agrees.
+2. The service copies the package, and checks the pinned hashes.
+3. It makes a certificate that can only sign code and cannot issue others, signs the catalog, and destroys the key.
+4. It confirms that the key is gone. If it cannot, it removes the certificate and stops.
+5. The certificate is trusted only while the GPU is parked. The same signed package is reused for later switches.
+6. Uninstalling removes the certificate and the package.
+
+Each build uses one route, fixed at build time. A Route A build never falls back to Route B by itself.
+
+**What the user can check.** In Route B the pinned hashes only help if the app is genuine, and an unsigned app cannot prove
+that. So every release has published checksums and, once the repository is public, GitHub build attestations.
+
+### Privacy
+
+No telemetry. Diagnostics leave out user and computer names, serial numbers, network details and the unique end of each
+device ID. A test looks for these in the output.
+
+## 8. Installing and removing
+
+- Installing needs administrator rights once. It does not park anything and does not start the trial.
+- An upgrade brings the GPU back first. If that fails, it stops and changes nothing.
+- Uninstalling brings the GPU back first. If that fails, it stops and keeps the service and the recovery tool.
+- Afterwards no service, driver package, certificate, power setting or task is left. Logs stay only if the user says so.
+
+## 9. Work and gates
+
+| Phase | Who | Work | Done when |
+|---|---|---|---|
+| 0 | Coordinator | Repository, contracts, GUIDs, threat model, CI skeleton, stand-in signing test | Signing route chosen, contracts frozen |
+| 1 | Three workers, in parallel | [Engine](brief-engine.md), [Platform](brief-platform.md), [App](brief-app.md) | Each brief's checks pass in CI |
+| 2 | Coordinator | Review, merge, full install-park-recover-uninstall run in CI | All tests pass on the merged build |
+| 3 | You | Test list on your Blade | Every item passes |
+| 4 | Testers | Public beta | See below |
+
+A change to the contracts goes through the coordinator, who tells all three workers.
+
+**Phase 3, on the Blade:** trial; five switches in a row; sleep; hibernate; restart; shut down and start; forced power-off
+while parked; NVIDIA update while parked and with Pause; upgrade; uninstall while parked.
+
+**Stable release:** the same list on at least five laptop models from three brands, one of them with an AMD processor, and
+no open report of a GPU that did not come back. Until then it is called a beta. So far Park has passed on one model only.
+
+## 10. Rules for all workers
+
+1. **Never swap a driver on this computer.** Also never install a certificate, service or scheduled task on it, write to
+   `HKLM`, or run BladeEco's Park scripts. It is the owner's daily laptop, and it could freeze.
+2. Tests that change a machine run only on a GitHub runner, and stop at once if `GITHUB_ACTIONS` is not `true`.
+3. Edit only the folders in your brief. BladeEco is read-only.
+4. Commit and push to your own branch. Do not merge, tag, release or change repository settings.
+5. Never commit keys, certificates with keys, tokens or personal details.
+6. If the spec looks wrong or unclear, ask the coordinator. Do not guess about anything in section 6 or 7.
+7. Report what you ran and its result, including what failed or was not tested.
+8. Write user-facing text in short, plain English.
