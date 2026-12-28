@@ -1,0 +1,52 @@
+name: Machine
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: machine-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  driver:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: ./build/Driver.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: packages
+          path: artifacts/packages
+          retention-days: 1
+          if-no-files-found: error
+
+  pair:
+    needs: driver
+    runs-on: windows-2025
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [Local, StandIn]
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: packages
+          path: artifacts/packages
+      - name: Driver alone on a GPU and audio pair
+        run: ./tests/Machine/Driver.ps1 -Mode ${{ matrix.mode }}
+      - name: Device installer log
+        if: failure()
+        run: Get-Content "$env:windir\INF\setupapi.dev.log" -Tail 180
