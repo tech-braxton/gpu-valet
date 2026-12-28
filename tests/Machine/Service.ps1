@@ -86,6 +86,12 @@ function Assert-Normal {
 }
 function Install-TestBuild {
     Invoke-Setup
+    if (!$local) {
+        $signature = Get-AuthenticodeSignature -LiteralPath "$app\unins000.exe"
+        $setupSigner = (Get-AuthenticodeSignature -LiteralPath $Setup).SignerCertificate
+        Assert-True ($signature.Status -eq 'Valid' -and $signature.TimeStamperCertificate -and
+            $signature.SignerCertificate.Thumbprint -eq $setupSigner.Thumbprint) 'timestamped uninstaller signed by Setup publisher'
+    }
     Assert-Normal
     Assert-True ((Get-ItemProperty $runKey).GpuValet -eq ('"' + $app + '\GpuValet.exe" --tray')) 'optional startup'
     $null = New-Item $hooks -ItemType Directory -Force
@@ -156,8 +162,14 @@ function Stop-At($Point, $Command, $Expected) {
     if (Test-Path $reached) { Remove-Item $reached }
     $null = New-Item $pause -ItemType File
     try {
-        $null = Invoke-Cli @($Command,'--no-wait')
+        $arguments = @($Command,'--no-wait')
+        if ($Command -eq 'trial') { $arguments += '--accept','1' }
+        $null = Invoke-Cli $arguments
         Wait-Until "reached $Point" { Test-Path $reached }
+        if ($Command -eq 'trial') {
+            $journal = Get-Content "$data\state.json" -Raw | ConvertFrom-Json
+            Assert-True ($journal.keepParked -eq $false) 'trial recovery is armed'
+        }
         if ($Point -eq 'trust-added') {
             $trust = @(Get-Trust)
             Assert-True ($trust -match 'TrustedPublisher$') 'trusted during swap'
@@ -186,6 +198,60 @@ function Test-BlockedSetup([switch]$Remove) {
     Assert-Normal
 }
 
+function Test-Repair {
+    $original = (Get-FileHash $cli).Hash
+    Invoke-Park
+    Remove-Item -LiteralPath $cli,"$app\GpuValet.exe"
+    Invoke-Setup -Remove -Fail
+    Assert-True (Select-String -Path "$env:RUNNER_TEMP\setup.log" -SimpleMatch -Pattern 'Run the installer again' -Quiet) 'uninstall explains repair'
+    Assert-True ((Get-Service GpuValet).Status -eq 'Running' -and (Test-Path "$app\unins000.exe")) 'damaged install retained'
+    Assert-Drivers -Parked
+    Install-TestBuild
+    Assert-True ((Get-FileHash $cli).Hash -eq $original -and (Test-Path "$app\GpuValet.exe")) 'restored missing programs'
+
+    # The installed tool cannot start, then starts but reports failure. Only the
+    # recovery tool extracted by Setup can obtain a successful result in either case.
+    [IO.File]::WriteAllText($cli,'damaged executable')
+    Install-TestBuild
+    Assert-True ((Get-FileHash $cli).Hash -eq $original) 'replaced invalid executable'
+    $failedCli = "$env:RUNNER_TEMP\FailedCli.exe"
+    Add-Type -TypeDefinition 'public class FailedCli { public static int Main() { return 1; } }' -OutputAssembly $failedCli -OutputType ConsoleApplication
+    Copy-Item $failedCli $cli -Force
+    Install-TestBuild
+    Assert-True ((Get-FileHash $cli).Hash -eq $original) 'repaired CLI after exit code 1'
+}
+
+function Start-TrayForSetup($Action) {
+    if (![Environment]::UserInteractive -or [GpuValetProbe.TrayProbe]::FindWindow('Shell_TrayWnd',$null) -eq [IntPtr]::Zero) {
+        $reason = "Skipped $Action with tray app. This session has no interactive Windows taskbar."
+        Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value $reason
+        Write-Warning $reason
+        return
+    }
+    $process = Start-Process -FilePath "$app\GpuValet.exe" -ArgumentList '--tray' -PassThru
+    Wait-Until "tray app ready for $Action" {
+        if ($process.HasExited) { throw 'Tray app exited during startup' }
+        $mutex = $null
+        if (![Threading.Mutex]::TryOpenExisting('Local\GpuValet.App.v1',[ref]$mutex)) { return $false }
+        $mutex.Dispose()
+        $exitEvent = $null
+        if (![Threading.EventWaitHandle]::TryOpenExisting('Local\GpuValet.App.Exit.v1',[ref]$exitEvent)) { return $false }
+        $exitEvent.Dispose()
+        return $true
+    } 15
+    return $process
+}
+
+function Assert-TrayClosed($Process) {
+    if ($Process) {
+        Assert-True ($Process.WaitForExit(10000) -and $Process.ExitCode -eq 0) 'setup closed the tray app cleanly'
+        $Process.Dispose()
+    }
+}
+
+Add-Type -Name TrayProbe -Namespace GpuValetProbe -MemberDefinition '
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
+    public static extern System.IntPtr FindWindow(string className, string title);'
 [Environment]::SetEnvironmentVariable('GPUVALET_MACHINE_TEST','1','Machine')
 $env:GPUVALET_MACHINE_TEST = '1'
 try {
@@ -202,6 +268,8 @@ try {
         Assert-True ($bad.data.verdict -eq 'DoesNotWork') 'awake slot fails trial'
         Assert-Normal
     } finally { Remove-Item "$hooks\slot-stays-awake" }
+    Stop-At trust-added trial Normal
+    Stop-At parked trial Normal
     Invoke-Trial
     Assert-True (!(Compare-Object $initialKeys @(Get-Keys))) 'no signing key after trial'
     Invoke-Park
@@ -210,8 +278,13 @@ try {
     Assert-Normal
     Stop-At trust-added park Normal
     Stop-At first-swapped park Normal
+    Stop-At all-swapped park Normal
     Stop-At parked park Parked
+    Stop-At restore-started back Normal
+    Invoke-Park
     Stop-At gpu-restored back Normal
+    Invoke-Park
+    Stop-At package-removed back Normal
     Invoke-Park
     Stop-Service GpuValet
     $null = Invoke-Cli recover
@@ -226,12 +299,19 @@ try {
     } finally { Remove-Item "$hooks\unclean-start" }
     Test-BlockedSetup
     Test-BlockedSetup -Remove
-    Invoke-Park
-    Install-TestBuild
+    Test-Repair
     $script:catalogHash = $null
     Invoke-Trial
     Invoke-Park
+    $tray = Start-TrayForSetup upgrade
+    Install-TestBuild
+    Assert-TrayClosed $tray
+    $script:catalogHash = $null
+    Invoke-Trial
+    Invoke-Park
+    $tray = Start-TrayForSetup uninstall
     Invoke-Setup -Remove
+    Assert-TrayClosed $tray
     Assert-Clean
 } finally {
     [Environment]::SetEnvironmentVariable('GPUVALET_MACHINE_TEST',$null,'Machine')
