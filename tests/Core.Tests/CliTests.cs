@@ -84,8 +84,9 @@ public class CliTests
     [TestMethod]
     public void ParksAndBringsBack()
     {
-        var w = new FakeWindows();
+        var w = new FakeWindows { OnCall = _ => { Thread.Sleep(400); return null; } };      // long enough to be seen on a busy PC
         Assert.AreEqual(0, Run(w, "park"));
+        w.OnCall = null;
         Assert.IsTrue(w.IsParked);
         StringAssert.Contains(_out, "Windows reports it off");
         StringAssert.Contains(_err, "Switching the driver");
