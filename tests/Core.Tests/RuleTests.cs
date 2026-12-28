@@ -1,0 +1,521 @@
+using System;
+using System.Linq;
+using GpuValet.Contracts;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace GpuValet.Core.Tests;
+
+/// <summary>The safety rules of SPEC.md, section 6. The number in a name is the number of the rule.</summary>
+[TestClass]
+public class RuleTests
+{
+    // ---------------------------------------------------------------- order
+
+    [TestMethod]
+    public void Rule01_StateIsSavedAndRecoveryArmedBeforeTheFirstChange()
+    {
+        var w = new FakeWindows();
+        w.Service().Must(Command.Park, ServiceState.Parked);
+        Assert.AreEqual("state Parking", w.Events[0]);
+
+        w = new FakeWindows { Armed = false };
+        w.Service().Must(Command.Park, ServiceState.Normal);
+        Assert.AreEqual("", string.Join(",", w.Events), "nothing may change without recovery");
+        w.IsClean();
+    }
+
+    [TestMethod]
+    public void Rule01_NothingChangesIfTheStateCannotBeSaved()
+    {
+        var w = new FakeWindows { StateWriteFails = true };
+        var s = w.Service().Must(Command.Park, ServiceState.Normal);
+        Assert.AreEqual(Outcome.Failed, s.LastOutcome);
+        Assert.AreEqual("", string.Join(",", w.Events));
+        w.IsClean();
+    }
+
+    [TestMethod]
+    public void Rule02_TheGpuIsAwakeRightBeforeEachSwap()
+    {
+        var w = new FakeWindows();
+        w.AddDevice(FakeWindows.Usb, "0C03", "NVIDIA USB-C controller", "usbxhci.inf", "USBXHCI");
+        w.Service().Must(Command.Park, ServiceState.Parked);
+        var swaps = w.Events.Where(e => e.StartsWith("park ")).ToList();
+        Assert.AreEqual("park 0403 gpu D0,park 0C03 gpu D0,park 0300 gpu D0", string.Join(",", swaps));
+    }
+
+    [TestMethod]
+    public void Rule02_AGpuThatDoesNotWakeIsNotSwapped()
+    {
+        var w = new FakeWindows { NoWake = true };
+        var s = w.Service().Must(Command.Park, ServiceState.Normal);
+        Assert.AreEqual(Refusal.RestartNeeded, s.LastRefusal);
+        Assert.AreEqual("", string.Join(",", w.Events));
+        w = new FakeWindows { SmiHangs = true };
+        Assert.AreEqual(Refusal.RestartNeeded, w.Service().Must(Command.Park, ServiceState.Normal).LastRefusal);
+        w.IsClean();
+    }
+
+    [TestMethod]
+    public void Rule03_ParkingSwapsTheGpuLastAndBringingBackDoesItFirst()
+    {
+        var w = new FakeWindows();
+        var v = w.Service();
+        v.Must(Command.Park, ServiceState.Parked);
+        Assert.IsTrue(w.Events.At("park 0403") < w.Events.At("park 0300"));
+        w.Events.Clear();
+        v.Must(Command.BringBack, ServiceState.Normal);
+        Assert.IsTrue(w.Events.At("restore 0300") < w.Events.At("restore 0403"));
+        w.IsClean();
+    }
+
+    [TestMethod]
+    public void Rule04_OurPowerSettingIsGoneBeforeTheOriginalDriverStarts()
+    {
+        var w = Helpers.Parked();
+        Assert.IsTrue(w.Devs[FakeWindows.Gpu].D3cold.Count > 0, "the test needs a setting");
+        w.Service().Must(Command.BringBack, ServiceState.Normal);
+        w.Events.At("restore 0300");
+        Assert.IsFalse(w.Events.Any(e => e.Contains("WITH OUR POWER SETTING")), string.Join(",", w.Events));
+    }
+
+    [TestMethod]
+    public void Rule04_ASettingThatWasThereBeforeStays()
+    {
+        var w = new FakeWindows();
+        var own = DeviceIds.ParametersKey(FakeWindows.Gpu) + @"\Own";
+        w.Devs[FakeWindows.Gpu].D3cold.Add(own);
+        var v = w.Service();
+        v.Must(Command.Park, ServiceState.Parked);
+        v.Must(Command.BringBack, ServiceState.Normal);
+        Assert.AreEqual(own, string.Join(",", w.Devs[FakeWindows.Gpu].D3cold));
+    }
+
+    [TestMethod]
+    public void Rule05_OurPackageIsRemovedWhenTheGpuIsNotParked()
+    {
+        var w = Helpers.Parked();
+        w.Service().Must(Command.BringBack, ServiceState.Normal);
+        Assert.IsFalse(w.Store.Contains(FakeWindows.OurInf));
+
+        // Also after parking that failed half-way, and by force if Windows refuses at first.
+        w = new FakeWindows { SlotDead = true, OnCall = c => c == "remove package" ? new CallResult(CallOutcome.Failed, 5) : null };
+        w.Service().Must(Command.Park, ServiceState.Normal);
+        CollectionAssert.Contains(w.Seen, "remove by force");
+        w.IsClean();
+    }
+
+    // ---------------------------------------------------------------- truth
+
+    [TestMethod]
+    public void Rule06_TheDriverThatReallyRunsCounts()
+    {
+        // Bringing back: configured again, but Windows could not restart the device.
+        var w = Helpers.Parked();
+        w.Devs[FakeWindows.Audio].CannotRestart = true;
+        var s = w.Service().Must(Command.BringBack, ServiceState.RestartNeeded);
+        Assert.AreEqual(Outcome.Failed, s.LastOutcome);
+        Assert.IsNotNull(w.StateText);
+        w.Restart(newWindows: true);
+        Assert.AreEqual(ServiceState.Normal, w.Service().GetStatus().State);
+        w.IsClean();
+
+        // Parked: the same INF, but another driver running on it.
+        w = Helpers.Parked();
+        var v = w.Service();
+        w.Devs[FakeWindows.Gpu].Running = "nvlddmkm";
+        v.Poll();
+        Assert.AreEqual(ServiceState.Replaced, v.GetStatus().State);
+    }
+
+    [TestMethod]
+    public void Rule07_ADeviceThatDidNotTakeOurPackageEndsInBringBack()
+    {
+        var w = new FakeWindows();
+        w.OnCall = c => c == "install" ? new CallResult(CallOutcome.Done) : null;      // says it worked, but nothing changed
+        var s = w.Service().Must(Command.Park, ServiceState.Normal);
+        Assert.AreEqual(Outcome.Failed, s.LastOutcome);
+        w.IsClean();
+    }
+
+    [TestMethod]
+    public void Rule08_AStuckStepIsNotTriedAgain()
+    {
+        foreach (var call in new[] { "install", "reuse", "remove package", "rescan" })
+        {
+            var w = call == "install" ? new FakeWindows() : Helpers.Parked();
+            if (call == "rescan") w.OnCall = c => c == "reuse" || c == "remove package" ? new CallResult(CallOutcome.Done) : c == call ? new CallResult(CallOutcome.Stuck) : null;
+            else w.OnCall = c => c == call ? new CallResult(CallOutcome.Stuck) : null;
+            var v = w.Service();
+            var s = v.Must(call == "install" ? Command.Park : Command.BringBack, ServiceState.RestartNeeded);
+            Assert.AreEqual(Outcome.RestartNeeded, s.LastOutcome, call);
+            Assert.AreEqual(call, w.Seen.Last(), "nothing may follow a stuck call");
+            Assert.AreEqual(0, w.Trusted.Count, call);
+            Assert.IsTrue(w.LockForever, "nobody else may touch the GPU either");
+            foreach (var c in new[] { Command.Park, Command.BringBack, Command.StartTrial, Command.PauseForUpdate }) Assert.AreEqual(Refusal.RestartNeeded, v.Do(c));
+
+            // The service is restarted, but Windows is not: still nothing.
+            w.LockForever = false;
+            w.Restart(newWindows: false);
+            w.Seen.Clear();
+            Assert.AreEqual(ServiceState.RestartNeeded, w.Service().GetStatus().State, call);
+            Assert.AreEqual(0, w.Seen.Count, call);
+
+            // After a real restart it is tried again.
+            w.OnCall = null;
+            w.Restart(newWindows: true);
+            Assert.AreEqual(ServiceState.Normal, w.Service().GetStatus().State, call);
+            w.IsClean(call);
+        }
+    }
+
+    [TestMethod]
+    public void Rule08_AShutdownWithFastStartupDoesNotCountAsARestart()
+    {
+        var w = Helpers.Parked();
+        w.OnCall = c => c == "reuse" ? new CallResult(CallOutcome.Stuck) : null;
+        var v = w.Service();
+        v.Must(Command.BringBack, ServiceState.RestartNeeded);
+        w.Seen.Clear();
+        w.Now += 8 * 3600;      // the kernel, and with it the boot ID, stays the same. The service hears of a resume
+        v.Resumed();
+        Assert.AreEqual(ServiceState.RestartNeeded, v.GetStatus().State);
+        Assert.AreEqual(Refusal.RestartNeeded, v.Do(Command.BringBack));
+        Assert.AreEqual(0, w.Seen.Count);
+        // valetctl recover works on the same state, and holds back as well.
+        Assert.ThrowsException<StuckException>(() => new Engine(w.World()).BringBack(ServiceState.BringingBack, new Progress()));
+        Assert.AreEqual(0, w.Seen.Count);
+    }
+
+    [TestMethod]
+    public void Rule08_ACallThatNeverReturnsIsLeftAlone()
+    {
+        using var never = new System.Threading.ManualResetEventSlim();
+        Assert.AreEqual(CallOutcome.Stuck, Windows.WindowsDrivers.InTime(() => { never.Wait(); return new CallResult(CallOutcome.Done); }, 50).Outcome);
+        never.Set();
+        Assert.AreEqual(CallOutcome.Done, Windows.WindowsDrivers.InTime(() => new CallResult(CallOutcome.Done), 5000).Outcome);
+        Assert.AreEqual(180, Limits.StuckSeconds);
+    }
+
+    [TestMethod]
+    public void Rule09_AfterSleepAWaitStartsAgain()
+    {
+        // The PC sleeps for an hour, 40 seconds into the wait for the power-off. The firmware wakes the GPU, which needs 30 more seconds.
+        var w = new FakeWindows { SlotDead = true };
+        double parkedAt = -1, slept = -1;
+        w.OnSleep = x =>
+        {
+            if (!x.IsParked) return;
+            if (parkedAt < 0) parkedAt = x.Now;
+            if (slept < 0 && x.Now - parkedAt > 40) { x.Now += 3600; slept = x.Now; }
+            if (slept > 0 && x.Now - slept > 30) x.SlotDead = false;
+        };
+        w.Service().Must(Command.Park, ServiceState.Parked);
+        Assert.IsTrue(slept > 0);
+    }
+
+    [TestMethod]
+    public void Rule10_JustAfterAStartAGpuThatStaysOnIsNoFailure()
+    {
+        var w = new FakeWindows { Now = 60 };
+        var v = w.Service();
+        v.Must(Command.Park, ServiceState.Parked);
+        Assert.AreEqual(ParkedDetail.TurningOff, v.GetStatus().Parked);
+        Assert.IsTrue(w.Now < 330);
+        w.Now = 389;
+        w.SlotDead = true;
+        v.Poll();
+        Assert.AreEqual(ParkedDetail.TurningOff, v.GetStatus().Parked);
+        w.Now = 400;
+        v.Poll();
+        Assert.AreEqual(ParkedDetail.Unknown, v.GetStatus().Parked, "after that it has to be off");
+        w.SlotDead = false;
+        v.Poll();
+        Assert.AreEqual(ParkedDetail.Off, v.GetStatus().Parked);
+
+        // Later the same thing is a failure.
+        w = new FakeWindows { Now = 331, SlotDead = true };
+        Assert.AreEqual(Outcome.Failed, w.Service().Must(Command.Park, ServiceState.Normal).LastOutcome);
+        w.IsClean();
+    }
+
+    // ---------------------------------------------------------------- recovery
+
+    [TestMethod]
+    public void Rule11_ItDoesNotStayParkedWithoutAWayBack()
+    {
+        // The service was switched off, or NVIDIA's package was removed, while parking was under way.
+        foreach (var lose in new Action<FakeWindows>[] { x => x.Armed = false, x => x.Store.Remove(FakeWindows.AudioInf) })
+        {
+            var w = new FakeWindows();
+            w.OnSleep = x => { if (x.IsParked) lose(x); };
+            var v = w.Service();
+            Assert.AreEqual(Refusal.None, v.Do(Command.Park));
+            Assert.AreNotEqual(ServiceState.Parked, v.GetStatus().State);
+            Assert.AreNotEqual("WUDFRd", w.Devs[FakeWindows.Gpu].Running);
+        }
+    }
+
+    [TestMethod]
+    public void Rule12_EveryFailureWhileParkingEndsInBringBack()
+    {
+        foreach (var point in new[] { Points.StateSaved, Points.KeyMade, Points.TrustAdded, Points.FirstSwapped, Points.AllSwapped, Points.TrustRemoved, Points.Parked })
+        {
+            var w = new FakeWindows { FailAt = point };
+            var s = w.Service().Must(Command.Park, ServiceState.Normal);
+            Assert.AreEqual(Outcome.Failed, s.LastOutcome, point);
+            Assert.AreEqual(OperationKind.Park, s.LastOperation, point);
+            w.IsClean(point);
+        }
+        foreach (var (answer, why) in new[]
+        {
+            (new CallResult(CallOutcome.Failed, 0xE0000242), Refusal.SignatureProblem), (new CallResult(CallOutcome.Failed, 5), Refusal.Failed),
+            (new CallResult(CallOutcome.Restart), Refusal.GpuInUse),
+        })
+        {
+            var w = new FakeWindows { OnCall = c => c == "install" ? answer : null };
+            Assert.AreEqual(why, w.Service().Must(Command.Park, ServiceState.Normal).LastRefusal);
+            w.IsClean(why.ToString());
+        }
+        foreach (var refuse in new Action<FakeWindows>[] { x => x.IdleAnswer = 0xC0000001, x => x.SlotDead = true, x => x.SlotUnknown = true })
+        {
+            var w = new FakeWindows();
+            refuse(w);
+            Assert.AreEqual(Outcome.Failed, w.Service().Must(Command.Park, ServiceState.Normal).LastOutcome);
+            w.IsClean();
+        }
+    }
+
+    [TestMethod]
+    public void Rule13_BringBackCanRunAnyTimeAndTwice()
+    {
+        var w = new FakeWindows();
+        var engine = new Engine(w.World());
+        Assert.AreEqual(BackResult.Nothing, engine.BringBack(ServiceState.BringingBack, new Progress()));
+        w.IsClean();
+        w = Helpers.Parked();
+        engine = new Engine(w.World());
+        Assert.AreEqual(BackResult.Restored, engine.BringBack(ServiceState.BringingBack, new Progress()));
+        Assert.AreEqual(BackResult.Nothing, engine.BringBack(ServiceState.BringingBack, new Progress()));
+        w.IsClean();
+        Assert.AreEqual(Refusal.NothingToDo, w.Service().Do(Command.BringBack));
+    }
+
+    [TestMethod]
+    public void Rule13_BringBackWorksWithTheSavedStateLost()
+    {
+        foreach (var text in new[] { null, "", "{", "{\"format\":1}", "{\"format\":2,\"new\":true}" })
+        {
+            var w = Helpers.Parked();
+            w.StateText = text;
+            w.Trusted.Add(new TrustEntry("Root", FakeWindows.ThumbA));
+            Assert.AreEqual(BackResult.Restored, new Engine(w.World()).BringBack(ServiceState.BringingBack, new Progress()), text);
+            Assert.AreEqual("", w.Leftovers().Replace("power setting", ""), text);      // without the state, all settings are taken for ours
+        }
+    }
+
+    [TestMethod]
+    public void Rule13_ANewerSavedStateIsLeftAloneUntilTheUserAsks()
+    {
+        var w = Helpers.Parked();
+        w.StateText = "{\"format\":2}";
+        var v = w.Service();
+        Assert.AreEqual(ServiceState.NeedsAttention, v.GetStatus().State);
+        Assert.IsTrue(w.IsParked);
+        Assert.AreEqual("{\"format\":2}", w.StateText);
+        v.Must(Command.BringBack, ServiceState.Normal);
+        w.IsClean();
+    }
+
+    [TestMethod]
+    public void Rule14_TheSavedStateStaysUntilEveryDeviceIsBack()
+    {
+        var w = Helpers.Parked();
+        w.Devs[FakeWindows.Audio].Works = false;
+        var v = w.Service();
+        v.Must(Command.BringBack, ServiceState.RestartNeeded);
+        Assert.AreEqual(Phase.BringingBack, w.State().Phase);
+        Assert.IsFalse(w.IsParked, "the GPU itself is back");
+
+        // A restart did not help, and the state still stays. Then somebody can try by hand.
+        w.Restart(newWindows: true);
+        w.Devs[FakeWindows.Audio].Works = false;
+        v = w.Service();
+        Assert.AreEqual(ServiceState.NeedsAttention, v.GetStatus().State);
+        w.State();
+        w.Devs[FakeWindows.Audio].Works = true;
+        v.Must(Command.BringBack, ServiceState.Normal);
+        w.IsClean();
+    }
+
+    [TestMethod]
+    public void Rule15_ACrashWhileParkedBringsTheGpuBackAndANormalStartDoesNot()
+    {
+        var w = Helpers.Parked();
+        w.Restart(newWindows: true, crashed: false);
+        Assert.AreEqual(ServiceState.Parked, w.Service().GetStatus().State);
+        w.Restart(newWindows: false);      // only the service: event 41 of an earlier start does not matter
+        w.Crashed = true;
+        w.StateText = w.StateText!.Replace("boot1", "boot2");
+        Assert.AreEqual(ServiceState.Parked, w.Service().GetStatus().State);
+        w.Restart(newWindows: true, crashed: true);
+        var s = w.Service().GetStatus();
+        Assert.AreEqual(ServiceState.Normal, s.State);
+        Assert.AreEqual(OperationKind.Recovery, s.LastOperation);
+        w.IsClean();
+    }
+
+    [TestMethod]
+    public void Rule16_RecoverWorksWithoutTheService()
+    {
+        var w = Helpers.Parked();
+        w.Armed = false;      // the service is not even there
+        Assert.AreEqual(0, Recovery.Run(w.World(), w));
+        w.IsClean();
+        Assert.AreEqual(0, Recovery.Run(w.World(), w), "a second time");
+
+        w = Helpers.Parked();
+        w.LockTaken = true;
+        Assert.AreEqual(6, Recovery.Run(w.World(), w));
+        w.LockTaken = false;
+        w.OnCall = c => c == "reuse" ? new CallResult(CallOutcome.Stuck) : null;
+        Assert.AreEqual(4, Recovery.Run(w.World(), w));
+        w.LockForever = w.LockTaken = false;
+        Assert.AreEqual(4, Recovery.Run(w.World(), w), "still the same Windows start");
+        w.OnCall = null;
+        w.Restart(newWindows: true);
+        w.Devs[FakeWindows.Audio].Works = false;
+        Assert.AreEqual(1, Recovery.Run(w.World(), w));
+        w.Devs[FakeWindows.Audio].Works = true;
+        Assert.AreEqual(0, Recovery.Run(w.World(), w));
+        w.IsClean();
+    }
+
+    [TestMethod]
+    public void Rule17_NoParkingWithoutTheOriginalPackage()
+    {
+        var w = new FakeWindows();
+        w.Store.Remove(FakeWindows.NvInf);
+        var s = w.Service().Must(Command.Park, ServiceState.Normal);
+        Assert.AreEqual(Refusal.NotReady, s.LastRefusal);
+        Assert.AreEqual(0, w.Events.Count);
+    }
+
+    [TestMethod]
+    public void Rule17_APackageThatDisappearsWhileParkedIsReported()
+    {
+        var w = Helpers.Parked();
+        var v = w.Service();
+        Assert.IsFalse(v.GetStatus().OriginalDriverMissing);
+        w.Store.Remove(FakeWindows.NvInf);
+        w.Now += 60;
+        v.Poll();
+        Assert.IsFalse(v.GetStatus().OriginalDriverMissing, "looked at once an hour");
+        w.Now += 3600;
+        v.Poll();
+        Assert.IsTrue(v.GetStatus().OriginalDriverMissing);
+        Assert.IsTrue(w.Service().GetStatus().OriginalDriverMissing, "at the start of the service");
+
+        w = Helpers.Parked();
+        v = w.Service();
+        w.Store.Remove(FakeWindows.NvInf);
+        v.Resumed();
+        Assert.IsTrue(v.GetStatus().OriginalDriverMissing, "after a resume");
+        var ready = Readiness.From(v.Handle(new Request(1, Command.GetReadiness)).Data!);
+        Assert.AreEqual("OriginalPackageMissing NVIDIA GPU", string.Join(",", ready.Items.Select(i => i.Code + " " + i.Subject)));
+        Assert.AreEqual(0, w.SmiRuns - 3, "asking must not wake the parked GPU");      // 3 from parking
+
+        // Windows then uses what it has, and the user is told.
+        Assert.AreEqual(Refusal.None, v.Do(Command.BringBack));
+        Assert.AreEqual(ServiceState.RestartNeeded, v.GetStatus().State);
+        Assert.IsFalse(w.Store.Contains(FakeWindows.OurInf));
+    }
+
+    // ---------------------------------------------------------------- permission
+
+    [TestMethod]
+    public void Rule18_ParkNeedsATrialThatPassedHere()
+    {
+        foreach (var trial in new[] { null, "Unclear|HW|1.0", "DoesNotWork|HW|1.0", "Works|OTHER|1.0", "Works|HW|0.9" })
+        {
+            var w = new FakeWindows();
+            w.TrialText = trial?.Replace("HW", w.Devs[FakeWindows.Gpu].HardwareId);
+            var v = w.Service();
+            Assert.IsFalse(v.GetStatus().TrialPassed);
+            Assert.AreEqual(Refusal.TrialNeeded, v.Do(Command.Park), trial);
+            // Also without the quick check at the door.
+            Assert.AreEqual(Refusal.TrialNeeded, new Operations(w.World()).Park(new Progress()).Refusal);
+            Assert.AreEqual(0, w.Events.Count, trial);
+        }
+    }
+
+    [TestMethod]
+    public void Rule19_RefusesScreensOtherGpusAndSmartAppControl()
+    {
+        void Refuses(Refusal why, Action<FakeWindows> set)
+        {
+            var w = new FakeWindows();
+            set(w);
+            Assert.AreEqual(why, new Operations(w.World()).Park(new Progress()).Refusal);
+            Assert.AreEqual(0, w.Events.Count, "nothing may change");
+        }
+        Refuses(Refusal.DisplayAttached, w => w.Screens.Add(@"DISPLAY\TEST\1"));
+        Refuses(Refusal.NotReady, w => w.Devs.Clear());
+        Refuses(Refusal.NotReady, w => w.AddDevice(@"PCI\VEN_10DE&DEV_2684&SUBSYS_1&REV_A1\9", "0300", "External", "oem7.inf", "nvlddmkm", "thunderbolt"));
+        Refuses(Refusal.NotReady, w => w.Sac = true);
+    }
+
+    [TestMethod]
+    public void Rule20_RefusesWhileBladeEcoHasTheGpu()
+    {
+        var w = new FakeWindows { BladeEco = true };
+        Assert.AreEqual(Refusal.OtherAppActive, w.Service().Must(Command.Park, ServiceState.Normal).LastRefusal);
+        Assert.AreEqual(0, w.Events.Count);
+
+        w = new FakeWindows();
+        var v = w.Service();
+        w.LockTaken = true;
+        var s = v.Must(Command.Park, ServiceState.Normal);
+        Assert.AreEqual(Refusal.Busy, s.LastRefusal);
+        Assert.AreEqual(0, w.Events.Count);
+    }
+
+    [TestMethod]
+    public void Rule20_TakesBothLocks()
+    {
+        CollectionAssert.AreEqual(new[] { @"Global\GpuValetEngineLock", @"Global\BladeEcoEngineLock" }, EngineLock.RealNames.ToArray());
+
+        // Under other names, so that a real switch on this PC is not disturbed.
+        var names = new[] { @"Local\GpuValetTest" + Guid.NewGuid(), @"Local\GpuValetTest" + Guid.NewGuid() };
+        var others = names.Select(n => new System.Threading.Mutex(false, n)).ToList();
+        var log = new ListLog();
+        using var locks = new EngineLock(log, names);
+        Assert.AreEqual(0, log.Lines.Count);
+        bool Free(System.Threading.Mutex m) => System.Threading.Tasks.Task.Run(() => { var got = m.WaitOne(0); if (got) m.ReleaseMutex(); return got; }).Result;
+        using (var held = locks.TryTake(5))
+        {
+            Assert.IsNotNull(held);
+            foreach (var o in others) Assert.IsFalse(Free(o));
+            Assert.IsNull(locks.TryTake(0));
+        }
+        foreach (var o in others) Assert.IsTrue(Free(o), "free again");
+
+        // If only the second one is taken, the first is given back.
+        others[1].WaitOne();
+        Assert.IsNull(locks.TryTake(0.1));
+        Assert.IsTrue(Free(others[0]));
+        others[1].ReleaseMutex();
+
+        // After a stuck call they stay taken.
+        var forever = locks.TryTake(5)!;
+        forever.KeepForever();
+        forever.Dispose();
+        foreach (var o in others) { Assert.IsFalse(Free(o)); o.Dispose(); }
+    }
+}
+
+internal sealed class ListLog : ILog
+{
+    public readonly System.Collections.Generic.List<string> Lines = new();
+    public void Write(string text) { lock (Lines) Lines.Add(text); }
+}

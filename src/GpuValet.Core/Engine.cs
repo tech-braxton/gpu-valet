@@ -304,7 +304,8 @@ internal sealed class Engine
     private bool RestoreGpu(SavedState? state, ParkDevice gpu, IReadOnlyList<string> packages)
     {
         var now = _w.Devices.Read(gpu.Id);
-        if (now == null || !packages.Contains(now.Inf, StringComparer.OrdinalIgnoreCase)) return false;
+        // Also if only its configuration has changed so far: a crash can fall in between.
+        if (now == null || !packages.Contains(now.Inf, StringComparer.OrdinalIgnoreCase) && !now.RunsParkedDriver) return false;
         var r = Checked(state, "Starting the original driver", _w.Drivers.Reuse(gpu.Id, gpu.Inf));
         if (r.Outcome == CallOutcome.Done && Wait.Until(_w.Clock, 5, () => IsBack(gpu))) return false;
         _w.Log.Write($"The fast way did not work ({r}). Windows does it the slow way");

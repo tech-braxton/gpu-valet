@@ -25,11 +25,13 @@ internal interface IHeldLock : IDisposable
 /// </summary>
 internal sealed class EngineLock : IEngineLock, IDisposable
 {
+    public static readonly IReadOnlyList<string> RealNames = new[] { Names.EngineLock, Names.BladeEcoLock };
     private readonly List<Mutex> _locks = new();
 
-    public EngineLock(ILog log)
+    /// <param name="names">Others only in tests.</param>
+    public EngineLock(ILog log, IReadOnlyList<string>? names = null)
     {
-        foreach (var name in new[] { Names.EngineLock, Names.BladeEcoLock })
+        foreach (var name in names ?? RealNames)
         {
             var mutex = Open(name);
             if (mutex == null) log.Write($"The lock {name} belongs to an ordinary user and is ignored");
