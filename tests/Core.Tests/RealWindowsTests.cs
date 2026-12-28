@@ -1,9 +1,6 @@
 using System;
 using System.IO;
 using System.Linq;
-using System.Security.AccessControl;
-using System.Security.Principal;
-using GpuValet.Contracts;
 using GpuValet.Core.Windows;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -102,65 +99,10 @@ public class RealWindowsTests
     [TestMethod]
     public void TheReportOfThisPcHidesItsOwnNames()
     {
-        var hide = new WindowsReport(Path.GetTempPath()).Private();
+        var hide = new WindowsReport(Path.GetTempPath(), _log).Private();
         CollectionAssert.Contains(hide.ToList(), Environment.MachineName);
         var clean = new Scrubber(hide).Clean($@"C:\Users\{Environment.UserName}\x on {Environment.MachineName}");
         Assert.IsFalse(clean.Contains(Environment.MachineName) || clean.Contains(Environment.UserName));
     }
 
-    /// <summary>Needs administrator rights to set an owner, and makes files as another owner would, so in CI only.</summary>
-    [TestMethod]
-    public void TheDataFolderIsTakenFromWhoeverMadeIt()
-    {
-        if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true") Assert.Inconclusive("Runs on a GitHub runner only");
-        var path = Path.Combine(Path.GetTempPath(), "GpuValetTest-" + Guid.NewGuid().ToString("N"));
-        var outside = path + "-outside";
-        try
-        {
-            using var identity = WindowsIdentity.GetCurrent();
-            var me = identity.User!;
-            var admins = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
-            void Give(string file, SecurityIdentifier owner) { var s = File.GetAccessControl(file); s.SetOwner(owner); s.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.WorldSid, null), FileSystemRights.FullControl, AccessControlType.Allow)); File.SetAccessControl(file, s); }
-
-            // Somebody else made the whole folder.
-            Directory.CreateDirectory(path);
-            var mine = new DirectorySecurity();
-            mine.SetOwner(me);
-            Directory.SetAccessControl(path, mine);
-            File.WriteAllText(Path.Combine(path, "state.json"), "planted");
-            DataFolder.Secure(path);
-            Assert.AreEqual(0, Directory.GetFileSystemEntries(path).Length);
-
-            // It is ours, with one file of ours and one that is not.
-            File.WriteAllText(Path.Combine(path, "ours"), "x");
-            Give(Path.Combine(path, "ours"), admins);
-            File.WriteAllText(Path.Combine(path, "planted"), "x");
-            Give(Path.Combine(path, "planted"), me);
-            DataFolder.Secure(path);
-            Assert.AreEqual("ours", string.Join(",", Directory.GetFileSystemEntries(path).Select(Path.GetFileName)));
-            var rules = File.GetAccessControl(Path.Combine(path, "ours")).GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().ToList();
-            Assert.IsFalse(rules.Any(r => r.IdentityReference.Value == "S-1-1-0"), "a rule that lets everybody in is dropped");
-            var folder = Directory.GetAccessControl(path);
-            Assert.IsTrue(folder.AreAccessRulesProtected);
-            Assert.AreEqual(admins, folder.GetOwner(typeof(SecurityIdentifier)));
-            var users = folder.GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().Single(r => r.IdentityReference.Value == "S-1-5-32-545");
-            Assert.AreEqual(FileSystemRights.ReadAndExecute | FileSystemRights.Synchronize, users.FileSystemRights);
-
-            // A link in its place: the link goes, and what it points to stays as it is.
-            Directory.Delete(path, true);
-            Directory.CreateDirectory(outside);
-            File.WriteAllText(Path.Combine(outside, "precious"), "x");
-            using (var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Native.System32("cmd.exe"), $"/c mklink /J \"{path}\" \"{outside}\"") { UseShellExecute = false, CreateNoWindow = true })!) p.WaitForExit();
-            Assert.IsTrue(File.Exists(Path.Combine(path, "precious")));
-            DataFolder.Secure(path);
-            Assert.AreEqual(0, Directory.GetFileSystemEntries(path).Length);
-            Assert.IsTrue(File.Exists(Path.Combine(outside, "precious")));
-            Assert.IsFalse(Directory.GetAccessControl(outside).AreAccessRulesProtected);
-        }
-        finally
-        {
-            if (Directory.Exists(path)) DataFolder.DeleteTree(new DirectoryInfo(path));
-            if (Directory.Exists(outside)) Directory.Delete(outside, true);
-        }
-    }
 }

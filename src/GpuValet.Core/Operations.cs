@@ -97,11 +97,13 @@ internal sealed class Operations
         _w.Pc.KeepAwake(true);
         try
         {
+            NoteNoAnswer();      // at the beginning, so that it is right however this one ends
             try
             {
                 if (_engine.Inspect() != StartAction.Normal) throw new Refused(Refusal.Failed, "Something of an earlier switch is left");
                 card = CheckedCard(forTrial: true);
-                (result.HardwareId, result.Bios, result.GpuName) = (card.Gpu.HardwareIds[0], _w.Pc.BiosVersion(), card.Gpu.Name);
+                (result.HardwareId, result.Bios, result.GpuName, result.Time) = (card.Gpu.HardwareIds[0], _w.Pc.BiosVersion(), card.Gpu.Name, _w.Clock.UtcNow);
+                if (_w.Trial.Load()?.IsFor(result.HardwareId, result.Bios) != true) _w.Trial.Save(result);      // "no answer", for now
                 progress.At(ServiceState.Trial, OperationStep.MeasuringNormal);
                 normal = measure.Normal(card, progress.Cancel);
                 result.NormalWatts = normal.Watts;
@@ -124,9 +126,11 @@ internal sealed class Operations
             }
             catch (Exception e) { end = Undo(e, ServiceState.Trial, progress); }
 
-            // The answer counts if the GPU came back, or will after a restart.
+            // The answer counts if the GPU came back, or will after a restart. Otherwise there is none.
+            if (end.Outcome is not (Outcome.Succeeded or Outcome.RestartNeeded)) result.Verdict = TrialVerdict.NoAnswer;
             result.Time = _w.Clock.UtcNow;
-            if (result.Verdict != TrialVerdict.NoAnswer && (end.Outcome is Outcome.Succeeded or Outcome.RestartNeeded)) SaveTrial(result);
+            if (result.Verdict != TrialVerdict.NoAnswer) SaveTrial(result);
+
             _w.Log.Write($"Trial: {result.Verdict}, {end.Outcome}");
             end.Trial = result;
             return end;
@@ -142,6 +146,16 @@ internal sealed class Operations
             _w.Log.Write("The result could not be saved: " + e.Message);
             result.Verdict = TrialVerdict.NoAnswer;
         }
+    }
+
+    /// <summary>The last trial has no answer (yet), also after the next start of the service. One that passed before still counts for parking.</summary>
+    private void NoteNoAnswer()
+    {
+        var before = _w.Trial.Load();
+        if (before == null || before.NoAnswerSince) return;
+        before.NoAnswerSince = true;
+        try { _w.Trial.Save(before); }
+        catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException) { _w.Log.Write("The end of the trial could not be noted: " + e.Message); }
     }
 
     private TrialVerdict MeasureParked(Card card, Reading normal, Measurement measure, TrialResult result, Progress progress)
@@ -175,6 +189,7 @@ internal sealed class Operations
 
     private Card CheckedCard(bool forTrial)
     {
+        if (_w.Problem != null) throw new Refused(Refusal.Failed, _w.Problem);
         var ready = _check.Run();
         foreach (var i in ready.Items) _w.Log.Write($"Check: {i.Code} ({i.Severity}) {i.Subject}");
         var refusal = ReadinessCheck.Blocking(ready, forTrial);

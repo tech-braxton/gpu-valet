@@ -26,14 +26,13 @@ internal sealed class ValetService : ServiceBase
 
     protected override void OnStart(string[] args)
     {
-        var folder = DataFolder.Default;
-        DataFolder.Secure(folder);
-        _log = new FileLog(folder);
+        var folder = new DataFolder(DataFolder.Default).Secure();
+        _log = RealWorld.LogIn(folder);
         try
         {
             _log.Write($"Service {RealWorld.Version} started");
             _lock = new EngineLock(_log);
-            var report = new WindowsReport(folder);
+            var report = new WindowsReport(folder.Path, _log);
             _valet = new Valet(RealWorld.Create(folder, _log), _lock, RealWorld.Version, v => DiagnosticsReport.Build(v, report),
                 work => new Thread(() => work()) { IsBackground = true, Name = "Operation" }.Start());
             // Recovery first: bringing the GPU back must not depend on the pipe.

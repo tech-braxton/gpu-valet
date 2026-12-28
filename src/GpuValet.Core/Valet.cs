@@ -122,6 +122,7 @@ internal sealed class Valet
                     if (_state == ServiceState.Parked) return Refusal.NothingToDo;
                     if (_state == ServiceState.NeedsAttention) return Refusal.NotReady;
                     if (_w.Package.Route == SigningRoute.Test) return Refusal.SignatureProblem;
+                    if (_w.Problem != null) return Refusal.Failed;
                     if (!TrialPassed(out _)) return Refusal.TrialNeeded;
                     Begin(OperationKind.Park, p => _operations.Park(p));
                     return Refusal.None;
@@ -129,6 +130,7 @@ internal sealed class Valet
                     if (parked || _state == ServiceState.NeedsAttention) return Refusal.NotReady;
                     if (consent != Consent.Version) return Refusal.ConsentNeeded;
                     if (_w.Package.Route == SigningRoute.Test) return Refusal.SignatureProblem;
+                    if (_w.Problem != null) return Refusal.Failed;
                     Begin(OperationKind.Trial, p => _operations.Trial(p));
                     return Refusal.None;
                 default: return Refusal.BadRequest;
@@ -267,6 +269,7 @@ internal sealed class Valet
             case StartAction.Attention: return new OperationResult(ServiceState.NeedsAttention, Outcome.None);
         }
         var result = _operations.BringBack(progress);
+
         // Tell apart what was cut short, and a crash of Windows while everything was in order.
         if (before is not null and not { Phase: Phase.Parked } && result.Outcome == Outcome.Succeeded)
             return new OperationResult(result.State, Outcome.Interrupted)
@@ -457,13 +460,15 @@ internal sealed class Valet
         lock (_gate)
         {
             var passed = TrialPassed(out var trial);
+            var verdict = _verdictNow ?? (trial == null ? TrialVerdict.None : trial.NoAnswerSince ? TrialVerdict.NoAnswer : trial.Verdict);
+            var measured = verdict == TrialVerdict.NoAnswer ? null : trial;      // readings belong to the verdict beside them
             var s = new Status
             {
                 State = _state, Parked = _state == ServiceState.Parked ? _detail == ParkedDetail.None ? ParkedDetail.TurningOff : _detail : ParkedDetail.None,
                 Operation = _running?.Kind ?? OperationKind.None, Step = _running?.Step ?? OperationStep.None, SecondsLeft = SecondsLeft(),
                 LastOperation = _lastOperation, LastOutcome = _lastOutcome, LastRefusal = _lastRefusal, LastFinished = _lastFinished,
-                GpuName = GpuName(trial), TrialPassed = passed, Verdict = _verdictNow ?? trial?.Verdict ?? TrialVerdict.None,
-                TrialNormalWatts = Round(trial?.NormalWatts), TrialParkedWatts = Round(trial?.ParkedWatts),
+                GpuName = GpuName(trial), TrialPassed = passed, Verdict = verdict,
+                TrialNormalWatts = Round(measured?.NormalWatts), TrialParkedWatts = Round(measured?.ParkedWatts),
                 PausedForUpdate = _w.Pause.Load() != null, UpdateFinished = _updateFinished, OriginalDriverMissing = _missing,
                 ServiceVersion = _version, Signing = _w.Package.Route,
             };

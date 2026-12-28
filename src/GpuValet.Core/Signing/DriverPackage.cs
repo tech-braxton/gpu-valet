@@ -97,7 +97,7 @@ internal sealed class DriverPackage : IDriverPackage
 
     private void CopyChecked(string folder)
     {
-        if (Directory.Exists(folder)) Windows.DataFolder.DeleteTree(new DirectoryInfo(folder));
+        Windows.DataFolder.DeleteOwn(folder);
         Directory.CreateDirectory(folder);
         foreach (var (name, hash) in Files)
         {

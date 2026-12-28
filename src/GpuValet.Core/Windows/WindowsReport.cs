@@ -13,7 +13,8 @@ namespace GpuValet.Core.Windows;
 internal sealed class WindowsReport : IReportSource
 {
     private readonly string _folder;
-    public WindowsReport(string dataFolder) => _folder = dataFolder;
+    private readonly ILog _log;
+    public WindowsReport(string dataFolder, ILog log) => (_folder, _log) = (dataFolder, log);
 
     public IReadOnlyList<KeyValuePair<string, string>> Facts()
     {
@@ -49,7 +50,7 @@ internal sealed class WindowsReport : IReportSource
             .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
     }
 
-    public IReadOnlyList<string> Log() => FileLog.Tail(_folder, 1500);
+    public IReadOnlyList<string> Log() => _log is MemoryLog m ? m.Lines : FileLog.Tail(_folder, 1500);
 
     /// <summary>The last sections of setupapi.dev.log that are about our package.</summary>
     public IReadOnlyList<string> SetupLog() => Try(() =>

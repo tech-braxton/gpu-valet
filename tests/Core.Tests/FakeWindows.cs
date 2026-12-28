@@ -87,7 +87,7 @@ internal sealed class FakeWindows : IDevices, IDrivers, IPc, IClock, IStateFile,
         Devs[id] = d;
         return d;
     }
-    private void Bootstrap() => TrialText = Passed().Verdict + "|" + Passed().HardwareId + "|" + Bios;
+    private void Bootstrap() { Saved = Passed(); TrialText = Saved.Verdict + "|" + Saved.HardwareId + "|" + Bios; }
     public TrialResult Passed() => new() { HardwareId = Devs[Gpu].HardwareId, Bios = Bios, Verdict = TrialVerdict.Works, NormalWatts = 6, ParkedWatts = 5, GpuName = Devs[Gpu].Name };
 
     public World World() => new(this, this, this, this, this, this, this, this, this, this, this);
@@ -296,10 +296,10 @@ internal sealed class FakeWindows : IDevices, IDrivers, IPc, IClock, IStateFile,
     TrialResult? ITrialFile.Load()
     {
         if (TrialText?.Split('|') is not { Length: >= 3 } t) return null;
-        return new TrialResult { Verdict = (TrialVerdict)Enum.Parse(typeof(TrialVerdict), t[0]), HardwareId = t[1], Bios = t[2], GpuName = Saved?.GpuName ?? "", NormalWatts = Saved?.NormalWatts, ParkedWatts = Saved?.ParkedWatts };
+        return new TrialResult { Verdict = (TrialVerdict)Enum.Parse(typeof(TrialVerdict), t[0]), HardwareId = t[1], Bios = t[2], NoAnswerSince = t.Length > 3, GpuName = Saved?.GpuName ?? "", NormalWatts = Saved?.NormalWatts, ParkedWatts = Saved?.ParkedWatts };
     }
     public TrialResult? Saved;
-    void ITrialFile.Save(TrialResult r) { Step("trial written"); Saved = r; TrialText = r.Verdict + "|" + r.HardwareId + "|" + r.Bios; }
+    void ITrialFile.Save(TrialResult r) { Step("trial written"); Saved = r; TrialText = r.Verdict + "|" + r.HardwareId + "|" + r.Bios + (r.NoAnswerSince ? "|since" : ""); }
     PauseInfo? IPauseFile.Load() => PauseNote;
     void IPauseFile.Save(PauseInfo p) => PauseNote = p;
     void IPauseFile.Delete() => PauseNote = null;

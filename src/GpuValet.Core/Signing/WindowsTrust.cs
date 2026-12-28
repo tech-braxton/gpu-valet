@@ -13,8 +13,9 @@ namespace GpuValet.Core.Signing;
 /// <summary>The PC's certificate stores. Trust in us lasts only for the moment of a swap.</summary>
 internal sealed class WindowsTrust : ITrust
 {
-    private readonly string _package;
-    public WindowsTrust(string dataFolder) => _package = Path.Combine(DriverPackage.CopyIn(dataFolder), Names.DriverCatalog);
+    private readonly string? _package;
+    /// <param name="dataFolder">Null if it may hold files of somebody else.</param>
+    public WindowsTrust(string? dataFolder) => _package = dataFolder == null ? null : Path.Combine(DriverPackage.CopyIn(dataFolder), Names.DriverCatalog);
 
     private static T In<T>(string name, OpenFlags how, Func<X509Certificate2Collection, X509Store, T> work)
     {
@@ -39,7 +40,7 @@ internal sealed class WindowsTrust : ITrust
         foreach (var name in new[] { "Root", "TrustedPublisher" })
             ours.AddRange(In(name, OpenFlags.ReadOnly, (all, _) => all.Cast<X509Certificate2>().Where(c => c.Subject == Names.LocalCertificateSubject)
                 .Select(c => new TrustEntry(name, c.Thumbprint)).ToList()));
-        if (stateLost && DriverPackage.Publisher(_package) is { } publisher)
+        if (stateLost && _package != null && DriverPackage.Publisher(_package) is { } publisher)
         {
             var entry = new TrustEntry("TrustedPublisher", publisher.Thumbprint);
             if (Contains(entry)) ours.Add(entry);

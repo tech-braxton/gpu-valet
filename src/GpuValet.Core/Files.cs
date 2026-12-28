@@ -39,7 +39,10 @@ internal sealed class TrialResult
     public string HardwareId = "";
     public string Bios = "";
     public string GpuName = "";
+    /// <summary>The newest one that was measured.</summary>
     public TrialVerdict Verdict;
+    /// <summary>A later trial stopped before it could measure. Verdict still counts for parking.</summary>
+    public bool NoAnswerSince;
     public double? NormalWatts;
     public double? ParkedWatts;
     public DateTime Time;
@@ -69,6 +72,18 @@ internal interface IPauseFile
     PauseInfo? Load();
     void Save(PauseInfo info);
     void Delete();
+}
+
+/// <summary>In place of files that somebody else may have made. Nothing can be saved, so nothing can be parked.</summary>
+internal sealed class NoFiles : IStateFile, ITrialFile, IPauseFile
+{
+    LoadedState IStateFile.Load() => new(StateKind.None);
+    TrialResult? ITrialFile.Load() => null;
+    PauseInfo? IPauseFile.Load() => null;
+    public void Save(SavedState state) => throw new IOException("the data folder is not safe");
+    public void Save(TrialResult result) => throw new IOException("the data folder is not safe");
+    public void Save(PauseInfo info) => throw new IOException("the data folder is not safe");
+    public void Delete() { }
 }
 
 /// <summary>Small files that are either the old one or the new one, also after a power cut.</summary>
@@ -161,7 +176,7 @@ internal sealed class TrialFile : ITrialFile
             if (o.Int("format") != 1) return null;
             return new TrialResult
             {
-                HardwareId = o.Text("hardwareId"), Bios = o.Text("bios"), GpuName = o.Has("gpuName") ? o.Text("gpuName") : "", Verdict = o.Enum<TrialVerdict>("verdict"),
+                HardwareId = o.Text("hardwareId"), Bios = o.Text("bios"), GpuName = o.Has("gpuName") ? o.Text("gpuName") : "", Verdict = o.Enum<TrialVerdict>("verdict"), NoAnswerSince = o.Has("noAnswerSince") && o.Bool("noAnswerSince"),
                 NormalWatts = o.OptionalNumber("normalWatts"), ParkedWatts = o.OptionalNumber("parkedWatts"), Time = o.Time("time"),
             };
         }
@@ -174,7 +189,7 @@ internal sealed class TrialFile : ITrialFile
 
     public void Save(TrialResult r) => SafeFile.Write(_path, JsonObject.Write(new Dictionary<string, object?>
     {
-        ["format"] = 1, ["hardwareId"] = r.HardwareId, ["bios"] = r.Bios, ["gpuName"] = r.GpuName, ["verdict"] = r.Verdict.ToString(),
+        ["format"] = 1, ["hardwareId"] = r.HardwareId, ["bios"] = r.Bios, ["gpuName"] = r.GpuName, ["verdict"] = r.Verdict.ToString(), ["noAnswerSince"] = r.NoAnswerSince,
         ["normalWatts"] = r.NormalWatts, ["parkedWatts"] = r.ParkedWatts, ["time"] = r.Time.ToUniversalTime().ToString("o"),
     }));
 }

@@ -47,3 +47,18 @@ internal sealed class FileLog : ILog
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return Array.Empty<string>(); }
     }
 }
+
+/// <summary>For when service.log cannot be used. It shows up in the diagnostics.</summary>
+internal sealed class MemoryLog : ILog
+{
+    private readonly System.Collections.Generic.Queue<string> _lines = new();
+    public void Write(string text)
+    {
+        lock (_lines)
+        {
+            _lines.Enqueue(DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ss.fff'Z  '", CultureInfo.InvariantCulture) + text);
+            if (_lines.Count > 1500) _lines.Dequeue();
+        }
+    }
+    public string[] Lines { get { lock (_lines) return _lines.ToArray(); } }
+}

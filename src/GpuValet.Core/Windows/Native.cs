@@ -31,6 +31,36 @@ internal static class Native
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool GetSystemPowerStatus(out PowerStatus status);
 
+    // ---- files by handle
+    public const uint Delete = 0x10000, ReadControl = 0x20000, WriteDac = 0x40000, ReadAttributes = 0x80;
+    [StructLayout(LayoutKind.Sequential)]
+    public struct FileInformation
+    {
+        public FileAttributes Attributes;
+        public uint Created, Created2, Accessed, Accessed2, Written, Written2;
+        public uint Volume, SizeHigh, SizeLow, Links, IndexHigh, IndexLow;
+    }
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true, ExactSpelling = true)]
+    public static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFileW(string path, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool GetFileInformationByHandle(Microsoft.Win32.SafeHandles.SafeFileHandle file, out FileInformation information);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool SetFileInformationByHandle(Microsoft.Win32.SafeHandles.SafeFileHandle file, int what, byte[] data, int size);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true, ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool CreateDirectoryW(string path, ref SecurityAttributes security);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true, ExactSpelling = true)]
+    public static extern uint GetFinalPathNameByHandleW(Microsoft.Win32.SafeHandles.SafeFileHandle file, StringBuilder path, uint length, uint flags);
+    /// <summary>Unlike SetSecurityInfo and .NET's SetAccessControl, this changes the one object only and never its children.</summary>
+    [DllImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool SetKernelObjectSecurity(Microsoft.Win32.SafeHandles.SafeFileHandle file, uint what, byte[] descriptor);
+    [DllImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool GetKernelObjectSecurity(Microsoft.Win32.SafeHandles.SafeFileHandle file, uint what, byte[]? descriptor, int size, out int needed);
+
     [DllImport("ntdll.dll")]
     public static extern int NtQuerySystemInformation(int what, IntPtr buffer, int size, out int needed);
 

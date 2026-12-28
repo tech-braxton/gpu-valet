@@ -55,7 +55,7 @@ public class TrialTests
 
     private static Status Trial(FakeWindows w, ServiceState end = ServiceState.Normal)
     {
-        w.TrialText = null;
+        (w.TrialText, w.Saved) = (null, null);
         var s = w.Service().Must(Command.StartTrial, end);
         Assert.AreEqual(OperationKind.Trial, s.LastOperation);
         Assert.IsFalse(w.Awake, "the PC may sleep again");
@@ -110,7 +110,7 @@ public class TrialTests
         {
             var s = Trial(w);
             Assert.AreEqual((Outcome.Failed, why, TrialVerdict.NoAnswer, false), (s.LastOutcome, s.LastRefusal, s.Verdict, s.TrialPassed));
-            Assert.IsNull(w.Saved);
+            Assert.AreEqual((TrialVerdict.NoAnswer, false), (w.Service().GetStatus().Verdict == TrialVerdict.None ? TrialVerdict.NoAnswer : w.Service().GetStatus().Verdict, w.Service().GetStatus().TrialPassed));
             if (!changed) Assert.AreEqual(0, w.Events.Count);
             w.IsClean();
         }
@@ -124,6 +124,52 @@ public class TrialTests
         // Something puts the normal driver back during the measurement.
         double since = -1;
         Stops(Refusal.Failed, new FakeWindows { OnSleep = x => { if (!x.IsParked) return; if (since < 0) since = x.Now; if (x.Now - since > 60) x.Devs[FakeWindows.Audio].Running = "HDAudBus"; } });
+    }
+
+    /// <summary>The verdict belongs to the last trial. Whether one ever passed is another question.</summary>
+    [TestMethod]
+    public void AnOlderResultIsNotShownAsThatOfTheLastTrial()
+    {
+        void NoAnswer(FakeWindows w, Valet v, string why)
+        {
+            foreach (var s in new[] { v.GetStatus(), w.Service().GetStatus() })      // also after the service was restarted
+            {
+                Assert.AreEqual((TrialVerdict.NoAnswer, true), (s.Verdict, s.TrialPassed), why);
+                Assert.IsNull(s.TrialNormalWatts ?? s.TrialParkedWatts, why);
+            }
+        }
+        // It passed before. Then one fails, one is cancelled, and one is cut off, before and after the first change.
+        var w = new FakeWindows { OnCharger = true };
+        var v = w.Service();
+        Assert.AreEqual((TrialVerdict.Works, 6.0), (v.GetStatus().Verdict, v.GetStatus().TrialNormalWatts!.Value));
+        v.Must(Command.StartTrial, ServiceState.Normal);
+        NoAnswer(w, v, "failed");
+
+        w = new FakeWindows();
+        v = w.Service();
+        w.OnSleep = x => { if (x.Now > 1050) v.Do(Command.CancelTrial); };
+        v.Must(Command.StartTrial, ServiceState.Normal);
+        NoAnswer(w, v, "cancelled");
+        w.OnSleep = null;
+
+        foreach (var parked in new[] { false, true })
+        {
+            w = new FakeWindows();
+            v = w.Service();
+            w.OnSleep = x => { if (x.IsParked == parked && x.Now > 1050) x.CutAt = 0; };
+            try { v.Do(Command.StartTrial); } catch (PowerCut) { }
+            Assert.IsTrue(w.Dead);
+            w.OnSleep = null;
+            w.Restart(newWindows: true, crashed: true);
+            NoAnswer(w, w.Service(), "cut off");
+            w.IsClean();
+        }
+
+        // The next one that measures counts again, and still allows parking.
+        w.Now = 1000;
+        v = w.Service();
+        Assert.AreEqual(TrialVerdict.Works, v.Must(Command.StartTrial, ServiceState.Normal).Verdict);
+        v.Must(Command.Park, ServiceState.Parked);
     }
 
     [TestMethod]

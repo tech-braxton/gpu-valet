@@ -32,9 +32,9 @@ internal static class Program
 #if MACHINE_TEST
         if (!Core.MachineTest.Guard.Allowed) return ExitCodes.Failed;
 #endif
-        var folder = DataFolder.Default;
-        DataFolder.Secure(folder);
-        var log = new FileLog(folder);
+        var folder = new DataFolder(DataFolder.Default).Secure();
+        foreach (var note in folder.Notes) Console.Error.WriteLine(note);
+        var log = RealWorld.LogIn(folder);
         using var locks = new EngineLock(log);
         return Recovery.Run(RealWorld.Create(folder, log), locks);
     }

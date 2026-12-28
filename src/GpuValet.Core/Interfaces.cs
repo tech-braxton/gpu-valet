@@ -259,4 +259,6 @@ internal sealed class World
     public ILog Log { get; }
     public IPoints Points { get; }
     public TrialTimes Times { get; set; } = new();
+    /// <summary>Not null: our data folder is not safe, so nothing may be parked. Bringing back still works.</summary>
+    public string? Problem { get; set; }
 }
