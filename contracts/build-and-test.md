@@ -94,6 +94,10 @@ Hooks are files in `%ProgramData%\GpuValet\machine-test\`:
 
 Points, in order: `state-saved`, `key-made` (route B), `trust-added`, `first-swapped`, `all-swapped`, `trust-removed`, `parked`; and
 `restore-started`, `gpu-restored`, `package-removed`, `restored`.
+A trial reaches the same points, `parked` included, with `keepParked` false.
+
+The faked battery gives 16 W with the original driver and 6 W parked. Hook files must belong to the Administrators group or SYSTEM, because
+the service removes anything else from its data folder when it starts.
 
 After the service is killed and started again: in `Parked` it stays parked, as Windows itself did not crash. In every other phase,
 and during a trial, it brings the GPU back.
