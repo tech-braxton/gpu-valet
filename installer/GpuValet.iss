@@ -16,6 +16,10 @@ RestartApplications=no
 SetupMutex=Global\GpuValet.Setup.v1
 UninstallDisplayIcon={app}\GpuValet.exe
 ChangesEnvironment=no
+#ifdef SignBuild
+SignTool=GpuValetSign
+SignedUninstaller=yes
+#endif
 
 [Tasks]
 Name: "startup"; Description: "Start GPU Valet when I sign in"; Flags: unchecked
@@ -52,6 +56,7 @@ begin
     0: Result := '';
     2: Result := 'Close GPU Valet in all Windows sessions and try again.';
     4: Result := 'Restart Windows and try again.';
+    5: Result := 'The GPU Valet recovery tool is missing or damaged. Run the installer again to repair it, then try uninstalling again.';
   else
     Result := 'Setup could not confirm that the GPU is back. Run valetctl recover as administrator and try again.';
   end;
@@ -67,6 +72,13 @@ begin
     exit;
   end;
   ExtractTemporaryFile('SetupControl.exe');
+  { Use Inno's private temporary directory. These files are also installed normally. }
+  ExtractTemporaryFile('valetctl.exe');
+  ExtractTemporaryFile('GpuValet.Core.dll');
+  ExtractTemporaryFile('GpuValet.Contracts.dll');
+#if FileExists(Payload + "\valetctl.exe.config")
+  ExtractTemporaryFile('valetctl.exe.config');
+#endif
   Result := Prepare(ExpandConstant('{tmp}\SetupControl.exe'), 'upgrade');
   Prepared := Result = '';
 end;
@@ -96,6 +108,7 @@ begin
       Action := 'keep-log';
     ErrorText := Prepare(ExpandConstant('{app}\SetupControl.exe'), Action);
     if ErrorText <> '' then begin
+      Log(ErrorText);
       SuppressibleMsgBox(ErrorText, mbError, MB_OK, IDOK);
       Abort;
     end;

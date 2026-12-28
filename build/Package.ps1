@@ -50,9 +50,18 @@ try {
     Copy-Item LICENSE "$payload\LICENSE.txt"
     $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
     if (!(Test-Path $iscc)) { $iscc = (Get-Command ISCC.exe).Source }
-    & $iscc /Qp "/O$out" "/DPayload=$payload" "/DProductVersion=$version" installer\GpuValet.iss
-    if ($LASTEXITCODE) { throw 'Inno Setup failed' }
-    Protect-File "$out\GpuValetSetup.exe" $Mode
+    $compilerArgs = @('/Qp',"/O$out","/DPayload=$payload","/DProductVersion=$version")
+    if ($Mode -ne 'Local') {
+        # No credentials here. The child inherits the current user's signing context.
+        $env:GPUVALET_INNO_SIGN = @{ mode = $Mode; options = $signOptions } | ConvertTo-Json -Compress
+        $command = '$q{0}\powershell.exe$q -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $q{1}\Sign-Inno.ps1$q $f' -f $PSHOME,$PSScriptRoot
+        $compilerArgs += '/DSignBuild',"/SGpuValetSign=$command"
+    }
+    try {
+        & $iscc @compilerArgs installer\GpuValet.iss
+        if ($LASTEXITCODE) { throw 'Inno Setup failed' }
+    } finally { $env:GPUVALET_INNO_SIGN = $null }
+    if ($Mode -ne 'Local') { Assert-Signed "$out\GpuValetSetup.exe" }
     Clear-TestKeys
 
     if ($Machine) {

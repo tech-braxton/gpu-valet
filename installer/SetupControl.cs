@@ -17,7 +17,7 @@ internal static class SetupControl
     static int Run(string path, string args)
     {
         using (var process = Process.Start(new ProcessStartInfo(path, args) {
-            UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = App
+            UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetDirectoryName(path)
         }))
         {
             process.WaitForExit();
@@ -72,16 +72,52 @@ internal static class SetupControl
         }
     }
 
+    static void VerifyDataWhenReady()
+    {
+        // SCM can report Running before the service finishes securing ProgramData.
+        var timer = Stopwatch.StartNew();
+        while (timer.ElapsedMilliseconds < 15000)
+        {
+            try { Verify(new DirectoryInfo(Data)); return; }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            Thread.Sleep(150);
+        }
+        Verify(new DirectoryInfo(Data)); // propagate the last failure
+    }
+
+    static int Recover(bool removing)
+    {
+        string cli = Path.Combine(App, "valetctl.exe");
+        int result = -1;
+        if (File.Exists(cli))
+        {
+            try { result = Run(cli, "recover"); }
+            catch (System.ComponentModel.Win32Exception) { } // Windows could not launch it
+            // Do not retry documented refusals, especially RestartNeeded (4).
+            // A CLR startup failure can also surface as an HRESULT.
+            if (result == 0 || result == 4) return result;
+            if (result > 1 || (removing && result == 1)) return 1;
+        }
+        if (removing) return 5; // the uninstaller has no embedded recovery payload
+
+        string temp = AppDomain.CurrentDomain.BaseDirectory;
+        string fallback = Path.Combine(temp, "valetctl.exe");
+        if (fallback.Equals(cli, StringComparison.OrdinalIgnoreCase)) return 1;
+        Verify(new DirectoryInfo(temp));
+        result = Run(fallback, "recover");
+        return result == 0 || result == 4 ? result : 1;
+    }
+
     static int Prepare(bool removing, bool keepLog)
     {
         bool installed = Installed();
-        if (!Directory.Exists(App)) return removing || installed ? 1 : 0;
-        Verify(new DirectoryInfo(App));
-        string cli = Path.Combine(App, "valetctl.exe");
-        if (!File.Exists(cli)) return removing || installed ? 1 : 0;
-        if (Run(Path.Combine(App, "GpuValet.exe"), "--exit") != 0) return 2;
-        int result = Run(cli, "recover");
-        if (result != 0) return result == 4 ? 4 : 1;
+        if (!removing && !installed && !Directory.Exists(App) && !Directory.Exists(Data)) return 0;
+        if (Directory.Exists(App)) Verify(new DirectoryInfo(App));
+        string gui = Path.Combine(App, "GpuValet.exe");
+        if (File.Exists(gui) && Run(gui, "--exit") != 0) return 2;
+        int result = Recover(removing);
+        if (result != 0) return result;
 
         bool stopped = false, committed = false;
         try
@@ -98,10 +134,11 @@ internal static class SetupControl
                     }
                 }
                 // Close the race with another client starting Park before SCM stopped us.
-                result = Run(cli, "recover");
-                if (result != 0) return result == 4 ? 4 : 1;
+                result = Recover(removing);
+                if (result != 0) return result;
             }
-            foreach (string path in Directory.GetFiles(App, "*", SearchOption.AllDirectories))
+            string[] files = Directory.Exists(App) ? Directory.GetFiles(App, "*", SearchOption.AllDirectories) : new string[0];
+            foreach (string path in files)
             {
                 if (path.Equals(typeof(SetupControl).Assembly.Location, StringComparison.OrdinalIgnoreCase) ||
                     Path.GetFileName(path).StartsWith("unins", StringComparison.OrdinalIgnoreCase)) continue;
@@ -151,8 +188,7 @@ internal static class SetupControl
                         Configure("failure GpuValet reset= 86400 actions= restart/5000");
                         Configure("failureflag GpuValet 1");
                         Start();
-                        for (int i = 0; i < 100 && !Directory.Exists(Data); i++) Thread.Sleep(100);
-                        Verify(new DirectoryInfo(Data));
+                        VerifyDataWhenReady();
                         return 0;
                     }
                     catch

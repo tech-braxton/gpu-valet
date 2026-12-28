@@ -63,8 +63,13 @@ function Initialize-Signer($Mode) {
                 $env:GITHUB_JOB -ne 'sign' -or $env:GV_ENDPOINT -notmatch '^https://[a-z0-9-]+\.codesigning\.azure\.net/?$' -or
                 !$env:GV_ACCOUNT -or !$env:GV_PROFILE) { throw 'Missing protected signing configuration' }
             $client = "$env:RUNNER_TEMP\signing-client"
-            nuget install Microsoft.ArtifactSigning.Client -Version 1.0.151 -Source https://api.nuget.org/v3/index.json -OutputDirectory $client -NonInteractive
-            if ($LASTEXITCODE) { throw 'Cannot obtain Artifact Signing client' }
+            $uri = 'https://api.nuget.org/v3-flatcontainer/microsoft.artifactsigning.client/1.0.151/microsoft.artifactsigning.client.1.0.151.nupkg'
+            $expected = '35375A4BC4E1102DA729FC3D8D9925F774C3BAAE6B8B7FF6398D948CA9AB0D8A'
+            Invoke-WebRequest -Uri $uri -UseBasicParsing -OutFile "$client.zip"
+            if ((Get-FileHash "$client.zip" -Algorithm SHA256).Hash -cne $expected) {
+                throw 'Artifact Signing archive checksum mismatch'
+            }
+            Expand-Archive -LiteralPath "$client.zip" -DestinationPath $client
             $lib = @(Get-ChildItem $client -Recurse -Filter Azure.CodeSigning.Dlib.dll | Where-Object DirectoryName -like '*\x64')
             if ($lib.Count -ne 1) { throw 'Expected one x64 signing library' }
             $metadata = "$client\metadata.json"
@@ -86,6 +91,10 @@ function Protect-File($Path, $Mode) {
     if ($Mode -eq 'Local') { return }
     & $signTool sign /fd SHA256 /tr http://timestamp.acs.microsoft.com /td SHA256 @signOptions $Path
     if ($LASTEXITCODE) { throw "Signing failed for $Path" }
+    Assert-Signed $Path
+}
+
+function Assert-Signed($Path) {
     & $signTool verify /pa /tw $Path
     $rc = $LASTEXITCODE
     $sig = Get-AuthenticodeSignature -LiteralPath $Path
