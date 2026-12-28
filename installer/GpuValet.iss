@@ -86,11 +86,6 @@ begin
     Control(ExpandConstant('{tmp}\SetupControl.exe'), 'resume');
 end;
 
-function InitializeUninstall: Boolean;
-begin
-  Result := True;
-end;
-
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Action, ErrorText: String;

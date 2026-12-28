@@ -73,7 +73,8 @@ function Wait-State($State) {
     Wait-Until "service ready in $State" {
         try {
             $status = (Invoke-Cli status).data
-            $status.state -eq $State -and $status.operation -eq 'None' -and $status.signing -eq $Route
+            $status.state -eq $State -and $status.operation -eq 'None' -and
+                $status.signing -eq $Route -and $status.serviceVersion -like '*-machinetest'
         } catch { $false }
     }
     Assert-True (!(Get-Trust)) 'publisher no longer trusted'
@@ -92,9 +93,11 @@ function Install-TestBuild {
 function Test-Access {
     $name = 'ValetProbe'
     $pw = [Guid]::NewGuid().ToString('N') + 'aB1!'
-    $null = New-LocalUser -Name $name -Password (ConvertTo-SecureString $pw -AsPlainText -Force)
+    $account = New-LocalUser -Name $name -Password (ConvertTo-SecureString $pw -AsPlainText -Force)
     try {
-        Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $name
+        if ($account.SID -notin (Get-LocalGroupMember -SID 'S-1-5-32-545').SID) {
+            Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $account
+        }
         [AccessProbe]::Check($name,$pw,@($app,"$app\driver",$data))
     } finally { Remove-LocalUser -Name $name }
     Write-Host 'PASS ordinary user denied writes to service, registry and folders'

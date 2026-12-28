@@ -132,7 +132,7 @@ NTSTATUS GpuValetParkDeviceAdd(_In_ WDFDRIVER Driver, _Inout_ PWDFDEVICE_INIT De
     }
 
     /* Microsoft: do not fail device start on an error here. The device then just stays on, and the
-     * service report the status. */
+     * service reports the status. */
     SetProperty(device, &DEVPKEY_GpuValetPark_IdleStatus, (ULONG)SetIdle(device, context->IdleMs));
     SetProperty(device, &DEVPKEY_GpuValetPark_CycleCount, 0);
     return STATUS_SUCCESS;
