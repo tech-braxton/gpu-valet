@@ -1,0 +1,118 @@
+using System;
+using System.Collections.Generic;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using System.Threading;
+using GpuValet.Contracts;
+
+namespace GpuValet.Core;
+
+internal interface IEngineLock
+{
+    /// <summary>Null if somebody else holds it for longer than this.</summary>
+    IHeldLock? TryTake(double seconds);
+}
+
+internal interface IHeldLock : IDisposable
+{
+    /// <summary>A Windows call is stuck: nobody may touch the GPU until this process ends.</summary>
+    void KeepForever();
+}
+
+/// <summary>
+/// Our lock and BladeEco's, always both and in this order. Made once and kept open: while they are open, nobody can make one
+/// under the same name with other rights. A lock that an ordinary user made is ignored, as it would only serve to block us.
+/// </summary>
+internal sealed class EngineLock : IEngineLock, IDisposable
+{
+    private readonly List<Mutex> _locks = new();
+
+    public EngineLock(ILog log)
+    {
+        foreach (var name in new[] { Names.EngineLock, Names.BladeEcoLock })
+        {
+            var mutex = Open(name);
+            if (mutex == null) log.Write($"The lock {name} belongs to an ordinary user and is ignored");
+            else _locks.Add(mutex);
+        }
+    }
+
+    private static Mutex? Open(string name)
+    {
+        var system = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+        var admins = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
+        var rules = new MutexSecurity();
+        rules.AddAccessRule(new MutexAccessRule(system, MutexRights.FullControl, AccessControlType.Allow));
+        rules.AddAccessRule(new MutexAccessRule(admins, MutexRights.FullControl, AccessControlType.Allow));
+        Mutex mutex;
+        try { mutex = new Mutex(false, name, out _, rules); }
+        catch (UnauthorizedAccessException) { return null; }        // ours and BladeEco's let SYSTEM and administrators in
+        catch (WaitHandleCannotBeOpenedException) { return null; }  // something else has the name
+        var owner = (SecurityIdentifier?)mutex.GetAccessControl().GetOwner(typeof(SecurityIdentifier));
+        if (owner != null && (owner == system || owner == admins || owner == WindowsIdentity.GetCurrent().User)) return mutex;
+        mutex.Dispose();
+        return null;
+    }
+
+    public IHeldLock? TryTake(double seconds)
+    {
+        var held = new Held(_locks);
+        if (held.Take(TimeSpan.FromSeconds(seconds))) return held;
+        held.Dispose();
+        return null;
+    }
+
+    public void Dispose() { foreach (var m in _locks) m.Dispose(); }
+
+    /// <summary>A mutex belongs to a thread. This one does nothing but hold them, so that the lock can outlive an operation.</summary>
+    private sealed class Held : IHeldLock
+    {
+        private readonly IReadOnlyList<Mutex> _locks;
+        private readonly ManualResetEventSlim _answered = new(), _release = new(), _released = new();
+        private bool _taken, _forever;
+        public Held(IReadOnlyList<Mutex> locks) => _locks = locks;
+
+        public bool Take(TimeSpan atMost)
+        {
+            new Thread(() => Hold(atMost)) { IsBackground = true, Name = "Engine lock" }.Start();
+            _answered.Wait();
+            return _taken;
+        }
+
+        private void Hold(TimeSpan atMost)
+        {
+            var mine = new List<Mutex>();
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+                foreach (var m in _locks)
+                {
+                    var left = atMost - clock.Elapsed;
+                    bool ok;
+                    try { ok = m.WaitOne(left < TimeSpan.Zero ? TimeSpan.Zero : left); }
+                    catch (AbandonedMutexException) { ok = true; }      // its owner died. The saved state says what is left to do
+                    if (!ok) return;
+                    mine.Add(m);
+                }
+                _taken = true;
+                _answered.Set();
+                _release.Wait();
+            }
+            finally
+            {
+                for (var i = mine.Count - 1; i >= 0; i--) mine[i].ReleaseMutex();
+                _answered.Set();
+                _released.Set();
+            }
+        }
+
+        public void KeepForever() => _forever = true;
+
+        public void Dispose()
+        {
+            if (_forever) return;
+            _release.Set();
+            _released.Wait();
+        }
+    }
+}

@@ -1,0 +1,424 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Security;
+using System.Security.Cryptography;
+using System.Threading;
+using GpuValet.Contracts;
+
+namespace GpuValet.Core;
+
+/// <summary>How an operation tells how far it is, and hears that it should stop.</summary>
+internal sealed class Progress
+{
+    private readonly Action<ServiceState, OperationStep, int?> _report;
+    public Progress(Action<ServiceState, OperationStep, int?>? report = null, CancellationToken cancel = default) => (_report, Cancel) = (report ?? ((_, _, _) => { }), cancel);
+    public CancellationToken Cancel { get; }
+    public void At(ServiceState state, OperationStep step, int? secondsLeft = null) => _report(state, step, secondsLeft);
+    /// <summary>The same, but it cannot be stopped any more: for bringing the GPU back.</summary>
+    public Progress Unstoppable() => new(_report);
+}
+
+internal enum BackResult
+{
+    /// <summary>Every device is confirmed back, and nothing of ours is left.</summary>
+    Restored,
+    /// <summary>Nothing was parked.</summary>
+    Nothing,
+    Restart,
+    Failed,
+}
+
+internal enum PowerOff
+{
+    Off,
+    /// <summary>Windows has just started: our driver keeps the GPU on for about 2 more minutes.</summary>
+    Later,
+    /// <summary>The GPU or its slot stayed on.</summary>
+    StayedOn,
+    /// <summary>The GPU sleeps, but Windows does not say anything about the slot.</summary>
+    SlotUnknown,
+    /// <summary>Windows did not accept our driver's power settings.</summary>
+    SettingsRefused,
+}
+
+/// <summary>
+/// Parks the GPU and brings it back. Every method runs from start to end on one thread, while the caller holds the engine
+/// lock. After any method, also one that threw, the saved state on disk says what is left to do.
+/// </summary>
+internal sealed class Engine
+{
+    private readonly World _w;
+    public Engine(World world) => _w = world;
+
+    // ---------------------------------------------------------------- park
+
+    /// <summary>
+    /// Swaps the drivers of the card for ours. The caller must call BringBack if this throws, except after a StuckException.
+    /// </summary>
+    public SavedState SwapToParked(Card card, bool keepParked, ServiceState shown, Progress progress)
+    {
+        // Rule 11: never park without a way back.
+        if (!_w.Pc.RecoveryArmed()) throw new Refused(Refusal.Failed, "The service would not start by itself after a crash");
+        foreach (var f in card.Functions)
+            if (!_w.Drivers.IsStored(f.Inf)) throw new Refused(Refusal.NotReady, $"The driver package {f.Inf} is not stored on this PC, so it could not be put back");
+
+        // Rule 1: on disk before the first change.
+        var state = new SavedState
+        {
+            Phase = Phase.Parking, KeepParked = keepParked, BootId = _w.Pc.BootId, Since = _w.Clock.UtcNow, Devices = card.ToSave(_w.Drivers),
+        };
+        _w.State.Save(state);
+        _w.Points.Reached(Points.StateSaved);
+
+        progress.At(shown, OperationStep.Preparing);
+        var package = _w.Package.Prepare();
+        try
+        {
+            Trust(state, package);
+            _w.Points.Reached(Points.TrustAdded);
+            for (var i = 0; i < state.Devices.Count; i++)
+            {
+                progress.Cancel.ThrowIfCancellationRequested();
+                WakeGpu(card.Gpu.Id);
+                progress.At(shown, OperationStep.SwappingDriver);
+                Swap(state, state.Devices[i], package);
+                if (i == 0) _w.Points.Reached(Points.FirstSwapped);
+            }
+            _w.Points.Reached(Points.AllSwapped);
+        }
+        finally { RemoveTrust(state); }
+        _w.Points.Reached(Points.TrustRemoved);
+        return state;
+    }
+
+    private void Swap(SavedState state, ParkDevice device, ReadyPackage package)
+    {
+        _w.Log.Write($"Replacing the driver of {device.Kind} ({device.Inf})");
+        var result = _w.Drivers.Install(device.HardwareId, Path.Combine(package.Folder, Names.DriverInf));
+        if (result.Outcome == CallOutcome.Stuck) throw Stuck(state, "Installing the parked driver");
+        if (result.Outcome == CallOutcome.Failed)
+            throw new Refused(IsSignatureError(result.Code) ? Refusal.SignatureProblem : Refusal.Failed, $"Windows refused the parked driver for {device.Kind}: {result}");
+        if (result.Outcome == CallOutcome.Restart) throw new Refused(Refusal.GpuInUse, $"Something still holds {device.Kind}: Windows wants a restart to swap its driver");
+        // Rules 6 and 7: it took our package, and our driver is what really runs.
+        if (!Wait.Until(_w.Clock, 30, () => _w.Devices.Read(device.Id) is { } now && IsOurs(now.Inf) && now.RunsParkedDriver))
+            throw new Refused(Refusal.Failed, $"{device.Kind} did not take the parked driver");
+    }
+
+    /// <summary>Codes of setupapi.h that are about the catalog, its signature or the trust in it.</summary>
+    internal static bool IsSignatureError(uint code) =>
+        code is 0xE000022F or >= 0xE000023F and <= 0xE0000244 or 0xE000024B or >= 0x800B0100 and <= 0x800B0115 or 0x80096010;
+
+    private bool IsOurs(string inf) => inf != "" && _w.Drivers.OurPackages().Contains(inf, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Rule 2: some firmware needs the swap to start from a GPU that is on. Once awake it sleeps again within 1 to 2 seconds,
+    /// so look all the time while it is being woken, with a read that takes no time.
+    /// </summary>
+    public void WakeGpu(string gpuId)
+    {
+        const double perTry = 15;
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            using var waker = _w.Pc.WakeGpu();
+            double start = _w.Clock.Seconds, exited = -1;
+            var seen = false;
+            while (_w.Clock.Seconds - start < perTry)
+            {
+                if (_w.Devices.PowerState(gpuId) == 0) seen = true;
+                if (waker.HasExited)
+                {
+                    if (seen) return;
+                    if (exited < 0) exited = _w.Clock.Seconds;
+                    if (_w.Clock.Seconds - exited > 1) break;
+                }
+                _w.Clock.Sleep(0.02);
+            }
+            if (!waker.HasExited) throw new Refused(Refusal.RestartNeeded, "The NVIDIA driver did not answer");
+        }
+        throw new Refused(Refusal.RestartNeeded, "The GPU did not wake up");
+    }
+
+    /// <summary>Waits until Windows has put the whole card and its slot to sleep: only then can the slot lose its power.</summary>
+    public PowerOff WaitForPowerOff(SavedState state, string slotId, CancellationToken cancel)
+    {
+        const double atMost = 45;
+        foreach (var d in state.Devices)
+        {
+            var idle = _w.Devices.Read(d.Id)?.IdleStatus;
+            if (idle == 0) continue;
+            _w.Log.Write($"{d.Kind}: Windows did not accept the power settings ({(idle == null ? "no answer" : $"0x{idle:X8}")})");
+            return PowerOff.SettingsRefused;
+        }
+        // Rule 10
+        if (_w.Clock.Seconds < Limits.JustStartedSeconds) return PowerOff.Later;
+
+        double waited = 0, before = _w.Clock.Seconds;
+        var asleep = false;
+        while (waited < atMost)
+        {
+            cancel.ThrowIfCancellationRequested();
+            _w.Clock.Sleep(0.25);
+            var now = _w.Clock.Seconds;
+            // Rule 9: the PC slept, and the firmware turns the GPU on when it wakes.
+            waited = now - before > Limits.SleptSeconds ? 0 : waited + (now - before);
+            before = now;
+            asleep = state.Devices.All(d => _w.Devices.PowerState(d.Id) == 3);
+            if (asleep && _w.Devices.PowerState(slotId) > 0) return PowerOff.Off;
+        }
+        return asleep && _w.Devices.PowerState(slotId) < 0 ? PowerOff.SlotUnknown : PowerOff.StayedOn;
+    }
+
+    /// <summary>From here on the GPU stays parked, also after a normal restart.</summary>
+    public void ConfirmParked(SavedState state)
+    {
+        // Rule 11, once more: it took a while to get here.
+        if (!_w.Pc.RecoveryArmed()) throw new Refused(Refusal.Failed, "The service would not start by itself after a crash");
+        foreach (var d in state.Devices)
+            if (!_w.Drivers.IsStored(d.Inf)) throw new Refused(Refusal.NotReady, $"The driver package {d.Inf} disappeared while parking");
+        SetPhase(state, Phase.Parked);
+        _w.Points.Reached(Points.Parked);
+    }
+
+    /// <summary>True if something, such as an NVIDIA update, put another driver on a parked device.</summary>
+    public bool IsReplaced(SavedState state)
+    {
+        var ours = _w.Drivers.OurPackages();
+        return state.Devices.Select(d => _w.Devices.Read(d.Id)).Any(now =>
+            now != null && now.Health != DeviceHealth.Unknown && (!ours.Contains(now.Inf, StringComparer.OrdinalIgnoreCase) || !now.Starting && !now.RunsParkedDriver));
+    }
+
+    // ---------------------------------------------------------------- certificates
+
+    private void Trust(SavedState state, ReadyPackage package)
+    {
+        foreach (var store in package.Stores)
+        {
+            var entry = new TrustEntry(store, package.Thumbprint);
+            if (_w.Trust.Contains(entry)) continue;      // the user trusted it already, so it is not ours to remove
+            state.Trust.Add(entry);
+            _w.State.Save(state);                        // first the note, then the change
+            _w.Trust.Add(store, package.Certificate);
+        }
+        if (!_w.Trust.WaitUntilTrusted(Path.Combine(package.Folder, Names.DriverCatalog), 20))
+            _w.Log.Write("Windows does not trust the driver's signature yet; trying anyway");
+    }
+
+    /// <summary>Safe at any time. Removes only what the saved state lists.</summary>
+    private void RemoveTrust(SavedState state)
+    {
+        if (state.Trust.Count == 0) return;
+        foreach (var entry in state.Trust) _w.Trust.Remove(entry);
+        state.Trust.Clear();
+        _w.State.Save(state);
+    }
+
+    /// <summary>For the start of the service, and after bringing back: what an earlier crash may have left.</summary>
+    public void RemoveLeftoverTrust(LoadedState loaded)
+    {
+        try
+        {
+            if (loaded.State != null) RemoveTrust(loaded.State);
+            foreach (var entry in _w.Trust.FindOurs(loaded.Kind == StateKind.Lost)) _w.Trust.Remove(entry);
+            _w.Package.RemoveLeftoverKey();
+        }
+        // Bringing the GPU back matters more. It is not called restored while a certificate of ours is left.
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or CryptographicException)
+        { _w.Log.Write("A certificate or key could not be removed: " + e.Message); }
+    }
+
+    // ---------------------------------------------------------------- bring back
+
+    /// <summary>
+    /// Safe to run at any time and twice, also when nothing is parked or the saved state is lost. Throws a StuckException if
+    /// Windows does not answer; then only a restart helps.
+    /// </summary>
+    public BackResult BringBack(ServiceState shown, Progress progress)
+    {
+        var loaded = _w.State.Load();
+        var state = loaded.State;
+        if (state is { Stuck: true } && state.BootId == _w.Pc.BootId) throw new StuckException("An earlier step");
+        progress.At(shown, OperationStep.RestoringDriver);
+        RemoveLeftoverTrust(loaded);                // nothing below needs it
+
+        var packages = _w.Drivers.OurPackages();
+        if (state == null && packages.Count == 0)
+        {
+            if (loaded.Kind != StateKind.None) _w.State.Delete();
+            return BackResult.Nothing;
+        }
+        if (state != null && (state.Phase != Phase.BringingBack || state.Stuck))
+        {
+            state.Stuck = false;
+            // If the disk is full, bringing the GPU back is still right. The old phase ends in a recovery as well, or stays parked.
+            try { SetPhase(state, Phase.BringingBack); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _w.Log.Write("The saved state could not be written: " + e.Message); }
+        }
+        _w.Points.Reached(Points.RestoreStarted);
+        var devices = state?.Devices ?? WithoutState(packages);
+
+        var restart = false;
+        ResetD3cold(devices);                       // rule 4
+        foreach (var gpu in devices.Where(d => d.Kind == DeviceKind.Gpu && d.Inf != ""))      // rule 3
+            restart |= RestoreGpu(state, gpu, packages);
+        _w.Points.Reached(Points.GpuRestored);
+
+        // Rule 5. Removing the package also puts the original drivers back on everything that still uses ours.
+        foreach (var inf in packages)
+        {
+            var r = Checked(state, "Removing the parked driver", _w.Drivers.RemovePackage(inf, force: false));
+            if (r.Outcome == CallOutcome.Failed)
+            {
+                _w.Log.Write($"Removing {inf}: {r}. Trying by force");
+                r = Checked(state, "Removing the parked driver", _w.Drivers.RemovePackage(inf, force: true));
+            }
+            restart |= r.Outcome == CallOutcome.Restart;
+        }
+        _w.Points.Reached(Points.PackageRemoved);
+
+        progress.At(shown, OperationStep.Confirming);
+        if (!AreBack(devices)) Checked(state, "Looking for devices", _w.Drivers.Rescan());
+        var back = Wait.Until(_w.Clock, 120, () => AreBack(devices));      // the NVIDIA driver took about a minute after a restart
+        if (!back && !restart)
+        {
+            _w.Log.Write("Not back yet: removing the devices and letting Windows find them again");
+            foreach (var d in devices.Where(d => _w.Devices.Read(d.Id) != null && !IsBack(d)))
+                restart |= Checked(state, "Removing a device", _w.Drivers.RemoveDevice(d.Id)).Outcome == CallOutcome.Restart;
+            Checked(state, "Looking for devices", _w.Drivers.Rescan());
+            back = Wait.Until(_w.Clock, 120, () => AreBack(devices));
+        }
+        ResetD3cold(devices);
+        foreach (var d in devices) LogDevice(d);
+
+        var gone = _w.Drivers.OurPackages().Count == 0 && _w.Trust.FindOurs(loaded.Kind == StateKind.Lost).Count == 0;
+        // Rule 14: whatever is not confirmed keeps the saved state, so that it is tried again at the next start.
+        if (restart) return BackResult.Restart;
+        if (!back || !gone) return BackResult.Failed;
+        _w.Points.Reached(Points.Restored);
+        _w.State.Delete();
+        return BackResult.Restored;
+    }
+
+    /// <summary>The GPU first and in a faster way, as its driver is by far the biggest. What this leaves undone, removing our package does.</summary>
+    private bool RestoreGpu(SavedState? state, ParkDevice gpu, IReadOnlyList<string> packages)
+    {
+        var now = _w.Devices.Read(gpu.Id);
+        if (now == null || !packages.Contains(now.Inf, StringComparer.OrdinalIgnoreCase)) return false;
+        var r = Checked(state, "Starting the original driver", _w.Drivers.Reuse(gpu.Id, gpu.Inf));
+        if (r.Outcome == CallOutcome.Done && Wait.Until(_w.Clock, 5, () => IsBack(gpu))) return false;
+        _w.Log.Write($"The fast way did not work ({r}). Windows does it the slow way");
+        if (!_w.Drivers.IsStored(gpu.Inf)) return false;
+        return Checked(state, "Installing the original driver", _w.Drivers.InstallStored(gpu.HardwareId, gpu.Inf)).Outcome == CallOutcome.Restart;
+    }
+
+    /// <summary>Saved state lost: the devices that use our package, and what a laptop normally uses there.</summary>
+    private IReadOnlyList<ParkDevice> WithoutState(IReadOnlyList<string> packages)
+    {
+        _w.Log.Write("Going on without the saved state");
+        return _w.Devices.NvidiaDevices().Select(_w.Devices.Read)
+            .Where(d => d != null && packages.Contains(d.Inf, StringComparer.OrdinalIgnoreCase))
+            .Select(d => new ParkDevice { Id = d!.Id, HardwareId = d.HardwareIds.FirstOrDefault() ?? "", Kind = Card.KindOf(d), Service = UsualService(Card.KindOf(d)) })
+            .ToList();
+    }
+
+    private string UsualService(DeviceKind kind) => !_w.Pc.NeedsNvidiaDriver ? "" : kind switch { DeviceKind.Gpu => "nvlddmkm", _ => "" };
+
+    private bool AreBack(IReadOnlyList<ParkDevice> devices) => devices.All(IsBack);
+
+    /// <summary>Rule 6: goes by what really runs.</summary>
+    private bool IsBack(ParkDevice d)
+    {
+        var now = _w.Devices.Read(d.Id);
+        if (now == null || now.Health != DeviceHealth.Ok) return false;
+        if (now.RunsParkedDriver || string.Equals(now.Service, "WUDFRd", StringComparison.OrdinalIgnoreCase)) return false;
+        if (d.Service != "" && !string.Equals(now.Service, d.Service, StringComparison.OrdinalIgnoreCase)) return false;
+        if (now.Service != "" && now.Starting) return false;
+        return now.Service != "" || d.Inf != "";      // some packages have no service. Without saved state, no driver at all is not "back"
+    }
+
+    private void ResetD3cold(IReadOnlyList<ParkDevice> devices)
+    {
+        foreach (var d in devices)
+            foreach (var key in _w.Drivers.D3coldKeys(d.Id).Where(k => !d.D3cold.Contains(k, StringComparer.OrdinalIgnoreCase)))
+                try { _w.Drivers.RemoveD3cold(key); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or SecurityException)
+                { _w.Log.Write("Could not remove a leftover power setting: " + e.Message); }
+    }
+
+    private void LogDevice(ParkDevice d)
+    {
+        var now = _w.Devices.Read(d.Id);
+        _w.Log.Write($"{d.Kind}: driver {now?.Inf ?? "none"}, {(IsBack(d) ? "working" : "NOT working")}" +
+            (d.Inf != "" && now != null && now.Inf != "" && !string.Equals(now.Inf, d.Inf, StringComparison.OrdinalIgnoreCase) ? $". It used {d.Inf} before" : ""));
+    }
+
+    // ---------------------------------------------------------------- shared
+
+    /// <summary>What the saved state says after a start of the service, a resume, or work by somebody else.</summary>
+    public StartAction Inspect()
+    {
+        var loaded = _w.State.Load();
+        switch (loaded.Kind)
+        {
+            case StateKind.None: return _w.Drivers.OurPackages().Count > 0 ? StartAction.BringBack : StartAction.Normal;
+            case StateKind.Lost: return StartAction.BringBack;
+            case StateKind.Newer: return StartAction.Attention;
+        }
+        var s = loaded.State!;
+        var sameStart = s.BootId == _w.Pc.BootId;
+        if (s.Stuck && sameStart) return StartAction.Restart;
+        if (s.Phase != Phase.Parked || !s.KeepParked) return StartAction.BringBack;
+        // Rule 15. Within one Windows start only the service was restarted, so Windows itself did not crash.
+        if (sameStart || !_w.Pc.StartedAfterCrash()) return StartAction.StayParked;
+        _w.Log.Write("Windows was not shut down properly while parked");
+        return StartAction.BringBack;
+    }
+
+    /// <summary>After bringing back failed: would a restart help, or has that been tried?</summary>
+    public ServiceState AfterFailure()
+    {
+        var s = _w.State.Load();
+        return s.Kind == StateKind.Newer || s.State != null && s.State.BootId != _w.Pc.BootId ? ServiceState.NeedsAttention : ServiceState.RestartNeeded;
+    }
+
+    private void SetPhase(SavedState state, Phase phase)
+    {
+        if (state.Phase != phase) (state.Phase, state.BootId) = (phase, _w.Pc.BootId);
+        _w.State.Save(state);
+    }
+
+    private CallResult Checked(SavedState? state, string what, CallResult result) => result.Outcome == CallOutcome.Stuck ? throw Stuck(state, what) : result;
+
+    private StuckException Stuck(SavedState? state, string what)
+    {
+        if (state != null)
+        {
+            // The note is only good for this Windows start.
+            (state.Stuck, state.BootId) = (true, _w.Pc.BootId);
+            try { _w.State.Save(state); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _w.Log.Write("The saved state could not be written: " + e.Message); }
+        }
+        return new StuckException(what);
+    }
+}
+
+internal enum StartAction { Normal, StayParked, BringBack, Restart, Attention }
+
+internal static class Wait
+{
+    /// <summary>True as soon as the condition holds, false after so many seconds of a PC that was awake.</summary>
+    public static bool Until(IClock clock, double seconds, Func<bool> condition)
+    {
+        double waited = 0, before = clock.Seconds;
+        while (!condition())
+        {
+            if (waited >= seconds) return false;
+            clock.Sleep(0.25);
+            var now = clock.Seconds;
+            waited = now - before > Limits.SleptSeconds ? 0 : waited + (now - before);      // rule 9
+            before = now;
+        }
+        return true;
+    }
+}

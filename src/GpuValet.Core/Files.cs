@@ -1,0 +1,191 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using GpuValet.Contracts;
+
+namespace GpuValet.Core;
+
+internal enum StateKind
+{
+    /// <summary>No file: nothing is parked.</summary>
+    None,
+    Good,
+    /// <summary>Unreadable or not valid. The same as lost: no part of it is used.</summary>
+    Lost,
+    /// <summary>Written by a newer version.</summary>
+    Newer,
+}
+
+internal sealed class LoadedState
+{
+    public LoadedState(StateKind kind, SavedState? state = null) => (Kind, State) = (kind, state);
+    public StateKind Kind { get; }
+    public SavedState? State { get; }
+}
+
+internal interface IStateFile
+{
+    LoadedState Load();
+    void Save(SavedState state);
+    void Delete();
+}
+
+/// <summary>The answer of the last trial. It counts for this GPU with this BIOS version, as the firmware does the real work.</summary>
+internal sealed class TrialResult
+{
+    public string HardwareId = "";
+    public string Bios = "";
+    public string GpuName = "";
+    public TrialVerdict Verdict;
+    public double? NormalWatts;
+    public double? ParkedWatts;
+    public DateTime Time;
+
+    public bool Passed(string hardwareId, string bios) => Verdict == TrialVerdict.Works && IsFor(hardwareId, bios);
+    public bool IsFor(string hardwareId, string bios) =>
+        hardwareId != "" && bios != "" && string.Equals(HardwareId, hardwareId, StringComparison.OrdinalIgnoreCase) && Bios == bios;
+}
+
+internal interface ITrialFile
+{
+    /// <summary>Null if there is none, or it cannot be read.</summary>
+    TrialResult? Load();
+    void Save(TrialResult result);
+}
+
+/// <summary>The NVIDIA driver from before an update.</summary>
+internal sealed class PauseInfo
+{
+    public string Inf = "";
+    public string Version = "";
+    public DateTime Time;
+}
+
+internal interface IPauseFile
+{
+    PauseInfo? Load();
+    void Save(PauseInfo info);
+    void Delete();
+}
+
+/// <summary>Small files that are either the old one or the new one, also after a power cut.</summary>
+internal static class SafeFile
+{
+    private const int MaxBytes = 256 * 1024;
+    private static readonly UTF8Encoding Utf8 = new(false, true);
+
+    public static string? Read(string path)
+    {
+        try
+        {
+            using var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            if (f.Length > MaxBytes) throw new InvalidDataException("file is too large");
+            using var r = new StreamReader(f, Utf8);
+            return r.ReadToEnd();
+        }
+        catch (FileNotFoundException) { return null; }
+        catch (DirectoryNotFoundException) { return null; }
+    }
+
+    public static void Write(string path, string text)
+    {
+        var temp = path + ".new";
+        using (var f = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
+        {
+            var bytes = Utf8.GetBytes(text);
+            f.Write(bytes, 0, bytes.Length);
+            f.Flush(flushToDisk: true);
+        }
+        // One call for both cases, and it returns once the change is on disk.
+        if (!Windows.Native.MoveFileExW(temp, path, Windows.Native.MoveReplaceExisting | Windows.Native.MoveWriteThrough))
+            throw new IOException("could not replace " + Path.GetFileName(path), new System.ComponentModel.Win32Exception());
+    }
+}
+
+internal sealed class StateFile : IStateFile
+{
+    private readonly string _path;
+    private readonly ILog _log;
+    public StateFile(string folder, ILog log) => (_path, _log) = (Path.Combine(folder, "state.json"), log);
+
+    public LoadedState Load()
+    {
+        try
+        {
+            var text = SafeFile.Read(_path);
+            if (text == null) return new LoadedState(StateKind.None);
+            var state = SavedState.FromJson(text);
+            return state == null ? new LoadedState(StateKind.Newer) : new LoadedState(StateKind.Good, state);
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or DecoderFallbackException)
+        {
+            _log.Write("The saved state cannot be used: " + e.Message);
+            return new LoadedState(StateKind.Lost);
+        }
+    }
+
+    public void Save(SavedState state) => SafeFile.Write(_path, state.ToJson());
+    public void Delete() => File.Delete(_path);
+}
+
+internal sealed class TrialFile : ITrialFile
+{
+    private readonly string _path;
+    private readonly ILog _log;
+    public TrialFile(string folder, ILog log) => (_path, _log) = (Path.Combine(folder, "trial.json"), log);
+
+    public TrialResult? Load()
+    {
+        try
+        {
+            var text = SafeFile.Read(_path);
+            if (text == null) return null;
+            var o = JsonObject.Parse(text);
+            if (o.Int("format") != 1) return null;
+            return new TrialResult
+            {
+                HardwareId = o.Text("hardwareId"), Bios = o.Text("bios"), GpuName = o.Has("gpuName") ? o.Text("gpuName") : "", Verdict = o.Enum<TrialVerdict>("verdict"),
+                NormalWatts = o.OptionalNumber("normalWatts"), ParkedWatts = o.OptionalNumber("parkedWatts"), Time = o.Time("time"),
+            };
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or DecoderFallbackException)
+        {
+            _log.Write("The trial result cannot be used: " + e.Message);
+            return null;
+        }
+    }
+
+    public void Save(TrialResult r) => SafeFile.Write(_path, JsonObject.Write(new Dictionary<string, object?>
+    {
+        ["format"] = 1, ["hardwareId"] = r.HardwareId, ["bios"] = r.Bios, ["gpuName"] = r.GpuName, ["verdict"] = r.Verdict.ToString(),
+        ["normalWatts"] = r.NormalWatts, ["parkedWatts"] = r.ParkedWatts, ["time"] = r.Time.ToUniversalTime().ToString("o"),
+    }));
+}
+
+internal sealed class PauseFile : IPauseFile
+{
+    private readonly string _path;
+    private readonly ILog _log;
+    public PauseFile(string folder, ILog log) => (_path, _log) = (Path.Combine(folder, "pause.json"), log);
+
+    public PauseInfo? Load()
+    {
+        try
+        {
+            var text = SafeFile.Read(_path);
+            if (text == null) return null;
+            var o = JsonObject.Parse(text);
+            return o.Int("format") != 1 ? null : new PauseInfo { Inf = o.Text("inf"), Version = o.Text("version"), Time = o.Time("time") };
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or DecoderFallbackException)
+        {
+            _log.Write("The note about the paused update cannot be used: " + e.Message);
+            return null;
+        }
+    }
+
+    public void Save(PauseInfo p) => SafeFile.Write(_path, JsonObject.Write(new Dictionary<string, object?>
+        { ["format"] = 1, ["inf"] = p.Inf, ["version"] = p.Version, ["time"] = p.Time.ToUniversalTime().ToString("o") }));
+    public void Delete() => File.Delete(_path);
+}

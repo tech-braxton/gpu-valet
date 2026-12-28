@@ -185,10 +185,10 @@ internal interface ITrust
     /// <summary>Not there is fine.</summary>
     void Remove(TrustEntry entry);
     /// <summary>
-    /// Certificates that can only be ours, for when the saved state does not say: made on this PC, or the publisher of the
-    /// package in our own folder.
+    /// What the saved state does not list, but can only be ours: a certificate made on this PC. If the saved state was lost,
+    /// also the publisher of the package in our own folder. Otherwise that one stays, as the user may have trusted it before.
     /// </summary>
-    IReadOnlyList<TrustEntry> FindOurs();
+    IReadOnlyList<TrustEntry> FindOurs(bool stateLost);
     /// <summary>Waits until Windows accepts the catalog's signature: it can take a moment to trust a new root.</summary>
     bool WaitUntilTrusted(string catalogPath, double seconds);
 }
