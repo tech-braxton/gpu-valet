@@ -5,10 +5,11 @@ code; this page is the contract, because the machine tests and support read the 
 
 | Field | Meaning |
 |---|---|
-| `format` | `1`. A newer format is not touched: only recovery without saved state is offered. |
+| `format` | `1`. With a newer format, the service reports `NeedsAttention` and does nothing by itself. `BringBack` and `recover` then work without it, and delete it once every device is confirmed back. |
 | `phase` | `Parking`, `Parked` or `BringingBack` |
 | `keepParked` | `false` during a trial: any start of the service then brings the GPU back |
-| `bootId` | Identifies the Windows start in which this was written |
+| `bootId` | Identifies the Windows start in which `phase` last changed. Must not depend on the clock. A shutdown with Fast Startup and a start do not count as a new one, so users are told to choose *Restart*. |
+| `stuck` | Optional. `true` if a step ran out of time. In the same Windows start, the service and `valetctl recover` then change nothing and answer `RestartNeeded`. |
 | `since` | UTC time |
 | `devices` | In the order they are parked, the GPU last |
 | `devices[].id`, `.hardwareId` | Device instance ID and hardware ID |
@@ -26,4 +27,7 @@ code; this page is the contract, because the machine tests and support read the 
 4. Every value is checked before use: IDs must be NVIDIA PCI devices, `inf` must match `oem<number>.inf` or a plain file name
    in `%windir%\INF`, and registry keys must be below that device's own key.
 
-Beside it: `trial.json` (GPU hardware ID, BIOS version, verdict, both readings, time) and `service.log`.
+If bringing back fails, the state is `RestartNeeded`. If it fails again after a new Windows start, it is `NeedsAttention`.
+
+Beside it: `trial.json` (GPU hardware ID, BIOS version, verdict, both readings, time), `pause.json` (the NVIDIA driver from
+before an update, and the time; deleted when parking starts, or after 7 days) and `service.log`.
