@@ -32,7 +32,7 @@ internal sealed class PipeServer : IDisposable
     /// </summary>
     internal const string Rules = "D:P(D;;GA;;;NU)(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x0012019b;;;IU)";
 
-    private readonly string _name;
+    private readonly string _name, _rules;
     private readonly Func<Request, Reply> _handle;
     private readonly ILog _log;
     private readonly PipeLimits _limits;
@@ -42,9 +42,10 @@ internal sealed class PipeServer : IDisposable
     private readonly CancellationTokenSource _stop = new();
     private NamedPipeServerStream? _listening;
 
-    public PipeServer(string name, Func<Request, Reply> handle, ILog log, PipeLimits? limits = null)
+    /// <param name="rules">Others only in tests, which run as an ordinary user and could not add an instance themselves.</param>
+    public PipeServer(string name, Func<Request, Reply> handle, ILog log, PipeLimits? limits = null, string rules = Rules)
     {
-        (_name, _handle, _log, _limits) = (name, handle, log, limits ?? new());
+        (_name, _handle, _log, _limits, _rules) = (name, handle, log, limits ?? new(), rules);
         _places = new SemaphoreSlim(_limits.Connections);
     }
 
@@ -60,7 +61,7 @@ internal sealed class PipeServer : IDisposable
 
     private NamedPipeServerStream Create(bool first)
     {
-        var descriptor = new RawSecurityDescriptor(Rules);
+        var descriptor = new RawSecurityDescriptor(_rules);
         var bytes = new byte[descriptor.BinaryLength];
         descriptor.GetBinaryForm(bytes, 0);
         var pinned = GCHandle.Alloc(bytes, GCHandleType.Pinned);
