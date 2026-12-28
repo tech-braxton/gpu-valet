@@ -1,5 +1,28 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+  <!-- See contracts/build-and-test.md, sections 1 and 4. -->
+  <PropertyGroup Condition="'$(GpuValetMachineTest)' == 'true'">
+    <DefineConstants>$(DefineConstants);MACHINE_TEST</DefineConstants>
+    <InformationalVersion>$(Version)-machinetest</InformationalVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="MachineTest\**" Condition="'$(GpuValetMachineTest)' != 'true'" />
+    <Compile Remove="DriverPins.Default.cs" Condition="'$(GpuValetPins)' != ''" />
+    <Compile Include="$(GpuValetPins)" Condition="'$(GpuValetPins)' != ''" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\GpuValet.Contracts\GpuValet.Contracts.csproj" />
+    <Reference Include="System.Management" />
+    <Reference Include="System.Security" />
+    <Reference Include="System.ServiceProcess" />
+    <Reference Include="System.Web.Extensions" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="GpuValetService" />
+    <InternalsVisibleTo Include="valetctl" />
+    <InternalsVisibleTo Include="Core.Tests" />
   </ItemGroup>
 </Project>
