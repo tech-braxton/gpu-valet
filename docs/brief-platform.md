@@ -17,7 +17,8 @@ machine in CI.
    variant for dummy devices, as BladeEco's CI does.
 3. **Hash file.** Generate the C# file with the package's SHA-256 values, which the service is built with.
 4. **Signing.** One script with both routes, chosen at build time. For Route A, sign the catalog, programs and installer, and
-   timestamp them. Until there is an account, use the stand-in chain from Phase 0. No secrets in the repository; use GitHub's
+   timestamp them. Until there is an account, use the stand-in chain from
+   `spikes/signing`. Fail the build if a Route A signature has no timestamp. No secrets in the repository; use GitHub's
    short-lived login to Azure. Only a protected release job may sign.
 5. **Installer.** Inno Setup, following section 8 of the spec: service, Start menu, optional start with Windows, upgrade and
    uninstall. Check the folder permissions after installing.
@@ -42,7 +43,8 @@ CI shows all of this on a clean runner:
 - Recovery after the service is killed while parking, while parked and while bringing back.
 - Uninstall and upgrade while parked. Also both when bringing back fails: they stop, and recovery still works.
 - An altered DLL, INF or catalog is refused before anything is signed or installed.
-- Route B: the private key is gone after signing, and the certificate is trusted only while parked.
+- Route B: the private key is gone after signing, and the certificate is trusted only during a swap.
+- Both routes: no certificate of ours is trusted after a swap, or after the service was killed during one and started again.
 - An ordinary user cannot write to the program folder, data folder or service settings.
 - The release build does not contain the test switch.
 

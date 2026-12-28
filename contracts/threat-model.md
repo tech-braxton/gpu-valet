@@ -39,7 +39,7 @@ An administrator can already do everything that we can, so we do not defend agai
 | Altered saved state | Admin-only folder, and every value is checked | Engine tests |
 | Data folder made beforehand by another user, or a link in its place | Owner and permissions are set at each start; links are refused | Engine and machine tests |
 | Signing key left behind | Made as not exportable, deleted right after use, and checked | Machine tests |
-| Certificate trusted for longer than needed | Trusted only while it is needed, see SPEC.md section 7 | Machine tests |
+| Certificate trusted for longer than needed | Trusted only during a swap; checked again when the service starts | Machine tests |
 | Service settings changed by a user | Default service permissions, checked after installing | Machine tests |
 | Release job signs something it should not | Protected environment with approval by hand; pinned actions | Review |
 | Personal details in diagnostics | Left out, and shown to the user before saving | Engine tests |

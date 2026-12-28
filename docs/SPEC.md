@@ -1,6 +1,6 @@
 # GPU Valet: specification
 
-Status: **draft for approval**, 28 December 2026. Nothing has been built or dispatched.
+Status: approved 28 December 2026. Phase 0 is done; its results are in section 7.
 
 GPU Valet is a standalone Windows 11 app that parks a laptop's NVIDIA GPU so that it uses no power, and brings it back
 when you ask. It is the Park feature of BladeEco, rebuilt for the public. Eject, the boot loader and everything about
@@ -19,7 +19,7 @@ Reference code: BladeEco at commit `e13ea9a`, mainly `files/ParkCommon.ps1`, the
 | Technology | C# and WPF on .NET Framework 4.8, C for the driver |
 | Dependencies | No third-party binaries at run time. Fewer files to sign and trust, and no DLLs to plant. |
 | Installer | Inno Setup |
-| Signing | Azure Artifact Signing if the Phase 0 tests pass. Otherwise see section 7. |
+| Signing | Route A with Azure Artifact Signing for releases, Route B until then. See section 7. |
 | Network | The first release makes no network connections of its own |
 
 Not planned: AMD GPUs, desktops, external GPUs, Arm, overclocking, fan control, anything in the boot chain.
@@ -165,13 +165,29 @@ The service runs as SYSTEM and takes requests from ordinary programs. That bound
 The driver is user-mode, so Microsoft's kernel-mode signing rules should not apply to it. Its catalog still needs a
 signature that Windows trusts.
 
-**Route A, public certificate (preferred).** The catalog is signed and timestamped in CI. Nothing is added to the PC's
-trusted roots. Still to be shown, in this order:
+**What Phase 0 showed.** With stand-in certificates on Windows Server 2025, build 26100
+([script](../spikes/signing/Test-StandInSigning.ps1)):
 
-1. In CI, with a stand-in certificate chain: does the silent install work, and does it need our certificate in *Trusted
-   Publishers*? Free.
-2. With a real Artifact Signing certificate: does Windows accept the catalog? Microsoft's documentation does not say so.
-   Costs one month ($9.99) and an identity check of 1 to 30 business days.
+| Question | Answer |
+|---|---|
+| Is a certificate from a trusted authority enough for a silent install? | No: error `0xE0000242`. Ours must also be in *Trusted Publishers*. |
+| And with it there? | Yes |
+| Must it stay there? | No. Only the install looks at it. The driver still runs after the device restarts, for both routes. |
+| Does an older certificate of ours cover a renewed one? | No. Each release has to bring its own. |
+| Does it still install after the certificate has run out? | Yes, if the signature is timestamped. Without a timestamp, no. |
+| Is an altered DLL refused? | Yes |
+| Route B: can one signed package be used again later? | Yes, without signing it again |
+
+So for both routes, **the certificate is trusted only during a swap**: added right before, removed right after, and also removed
+when the service starts, in case it was cut off.
+
+Not shown yet: a real Artifact Signing certificate, a restart of Windows while parked with no trust left, and Windows 11 itself.
+
+**Route A, public certificate (for releases).** The catalog is signed and timestamped in CI. Nothing is added to the PC's
+trusted roots. The service takes the certificate from the catalog, after the catalog's hash has been checked.
+
+Before the first release, one test with a real Artifact Signing certificate: $9.99 for a month, and an identity check of 1 to 30
+business days.
 
 **Route B, each PC signs once (test builds and fallback).**
 
@@ -179,7 +195,7 @@ trusted roots. Still to be shown, in this order:
 2. The service copies the package, and checks the pinned hashes.
 3. It makes a certificate that can only sign code and cannot issue others, signs the catalog, and destroys the key.
 4. It confirms that the key is gone. If it cannot, it removes the certificate and stops.
-5. The certificate is trusted only while the GPU is parked. The same signed package is reused for later switches.
+5. The same signed package is reused for later switches. The certificate is trusted only during a swap.
 6. Uninstalling removes the certificate and the package.
 
 Each build uses one route, fixed at build time. A Route A build never falls back to Route B by itself.
@@ -211,8 +227,8 @@ device ID. A test looks for these in the output.
 
 A change to the contracts goes through the coordinator, who tells all three workers.
 
-**Phase 3, on the Blade:** trial; five switches in a row; sleep; hibernate; restart; shut down and start; forced power-off
-while parked; NVIDIA update while parked and with Pause; upgrade; uninstall while parked.
+**Phase 3, on the Blade:** trial; five switches in a row; sleep; hibernate; restart; shut down and start (also with no trust
+left, see section 7); forced power-off while parked; NVIDIA update while parked and with Pause; upgrade; uninstall while parked.
 
 **Stable release:** the same list on at least five laptop models from three brands, one of them with an AMD processor, and
 no open report of a GPU that did not come back. Until then it is called a beta. So far Park has passed on one model only.
@@ -223,7 +239,8 @@ no open report of a GPU that did not come back. Until then it is called a beta. 
    `HKLM`, or run BladeEco's Park scripts. It is the owner's daily laptop, and it could freeze.
 2. Tests that change a machine run only on a GitHub runner, and stop at once if `GITHUB_ACTIONS` is not `true`.
 3. Edit only the folders in your brief. BladeEco is read-only.
-4. Commit and push to your own branch. Do not merge, tag, release or change repository settings.
+4. Commit and push to your own branch, and open one draft pull request, which starts CI. Do not merge, tag, release or change
+   repository settings. `GpuValet.slnx`, `Directory.Build.props` and `tests/Contracts.Tests` belong to the coordinator.
 5. Never commit keys, certificates with keys, tokens or personal details.
 6. If the spec looks wrong or unclear, ask the coordinator. Do not guess about anything in section 6 or 7.
 7. Report what you ran and its result, including what failed or was not tested.

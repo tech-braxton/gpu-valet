@@ -15,8 +15,8 @@ rights and changes nothing itself. It asks the service.
 2. **Main window.** The state in one sentence, one main button (**Park** or **Bring back**), battery use now and on average,
    and what is in the way, if anything.
 3. **First run and trial.** Readiness, what will happen, consent, progress with the time left, result. Consent must say that
-   the laptop could freeze, to save work first, how to recover, and what is added to the PC's trusted certificates if the
-   build uses Route B. The continue button is not selected by default.
+   the laptop could freeze, to save work first, how to recover, and that a certificate is trusted for a moment
+   during each switch. With Route B, also that it is made on this PC. The continue button is not selected by default.
 4. **Apps using the GPU.** A list to choose from. Nothing is ticked at first. Ask each app to close normally, and say that
    unsaved work can be lost before forcing one.
 5. **Update flow.** Pause for NVIDIA update, and the offer to park again.

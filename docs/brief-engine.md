@@ -21,7 +21,7 @@ You build the part that changes the PC: the core library, the SYSTEM service and
 6. **Pause for update.** Notice when a new NVIDIA driver is installed and settled, then report it. Do not park by yourself.
 7. **Service.** Pipe server with the checks in section 7, one operation at a time, sleep and resume events, recovery at
    start.
-8. **Signing, Route B,** and checking the hashes. Hashes come from the generated file that the Platform worker's build makes;
+8. **Signing, Route B,** checking the hashes, and trusting the certificate only during a swap, for both routes. Hashes come from the generated file that the Platform worker's build makes;
    use a test file until then.
 9. **`valetctl`:** `status`, `check`, `trial`, `park`, `back`, `pause`, `diagnostics`, `recover`. Add `--json`. `recover`
    works without the service and needs elevation. Document the exit codes.
