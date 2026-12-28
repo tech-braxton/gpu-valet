@@ -28,12 +28,12 @@ public static class Dev {
         byte[] more = Encoding.Unicode.GetBytes(string.Join("\0", compatibleIds) + "\0\0");
         StringBuilder id = new StringBuilder(300);
         try {
-        if (!SetupDiCreateDeviceInfoW(set, "GPUVALETTEST", ref cls, null, IntPtr.Zero, 1, ref d) ||
-            !SetupDiSetDeviceRegistryPropertyW(set, ref d, 1, ids, (uint)ids.Length) ||
-            !SetupDiSetDeviceRegistryPropertyW(set, ref d, 2, more, (uint)more.Length) ||
-            !SetupDiCallClassInstaller(0x19, set, ref d) ||
-            !SetupDiGetDeviceInstanceIdW(set, ref d, id, id.Capacity, IntPtr.Zero)) throw new Win32Exception();
-        return id.ToString();
+            if (!SetupDiCreateDeviceInfoW(set, "GPUVALETTEST", ref cls, null, IntPtr.Zero, 1, ref d) ||
+                !SetupDiSetDeviceRegistryPropertyW(set, ref d, 1, ids, (uint)ids.Length) ||
+                !SetupDiSetDeviceRegistryPropertyW(set, ref d, 2, more, (uint)more.Length) ||
+                !SetupDiCallClassInstaller(0x19, set, ref d) ||
+                !SetupDiGetDeviceInstanceIdW(set, ref d, id, id.Capacity, IntPtr.Zero)) throw new Win32Exception();
+            return id.ToString();
         } finally { SetupDiDestroyDeviceInfoList(set); }
     }
 }

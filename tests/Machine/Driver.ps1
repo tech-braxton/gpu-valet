@@ -2,11 +2,18 @@ param([ValidateSet('Local','StandIn')][string]$Mode = 'Local')
 if ($env:GITHUB_ACTIONS -cne 'true') { throw 'Disposable GitHub runner required' }
 . "$PSScriptRoot\Devices.ps1"
 . "$PSScriptRoot\..\..\build\Signing.ps1"
-$path = (Resolve-Path artifacts\packages\dummy).Path
+$path = "$env:RUNNER_TEMP\driver-fixture"
+Copy-Item artifacts\packages\dummy $path -Recurse
 $inf = "$path\GpuValetPark.inf"
 $cat = "$path\GpuValetPark.cat"
 Assert-True (!(Select-String -LiteralPath $inf -SimpleMatch -Pattern 'PCI\' -Quiet)) 'no PCI matches'
 try {
+    # Only one route needs the long idle test. Avoid burning private PR minutes waiting for boot.
+    $idle = $Mode -eq 'Local' -and $env:GITHUB_EVENT_NAME -eq 'workflow_dispatch'
+    if ($idle) {
+        $up = ((Get-Date) - (Get-CimInstance Win32_OperatingSystem).LastBootUpTime).TotalSeconds
+        if ($up -lt 330) { Start-Sleep -Seconds ([Math]::Ceiling(330 - $up)) }
+    }
     New-Pair
     Assert-True ([Dev]::Install(@($pair.Keys)[0], $inf) -ne 0) 'unsigned package refused'
     Assert-Drivers
@@ -32,6 +39,16 @@ try {
     }
     Start-Sleep 2
     Assert-Drivers -Parked
+    if ($idle) {
+        $gpu = @($pair.Values)[0]
+        $count = '{595893f7-ff11-4ef7-8ef0-6e0cecacd73a} 3'
+        foreach ($delay in 4,20,20) {
+            Start-Sleep $delay
+            $power = [byte[]](Get-Property $gpu DEVPKEY_Device_PowerData)
+            Assert-True ([BitConverter]::ToUInt32($power,4) -eq 4) 'dummy in D3'
+            Assert-True ((Get-Property $gpu $count) -eq [int]($delay -eq 20)) 'one extra cycle'
+        }
+    }
     foreach ($oem in Get-ParkedPackages) {
         & $pnp /delete-driver $oem /uninstall /force
         if ($LASTEXITCODE) { throw 'Package removal failed' }

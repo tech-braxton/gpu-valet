@@ -21,6 +21,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: dotnet --version
       - run: dotnet build GpuValet.slnx -c Release
+      - name: Check generated pins and release marker rejection
+        shell: powershell
+        run: ./tests/Machine/Check-Pins.ps1
       - run: dotnet test GpuValet.slnx -c Release --no-build
         env:
           GPUVALET_SCREENSHOTS: ${{ runner.temp }}/screenshots
