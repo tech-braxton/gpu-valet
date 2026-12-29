@@ -275,6 +275,11 @@ try {
     Install-TestBuild
     Test-Access
     foreach ($ext in 'dll','inf','cat') { Test-Altered $ext }
+    # Until then the service refuses a trial (JustStarted). 5 more seconds, as it counts with another clock.
+    $up = ((Get-Date) - (Get-CimInstance Win32_OperatingSystem).LastBootUpTime).TotalSeconds
+    $wait = [Math]::Max(0, [Math]::Ceiling(335 - $up))
+    Write-Host "Windows has been on for $([int]$up) s. Waiting $wait s"
+    Start-Sleep -Seconds $wait
     $initialKeys = @(Get-Keys)
     $null = New-Item "$hooks\slot-stays-awake" -ItemType File
     try {
