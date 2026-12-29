@@ -1,0 +1,35 @@
+name: Test build
+# An installer with the real driver for the owner's own laptop. Route B, so nothing is signed here.
+# It is not a release: it stays in this private repository and is deleted after a week.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    if: github.ref == 'refs/heads/main' && github.event.repository.private
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ./build/Driver.ps1
+      - name: Build and verify installer
+        shell: powershell
+        run: ./build/Package.ps1 -Mode Local -Smoke
+      - name: Hash
+        shell: powershell
+        run: |
+          $f = Get-FileHash artifacts\out-real\GpuValetSetup.exe
+          "Commit $env:GITHUB_SHA`nSHA-256 $($f.Hash)" | Tee-Object artifacts\out-real\Build.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-installer
+          path: |
+            artifacts/out-real/GpuValetSetup.exe
+            artifacts/out-real/Build.txt
+          retention-days: 7
+          if-no-files-found: error
