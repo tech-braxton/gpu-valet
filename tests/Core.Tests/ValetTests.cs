@@ -296,7 +296,8 @@ public class ValetTests
         Assert.AreEqual("SeveralNvidiaGpus:BlocksParking", Ready(w => w.AddDevice(@"PCI\VEN_10DE&DEV_2684&SUBSYS_1&REV_A1\9", "0300", "External", "oem7.inf", "nvlddmkm", "x")));
         Assert.AreEqual("NotNvidiaDriver:BlocksParking", Ready(w => w.Devs[FakeWindows.Gpu].Service = "BasicDisplay"));
         Assert.AreEqual("DeviceNotWorking:BlocksParking", Ready(w => w.Devs[FakeWindows.Audio].Works = false));
-        Assert.AreEqual("RestartPending:BlocksParking", Ready(w => w.Devs[FakeWindows.Audio].NeedsRestart = true));
+        Assert.AreEqual("RestartPending:Notice", Ready(w => w.Devs[FakeWindows.Audio].NeedsRestart = true), "it runs the driver it should");
+        Assert.AreEqual("RestartPending:BlocksParking", Ready(w => (w.Devs[FakeWindows.Audio].NeedsRestart, w.Devs[FakeWindows.Audio].Running) = (true, "OldDriver")));
         Assert.AreEqual("OriginalPackageMissing:BlocksParking", Ready(w => w.Store.Remove(FakeWindows.NvInf)));
         Assert.AreEqual("SmartAppControlOn:BlocksParking", Ready(w => w.Sac = true));
         Assert.AreEqual("DisplayOnGpu:BlocksParking", Ready(w => w.Screens.Add(@"DISPLAY\X\1")));
@@ -313,6 +314,18 @@ public class ValetTests
         Assert.AreEqual("TrialNeeded:Notice", Ready(w => w.TrialText = null));
         Assert.AreEqual("AppsUsingGpu:BlocksParking", Ready(w => { w.GpuBusyAwake = true; w.Users.Add(new GpuUser(9, "game", false)); w.Users.Add(new GpuUser(4, "dwm", true)); }));
         Assert.AreEqual("", Ready(w => { w.GpuBusyAwake = true; w.Users.Add(new GpuUser(4, "dwm", true)); }), "parts of Windows do not count");
+    }
+
+    /// <summary>Seen on the CI machine: a related device refused to stop, so Windows asks for a restart from then on.</summary>
+    [TestMethod]
+    public void AFlagThatStaysAfterBringingBackDoesNotBlockTheNextPark()
+    {
+        var w = Helpers.Parked();
+        w.OnCall = c => { if (c == "reuse") w.Devs[FakeWindows.Gpu].NeedsRestart = true; return null; };
+        var v = w.Service();
+        v.Must(Command.BringBack, ServiceState.Normal);
+        Assert.IsTrue(w.Devs[FakeWindows.Gpu].NeedsRestart);
+        v.Must(Command.Park, ServiceState.Parked);
     }
 
     [TestMethod]

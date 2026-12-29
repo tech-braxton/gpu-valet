@@ -16,7 +16,10 @@ internal sealed class DeviceInfo
     public DeviceHealth Health = DeviceHealth.Unknown;
     /// <summary>No problem, but not started (yet).</summary>
     public bool Starting;
-    /// <summary>Windows wants a restart before this device is right.</summary>
+    /// <summary>
+    /// Windows would like a restart for this device. It also says so when a related device refused to stop for a moment, and
+    /// then keeps saying it although this one runs as it should. So look at what runs as well.
+    /// </summary>
     public bool NeedsRestart;
     public IReadOnlyList<string> HardwareIds = Array.Empty<string>();
     public string Parent = "";
@@ -33,14 +36,15 @@ internal sealed class DeviceInfo
     public uint? Cycles;
 
     /// <summary>What really runs, not what is configured: the two differ if Windows could not restart the device.</summary>
-    public bool RunsParkedDriver
+    public bool RunsParkedDriver => Runs("WUDFRd");
+    /// <summary>A driver in the stack has the name of its service. Some packages have none.</summary>
+    public bool RunsConfiguredDriver => Service == "" || Runs(Service);
+
+    private bool Runs(string service)
     {
-        get
-        {
-            foreach (var driver in Stack)
-                if (driver.EndsWith(@"\WUDFRd", StringComparison.OrdinalIgnoreCase)) return true;
-            return false;
-        }
+        foreach (var driver in Stack)
+            if (driver.EndsWith(@"\" + service, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
     }
 }
 

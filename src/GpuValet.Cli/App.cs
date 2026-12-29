@@ -322,7 +322,7 @@ Exit codes
         ReadinessCode.SmartAppControlOn => "Smart App Control is on and would block the driver. Don't turn it off for this.",
         ReadinessCode.DisplayOnGpu => $"a screen runs on the NVIDIA GPU: {i.Subject}. Unplug it, or choose Optimus or hybrid graphics.",
         ReadinessCode.OtherAppActive => "BladeEco has the GPU off. Bring it back there first.",
-        ReadinessCode.RestartPending => i.Subject == null ? "Windows is waiting for a restart." : $"{i.Subject} needs a restart of Windows.",
+        ReadinessCode.RestartPending => i.Subject == null ? "Windows is waiting for a restart." : $"Windows asks for a restart because of {i.Subject}.",
         ReadinessCode.JustStarted => "Windows has just started. Wait until it has been on for 6 minutes.",
         ReadinessCode.OnCharger => "unplug the charger. The trial measures on battery.",
         ReadinessCode.BatteryLow => $"charge the battery to at least {ReadinessCheck.MinBatteryPercent}%.",
