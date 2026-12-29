@@ -3,8 +3,14 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>valetctl</AssemblyName>
     <RootNamespace>GpuValet.Cli</RootNamespace>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(GpuValetMachineTest)' == 'true'">
+    <DefineConstants>$(DefineConstants);MACHINE_TEST</DefineConstants>
+    <InformationalVersion>$(Version)-machinetest</InformationalVersion>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\GpuValet.Core\GpuValet.Core.csproj" />
+    <InternalsVisibleTo Include="Core.Tests" />
   </ItemGroup>
 </Project>

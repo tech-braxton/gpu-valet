@@ -249,6 +249,21 @@ function Assert-TrayClosed($Process) {
     }
 }
 
+# What the service itself says, for when a check has failed. Never hides that failure.
+function Show-Evidence {
+    try {
+        Write-Host '--- service.log'
+        Get-Content "$data\service.log" -Tail 200 -Encoding UTF8 -ErrorAction SilentlyContinue | Out-Host
+        Write-Host '--- valetctl status'
+        & $cli status --json | Out-Host
+        Write-Host '--- machine-test'
+        Get-ChildItem $hooks -ErrorAction SilentlyContinue | ForEach-Object Name | Out-Host
+        foreach ($name in 'state.json','trial.json') {
+            if (Test-Path "$data\$name") { Write-Host "--- $name"; Get-Content "$data\$name" -Raw | Out-Host }
+        }
+    } catch { Write-Host "No more evidence: $_" }
+}
+
 Add-Type -Name TrayProbe -Namespace GpuValetProbe -MemberDefinition '
     [System.Runtime.InteropServices.DllImport("user32.dll", CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
     public static extern System.IntPtr FindWindow(string className, string title);'
@@ -260,6 +275,11 @@ try {
     Install-TestBuild
     Test-Access
     foreach ($ext in 'dll','inf','cat') { Test-Altered $ext }
+    # Until then the service refuses a trial (JustStarted). 5 more seconds, as it counts with another clock.
+    $up = ((Get-Date) - (Get-CimInstance Win32_OperatingSystem).LastBootUpTime).TotalSeconds
+    $wait = [Math]::Max(0, [Math]::Ceiling(335 - $up))
+    Write-Host "Windows has been on for $([int]$up) s. Waiting $wait s"
+    Start-Sleep -Seconds $wait
     $initialKeys = @(Get-Keys)
     $null = New-Item "$hooks\slot-stays-awake" -ItemType File
     try {
@@ -313,6 +333,9 @@ try {
     Invoke-Setup -Remove
     Assert-TrayClosed $tray
     Assert-Clean
+} catch {
+    Show-Evidence
+    throw
 } finally {
     [Environment]::SetEnvironmentVariable('GPUVALET_MACHINE_TEST',$null,'Machine')
     Remove-Pair

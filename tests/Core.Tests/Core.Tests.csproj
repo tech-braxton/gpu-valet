@@ -10,5 +10,9 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\GpuValet.Core\GpuValet.Core.csproj" />
+    <ProjectReference Include="..\..\src\GpuValet.Cli\GpuValet.Cli.csproj" />
+    <Reference Include="System.Management" />
+    <Reference Include="System.Security" />
+    <Reference Include="System.Web.Extensions" />
   </ItemGroup>
 </Project>
