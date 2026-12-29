@@ -39,6 +39,8 @@ internal sealed class DeviceInfo
     public bool RunsParkedDriver => Runs("WUDFRd");
     /// <summary>A driver in the stack has the name of its service. Some packages have none.</summary>
     public bool RunsConfiguredDriver => Service == "" || Runs(Service);
+    /// <summary>The mark, and a reason for it: only a restart gets the right driver to run.</summary>
+    public bool IsWrongUntilRestart => NeedsRestart && !RunsConfiguredDriver;
 
     private bool Runs(string service)
     {

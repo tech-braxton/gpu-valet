@@ -417,7 +417,7 @@ internal sealed class Valet
         DeviceInfo? gpu;
         try { gpu = Card.Find(_w.Devices)?.Gpu; }
         catch (Refused) { gpu = null; }      // half-described: the installer is at it
-        var works = gpu != null && gpu.Health == DeviceHealth.Ok && !gpu.Starting && !gpu.NeedsRestart &&
+        var works = gpu != null && gpu.Health == DeviceHealth.Ok && !gpu.Starting && !gpu.IsWrongUntilRestart &&
             (!_w.Pc.NeedsNvidiaDriver || string.Equals(gpu.Service, "nvlddmkm", StringComparison.OrdinalIgnoreCase));
         var now = works ? gpu!.Inf + "|" + gpu.DriverVersion : "";
         if (now != _updateSeen) (_updateSeen, _updateSince) = (now, _w.Clock.Seconds);

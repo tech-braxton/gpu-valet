@@ -38,7 +38,7 @@ internal sealed class ReadinessCheck
         foreach (var f in card.Functions)
         {
             if (f.Health != DeviceHealth.Ok) Blocks(ReadinessCode.DeviceNotWorking, f.Name);
-            else if (f.NeedsRestart) Add(ReadinessCode.RestartPending, f.RunsConfiguredDriver ? Severity.Notice : Severity.BlocksParking, f.Name);
+            else if (f.NeedsRestart) Add(ReadinessCode.RestartPending, f.IsWrongUntilRestart ? Severity.BlocksParking : Severity.Notice, f.Name);
             if (!_w.Drivers.IsStored(f.Inf)) Blocks(ReadinessCode.OriginalPackageMissing, f.Name);
             if (Card.KindOf(f) == DeviceKind.Usb) Add(ReadinessCode.UsbControllerOnGpu, Severity.Notice, f.Name);
         }

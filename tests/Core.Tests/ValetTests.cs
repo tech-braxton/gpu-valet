@@ -145,7 +145,7 @@ public class ValetTests
         w.Devs[FakeWindows.Gpu].Version = "32.0.15.8001";      // the installer is not done yet
         Assert.IsFalse(Finished(50));
         Assert.IsFalse(Finished(50));
-        w.Devs[FakeWindows.Gpu].NeedsRestart = true;
+        (w.Devs[FakeWindows.Gpu].NeedsRestart, w.Devs[FakeWindows.Gpu].Running) = (true, "OldDriver");
         Assert.IsFalse(Finished(60));
 
         // The installer asked for a restart.
@@ -158,6 +158,22 @@ public class ValetTests
         w.Now = 1000;
         s = v.Must(Command.Park, ServiceState.Parked);
         Assert.IsFalse(s.PausedForUpdate || s.UpdateFinished);
+    }
+
+    [TestMethod]
+    public void AFlagLeftByThePauseDoesNotHideAFinishedUpdate()
+    {
+        var w = Helpers.Parked();
+        w.OnCall = c => { if (c == "reuse") w.Devs[FakeWindows.Gpu].NeedsRestart = true; return null; };
+        var v = w.Service();
+        v.Must(Command.PauseForUpdate, ServiceState.Normal);
+        NvidiaInstalls(w);
+        v.Poll();
+        w.Now += 61;
+        v.Poll();
+        Assert.IsTrue(w.Devs[FakeWindows.Gpu].NeedsRestart, "Windows still asks for it");
+        Assert.IsTrue(v.GetStatus().UpdateFinished);
+        v.Must(Command.Park, ServiceState.Parked);
     }
 
     [TestMethod]
