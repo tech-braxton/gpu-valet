@@ -1,7 +1,13 @@
 using System;
 using System.ComponentModel;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media.Imaging;
+using GpuValet.App.Copy;
 using GpuValet.App.SystemIntegration;
 using GpuValet.App.Theming;
 using GpuValet.App.ViewModels;
@@ -11,22 +17,34 @@ namespace GpuValet.App.Views;
 
 public partial class MainWindow : Window
 {
+    private const int DwmwaUseImmersiveDarkMode = 20;
+    private const int DwmwaUseImmersiveDarkModeBefore20H1 = 19;
+
     private readonly MainViewModel _viewModel;
     private readonly bool _hasTrayIcon;
     private bool _allowClose;
     private bool _themeLockedForTest;
+    private AppThemeMode _currentThemeMode;
+    private AppPage _lastObservedPage;
+    private StatusBadgeKind _lastObservedBadge;
 
     public MainWindow(MainViewModel viewModel, bool hasTrayIcon = true)
     {
         _viewModel = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
         _hasTrayIcon = hasTrayIcon;
+        _lastObservedPage = _viewModel.ActivePage;
+        _lastObservedBadge = _viewModel.StatusBadge;
 
         Resources.MergedDictionaries.Add(new StylesDictionary());
-        ThemeManager.Apply(Resources, ThemeManager.DetectSystemTheme());
+        _currentThemeMode = ThemeManager.DetectSystemTheme();
+        ThemeManager.Apply(Resources, _currentThemeMode);
 
         InitializeComponent();
+        TryLoadEmbeddedWindowIcon();
         DataContext = _viewModel;
 
+        SourceInitialized += OnSourceInitialized;
+        _viewModel.PropertyChanged += OnViewModelPropertyChanged;
         SystemEvents.UserPreferenceChanged += OnSystemThemeChanged;
         SystemParameters.StaticPropertyChanged += OnSystemParametersChanged;
         Closed += OnWindowClosed;
@@ -37,7 +55,9 @@ public partial class MainWindow : Window
     public void ApplyTheme(AppThemeMode mode, bool lockTheme = false, bool useSystemHighContrastColors = true)
     {
         _themeLockedForTest = lockTheme;
+        _currentThemeMode = mode;
         ThemeManager.Apply(Resources, mode, useSystemHighContrastColors);
+        ApplyDwmTitleBarTheme(mode);
     }
 
     public void CloseWithoutQuestions()
@@ -85,6 +105,41 @@ public partial class MainWindow : Window
         base.OnClosing(e);
     }
 
+    private void OnSourceInitialized(object? sender, EventArgs e)
+    {
+        ApplyDwmTitleBarTheme(_currentThemeMode);
+    }
+
+    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(MainViewModel.IsMeasuringTrial) && _viewModel.IsMeasuringTrial)
+        {
+            MotionHelper.StopAnimations(PageHost, PageSlideTransform);
+            MotionHelper.StopAnimations(HeaderStatusBadge);
+            return;
+        }
+
+        if (e.PropertyName == nameof(MainViewModel.ActivePage) && _viewModel.ActivePage != _lastObservedPage)
+        {
+            _lastObservedPage = _viewModel.ActivePage;
+            MainScrollViewer?.ScrollToTop();
+            if (IsVisible)
+            {
+                MotionHelper.AnimateEntrance(PageHost, PageSlideTransform, _viewModel.AreAnimationsAllowed);
+            }
+            return;
+        }
+
+        if (e.PropertyName == nameof(MainViewModel.StatusBadge) && _viewModel.StatusBadge != _lastObservedBadge)
+        {
+            _lastObservedBadge = _viewModel.StatusBadge;
+            if (IsVisible)
+            {
+                MotionHelper.AnimateStateChange(HeaderStatusBadge, _viewModel.AreAnimationsAllowed);
+            }
+        }
+    }
+
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Escape && _viewModel.ActivePage != AppPage.Overview)
@@ -97,18 +152,70 @@ public partial class MainWindow : Window
     private void OnSystemThemeChanged(object sender, UserPreferenceChangedEventArgs e)
     {
         if (_themeLockedForTest) return;
-        Dispatcher.BeginInvoke(new Action(() => ThemeManager.Apply(Resources, ThemeManager.DetectSystemTheme())));
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            _currentThemeMode = ThemeManager.DetectSystemTheme();
+            ThemeManager.Apply(Resources, _currentThemeMode);
+            ApplyDwmTitleBarTheme(_currentThemeMode);
+        }));
     }
 
     private void OnSystemParametersChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (_themeLockedForTest || e.PropertyName != nameof(SystemParameters.HighContrast)) return;
-        Dispatcher.BeginInvoke(new Action(() => ThemeManager.Apply(Resources, ThemeManager.DetectSystemTheme())));
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            _currentThemeMode = ThemeManager.DetectSystemTheme();
+            ThemeManager.Apply(Resources, _currentThemeMode);
+            ApplyDwmTitleBarTheme(_currentThemeMode);
+        }));
     }
 
     private void OnWindowClosed(object? sender, EventArgs e)
     {
+        SourceInitialized -= OnSourceInitialized;
+        _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
         SystemEvents.UserPreferenceChanged -= OnSystemThemeChanged;
         SystemParameters.StaticPropertyChanged -= OnSystemParametersChanged;
     }
+
+    private void TryLoadEmbeddedWindowIcon()
+    {
+        try
+        {
+            using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("GpuValet.App.Assets.GpuValet.ico");
+            if (stream == null) return;
+            var decoder = new IconBitmapDecoder(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+            var best = decoder.Frames.FirstOrDefault(f => f.PixelWidth == 32) ?? decoder.Frames.FirstOrDefault();
+            if (best != null)
+            {
+                Icon = best;
+            }
+        }
+        catch
+        {
+            // Keep running cleanly even if icon decoding fails in a headless test host.
+        }
+    }
+
+    private void ApplyDwmTitleBarTheme(AppThemeMode mode)
+    {
+        try
+        {
+            var hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd == IntPtr.Zero) return;
+            var useDark = mode == AppThemeMode.Dark ? 1 : 0;
+            if (DwmSetWindowAttribute(hwnd, DwmwaUseImmersiveDarkMode, ref useDark, sizeof(int)) != 0)
+            {
+                DwmSetWindowAttribute(hwnd, DwmwaUseImmersiveDarkModeBefore20H1, ref useDark, sizeof(int));
+            }
+        }
+        catch
+        {
+            // Ignore on systems without DWM immersive dark mode support.
+        }
+    }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 }

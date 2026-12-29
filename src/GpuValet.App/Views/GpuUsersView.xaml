@@ -4,56 +4,104 @@
              AutomationProperties.Name="Apps using the GPU">
     <StackPanel>
         <!-- Error banner -->
-        <Border Style="{StaticResource CardBorderStyle}"
-                BorderBrush="{DynamicResource BadgeErrorFgBrush}"
-                Background="{DynamicResource BadgeErrorBgBrush}"
+        <Border Tag="{Binding ErrorBanner.Badge}"
+                Style="{StaticResource SemanticSurfaceBorderStyle}"
+                CornerRadius="11"
+                Margin="0,0,0,14"
                 Visibility="{Binding HasErrorBanner, Converter={StaticResource BoolToVis}}">
-            <StackPanel>
-                <TextBlock Text="{Binding ErrorBanner.Title}"
-                           Style="{StaticResource SubheadingTextStyle}"
-                           Foreground="{DynamicResource BadgeErrorFgBrush}" />
-                <TextBlock Text="{Binding ErrorBanner.Detail}"
-                           Style="{StaticResource BodyTextStyle}"
-                           Foreground="{DynamicResource BadgeErrorFgBrush}"
-                           Margin="0,4,0,0" />
-                <TextBlock Text="{Binding ErrorBanner.NextStep}"
-                           Style="{StaticResource BodyTextStyle}"
-                           FontWeight="SemiBold"
-                           Foreground="{DynamicResource BadgeErrorFgBrush}"
-                           Margin="0,4,0,0" />
-            </StackPanel>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Border Grid.Column="0"
+                        Width="3.5"
+                        Margin="10,12,0,12"
+                        CornerRadius="2"
+                        Tag="{Binding ErrorBanner.Badge}"
+                        Style="{StaticResource SemanticAccentStripStyle}" />
+                <StackPanel Grid.Column="1" Margin="14,13,16,13">
+                    <TextBlock Text="{Binding ErrorBanner.Title}"
+                               Tag="{Binding ErrorBanner.Badge}"
+                               Style="{StaticResource SemanticTextStyle}"
+                               FontSize="14"
+                               FontWeight="SemiBold"
+                               TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding ErrorBanner.Detail}"
+                               Tag="{Binding ErrorBanner.Badge}"
+                               Style="{StaticResource SemanticTextStyle}"
+                               FontSize="13"
+                               LineHeight="19"
+                               TextWrapping="Wrap"
+                               Margin="0,4,0,0" />
+                    <TextBlock Text="{Binding ErrorBanner.NextStep}"
+                               Tag="{Binding ErrorBanner.Badge}"
+                               Style="{StaticResource SemanticTextStyle}"
+                               FontSize="13"
+                               FontWeight="SemiBold"
+                               LineHeight="19"
+                               TextWrapping="Wrap"
+                               Margin="0,4,0,0" />
+                </StackPanel>
+            </Grid>
         </Border>
 
-        <!-- Force-close confirmation warning -->
-        <Border Style="{StaticResource CardBorderStyle}"
-                BorderBrush="{DynamicResource BadgeWarningFgBrush}"
-                Background="{DynamicResource BadgeWarningBgBrush}"
+        <!-- Force-close confirmation warning (Keep apps open is highlighted; Force close is plain secondary and never default) -->
+        <Border Background="{DynamicResource BadgeWarningBgBrush}"
+                BorderBrush="{DynamicResource BadgeWarningBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="12"
+                Margin="0,0,0,14"
                 Visibility="{Binding NeedsForceConfirmation, Converter={StaticResource BoolToVis}}">
-            <StackPanel>
-                <TextBlock Text="Unsaved work can be lost"
-                           Style="{StaticResource SubheadingTextStyle}"
-                           Foreground="{DynamicResource BadgeWarningFgBrush}" />
-                <TextBlock Text="{Binding ForceWarningText}"
-                           Style="{StaticResource BodyTextStyle}"
-                           Foreground="{DynamicResource BadgeWarningFgBrush}"
-                           Margin="0,6,0,12" />
-                <WrapPanel>
-                    <Button x:Name="KeepAppsOpenButton"
-                            Content="Keep apps open"
-                            Style="{StaticResource PrimaryButtonStyle}"
-                            Command="{Binding CancelForceCloseCommand}"
-                            IsDefault="False"
-                            Margin="0,0,8,8"
-                            AutomationProperties.Name="Cancel force close and keep apps open" />
-                    <Button x:Name="ForceCloseAppsButton"
-                            Content="Force close selected apps"
-                            Style="{StaticResource SecondaryButtonStyle}"
-                            Command="{Binding ForceCloseCommand}"
-                            IsDefault="False"
-                            Margin="0,0,8,8"
-                            AutomationProperties.Name="Force close apps that did not close normally" />
-                </WrapPanel>
-            </StackPanel>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Border Grid.Column="0"
+                        Width="3.5"
+                        Margin="10,14,0,14"
+                        CornerRadius="2"
+                        Background="{DynamicResource BadgeWarningFgBrush}" />
+                <StackPanel Grid.Column="1" Margin="14,16,18,16">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Path Width="15"
+                              Height="15"
+                              Fill="{DynamicResource BadgeWarningFgBrush}"
+                              Stretch="Uniform"
+                              Data="F0 M 8,1.5 L 14.8,13.8 L 1.2,13.8 Z M 7.1,5.6 L 8.9,5.6 L 8.9,9.6 L 7.1,9.6 Z M 8.0,10.7 A 1.0,1.0 0 1 0 8.01,10.7 Z"
+                              Margin="0,1,8,0"
+                              VerticalAlignment="Center" />
+                        <TextBlock Text="Unsaved work can be lost"
+                                   Foreground="{DynamicResource BadgeWarningFgBrush}"
+                                   FontSize="14.5"
+                                   FontWeight="SemiBold"
+                                   TextWrapping="Wrap" />
+                    </StackPanel>
+                    <TextBlock Text="{Binding ForceWarningText}"
+                               Foreground="{DynamicResource BadgeWarningFgBrush}"
+                               FontSize="13"
+                               LineHeight="19.5"
+                               TextWrapping="Wrap"
+                               Margin="0,8,0,14" />
+                    <WrapPanel Margin="0,0,0,-8">
+                        <Button x:Name="KeepAppsOpenButton"
+                                Content="Keep apps open"
+                                Style="{StaticResource PrimaryButtonStyle}"
+                                Command="{Binding CancelForceCloseCommand}"
+                                IsDefault="False"
+                                Margin="0,0,10,8"
+                                AutomationProperties.Name="Cancel force close and keep apps open" />
+                        <Button x:Name="ForceCloseAppsButton"
+                                Content="Force close selected apps"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Command="{Binding ForceCloseCommand}"
+                                IsDefault="False"
+                                Margin="0,0,10,8"
+                                AutomationProperties.Name="Force close apps that did not close normally" />
+                    </WrapPanel>
+                </StackPanel>
+            </Grid>
         </Border>
 
         <!-- Apps list card -->
@@ -64,36 +112,64 @@
                             Content="Refresh"
                             Style="{StaticResource SecondaryButtonStyle}"
                             Command="{Binding RefreshCommand}"
-                            Margin="8,0,0,0"
+                            Margin="10,0,0,0"
                             AutomationProperties.Name="Refresh list of apps using GPU" />
                     <TextBlock Text="Apps using the NVIDIA GPU"
-                               Style="{StaticResource HeadingTextStyle}"
+                               Style="{StaticResource HeroHeadingTextStyle}"
                                VerticalAlignment="Center" />
                 </DockPanel>
 
                 <TextBlock Text="{Binding StatusMessage}"
                            Style="{StaticResource MutedTextStyle}"
-                           Margin="0,8,0,12"
+                           Margin="0,8,0,14"
                            AutomationProperties.LiveSetting="Polite" />
 
                 <ItemsControl ItemsSource="{Binding Users}"
                               AutomationProperties.Name="Programs using the NVIDIA GPU">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <Border Style="{StaticResource SubtlePanelStyle}" Margin="0,0,0,8">
+                            <Border CornerRadius="9"
+                                    BorderThickness="1"
+                                    Padding="14,11"
+                                    Margin="0,0,0,8">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Background" Value="{DynamicResource SurfaceSubtleBrush}" />
+                                        <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                <Setter Property="Background" Value="{DynamicResource AccentSoftBgBrush}" />
+                                                <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
                                 <DockPanel LastChildFill="True">
                                     <CheckBox DockPanel.Dock="Left"
+                                              Style="{StaticResource ModernCheckBoxStyle}"
                                               IsChecked="{Binding IsSelected, Mode=TwoWay}"
                                               IsEnabled="{Binding CanSelect}"
                                               VerticalAlignment="Center"
-                                              Margin="0,0,10,0"
-                                              FocusVisualStyle="{StaticResource KeyboardFocusStyle}"
+                                              Margin="0,0,12,0"
                                               AutomationProperties.Name="{Binding Name}" />
+                                    <Border DockPanel.Dock="Right"
+                                            Background="{DynamicResource SurfaceCardBrush}"
+                                            BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="8"
+                                            Padding="8,2"
+                                            VerticalAlignment="Center"
+                                            Margin="10,0,0,0"
+                                            Visibility="{Binding IsSystem, Converter={StaticResource BoolToVis}}">
+                                        <TextBlock Text="System"
+                                                   Style="{StaticResource CaptionTextStyle}"
+                                                   FontWeight="SemiBold" />
+                                    </Border>
                                     <StackPanel VerticalAlignment="Center">
                                         <TextBlock Text="{Binding Name}"
                                                    Style="{StaticResource SubheadingTextStyle}" />
                                         <TextBlock Text="{Binding KindLabel}"
-                                                   Style="{StaticResource MutedTextStyle}"
+                                                   Style="{StaticResource CaptionTextStyle}"
                                                    Margin="0,2,0,0" />
                                     </StackPanel>
                                 </DockPanel>
@@ -102,12 +178,15 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
 
+                <Border Height="1"
+                        Background="{DynamicResource BorderSubtleBrush}"
+                        Margin="0,8,0,14" />
+
                 <Button Content="Ask selected apps to close"
                         Style="{StaticResource PrimaryButtonStyle}"
                         Command="{Binding CloseSelectedCommand}"
                         IsDefault="False"
                         HorizontalAlignment="Left"
-                        Margin="0,8,0,0"
                         AutomationProperties.Name="Ask selected apps to close normally" />
             </StackPanel>
         </Border>

@@ -22,6 +22,8 @@ Every laptop model handles GPU power differently. The firmware pre-check (*Looks
 4. GPU Valet parks the NVIDIA GPU, waits for it to power down, and measures again.
 5. GPU Valet **always brings the NVIDIA GPU back** before finishing.
 
+![Guided trial readiness step showing the firmware pre-check and readiness items](images/trial-readiness.png)
+
 While measuring, leave the laptop untouched on battery. GPU Valet keeps the screen awake and pauses animations so the reading stays accurate.
 
 Closing the window hides it to the notification area; the trial keeps running in the background service. You can select **Cancel trial and bring GPU back** at any time.

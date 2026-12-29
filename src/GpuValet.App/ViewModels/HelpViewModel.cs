@@ -40,6 +40,7 @@ public sealed class HelpViewModel : ObservableObject
     public AsyncRelayCommand LoadDiagnosticsCommand { get; }
     public RelayCommand OpenCompatibilityReportCommand { get; }
     public RelayCommand OpenStartupSettingsCommand { get; }
+    public string AppVersion => string.IsNullOrWhiteSpace(_appVersion) ? "0.1.0" : _appVersion;
 
     public string RecoveryCommandText { get; } = BuildRecoveryCommand();
 

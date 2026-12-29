@@ -78,3 +78,5 @@ If Windows itself will not boot normally, recover the driver by hand in Safe Mod
 ## Need help?
 
 In GPU Valet, open **Help > Diagnostics**, load and review the diagnostics text, and save it to a file. Nothing is ever sent automatically.
+
+![Help screen with recovery steps, copyable PowerShell command, diagnostics preview, and compatibility report](images/help-recovery.png)

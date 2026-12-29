@@ -1,0 +1,698 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1160" viewBox="0 0 1440 1160">
+  <rect width="1440" height="1160" fill="#EEF2F7"/>
+
+  <rect width="1440" height="84" fill="#FFFFFF"/>
+  <line x1="0" y1="84" x2="1440" y2="84" stroke="#D8E1EC" stroke-width="1.5"/>
+  <rect x="36" y="22" width="102" height="24" rx="12" fill="#E8EEF8"/>
+  <text x="87" y="38" text-anchor="middle" font-family="Segoe UI" font-size="11" font-weight="700" letter-spacing="0.8" fill="#1F4796">CONCEPT 01</text>
+  <text x="152" y="40" font-family="Segoe UI" font-size="22" font-weight="700" fill="#0F172A">Valet Tag</text>
+  <text x="36" y="66" font-family="Segoe UI" font-size="13" fill="#475569">Chamfered hotel valet key tag with knockout eyelet, architectural P monogram, and brushed-brass parking bay bar.</text>
+  <rect x="1270" y="26" width="20" height="20" rx="5" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+<text x="1297" y="35" font-family="Segoe UI" font-size="11" font-weight="600" fill="#334155">Alabaster</text>
+<text x="1297" y="48" font-family="Consolas, Segoe UI" font-size="10.5" fill="#64748B">#F8FAFC</text>
+<rect x="1144" y="26" width="20" height="20" rx="5" fill="#E2B35B" stroke="#CBD5E1" stroke-width="1"/>
+<text x="1171" y="35" font-family="Segoe UI" font-size="11" font-weight="600" fill="#334155">Brushed Brass</text>
+<text x="1171" y="48" font-family="Consolas, Segoe UI" font-size="10.5" fill="#64748B">#E2B35B</text>
+<rect x="1018" y="26" width="20" height="20" rx="5" fill="#13244A" stroke="#CBD5E1" stroke-width="1"/>
+<text x="1045" y="35" font-family="Segoe UI" font-size="11" font-weight="600" fill="#334155">Deep Slate</text>
+<text x="1045" y="48" font-family="Consolas, Segoe UI" font-size="10.5" fill="#64748B">#13244A</text>
+<rect x="892" y="26" width="20" height="20" rx="5" fill="#213D75" stroke="#CBD5E1" stroke-width="1"/>
+<text x="919" y="35" font-family="Segoe UI" font-size="11" font-weight="600" fill="#334155">Indigo Navy</text>
+<text x="919" y="48" font-family="Consolas, Segoe UI" font-size="10.5" fill="#64748B">#213D75</text>
+
+
+    <g transform="translate(36, 108)">
+    <rect width="672" height="368" rx="14" fill="#F8FAFC" stroke="#D8E1EC" stroke-width="1.5"/>
+    <text x="24" y="30" font-family="Segoe UI" font-size="11.5" font-weight="700" letter-spacing="0.8" fill="#475569">ON LIGHT — 256, 48, 32, 24 AND 16 PX</text>
+
+    <rect x="24" y="48" width="276" height="276" rx="12" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+    <svg x="34" y="58" width="256" height="256" viewBox="0 0 256 256" overflow="visible">  <defs>
+    <linearGradient id="concept-1-valet-tag_light_256_taggrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#213D75"/>
+      <stop offset="100%" stop-color="#13244A"/>
+    </linearGradient>
+    <linearGradient id="concept-1-valet-tag_light_256_brassgrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#E2B35B"/>
+      <stop offset="100%" stop-color="#B88228"/>
+    </linearGradient>
+    <mask id="concept-1-valet-tag_light_256_tagmask">
+      <rect width="256" height="256" fill="white"/>
+      <circle cx="128" cy="52" r="14" fill="black"/>
+    </mask>
+  </defs>
+  <g mask="url(#concept-1-valet-tag_light_256_tagmask)">
+    <path d="M 80,16 L 176,16 L 220,60 L 220,214 A 26,26 0 0 1 194,240 L 62,240 A 26,26 0 0 1 36,214 L 36,60 Z"
+          fill="url(#concept-1-valet-tag_light_256_taggrad)" stroke="#36589B" stroke-width="3"/>
+    <path d="M 84,25 L 172,25 L 211,64 L 211,211 A 18,18 0 0 1 193,229 L 63,229 A 18,18 0 0 1 45,211 L 45,64 Z"
+          fill="none" stroke="white" stroke-opacity="0.16" stroke-width="2"/>
+    <rect x="64" y="84" width="128" height="3.5" rx="1.75" fill="url(#concept-1-valet-tag_light_256_brassgrad)" opacity="0.7"/>
+    <path fill="#F8FAFC" fill-rule="evenodd" d="
+      M 86,104 L 143,104 A 30,30 0 0 1 143,164 L 110,164 L 110,192 A 3,3 0 0 1 107,195 L 89,195 A 3,3 0 0 1 86,192 Z
+      M 110,123 L 110,145 L 140,145 A 11,11 0 0 0 140,123 Z
+    "/>
+    <rect x="74" y="207" width="108" height="11" rx="5.5" fill="url(#concept-1-valet-tag_light_256_brassgrad)"/>
+  </g>
+  <circle cx="128" cy="52" r="17" fill="none" stroke="#DBA94D" stroke-width="5"/></svg>
+    <text x="162" y="346" text-anchor="middle" font-family="Segoe UI" font-size="12" font-weight="600" fill="#475569">256 x 256 px (actual size)</text>
+
+    <rect x="320" y="48" width="328" height="122" rx="12" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+    <text x="336" y="70" font-family="Segoe UI" font-size="11" font-weight="600" fill="#475569">EXACT PIXEL SIZES (1:1)</text>
+    <svg x="344" y="92" width="48" height="48" viewBox="0 0 256 256" overflow="visible">  <defs>
+    <linearGradient id="concept-1-valet-tag_light_48_taggrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#213D75"/>
+      <stop offset="100%" stop-color="#13244A"/>
+    </linearGradient>
+    <linearGradient id="concept-1-valet-tag_light_48_brassgrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#E2B35B"/>
+      <stop offset="100%" stop-color="#B88228"/>
+    </linearGradient>
+    <mask id="concept-1-valet-tag_light_48_tagmask">
+      <rect width="256" height="256" fill="white"/>
+      <circle cx="128" cy="52" r="14" fill="black"/>
+    </mask>
+  </defs>
+  <g mask="url(#concept-1-valet-tag_light_48_tagmask)">
+    <path d="M 80,16 L 176,16 L 220,60 L 220,214 A 26,26 0 0 1 194,240 L 62,240 A 26,26 0 0 1 36,214 L 36,60 Z"
+          fill="url(#concept-1-valet-tag_light_48_taggrad)" stroke="#36589B" stroke-width="3"/>
+    <path d="M 84,25 L 172,25 L 211,64 L 211,211 A 18,18 0 0 1 193,229 L 63,229 A 18,18 0 0 1 45,211 L 45,64 Z"
+          fill="none" stroke="white" stroke-opacity="0.16" stroke-width="2"/>
+    <rect x="64" y="84" width="128" height="3.5" rx="1.75" fill="url(#concept-1-valet-tag_light_48_brassgrad)" opacity="0.7"/>
+    <path fill="#F8FAFC" fill-rule="evenodd" d="
+      M 86,104 L 143,104 A 30,30 0 0 1 143,164 L 110,164 L 110,192 A 3,3 0 0 1 107,195 L 89,195 A 3,3 0 0 1 86,192 Z
+      M 110,123 L 110,145 L 140,145 A 11,11 0 0 0 140,123 Z
+    "/>
+    <rect x="74" y="207" width="108" height="11" rx="5.5" fill="url(#concept-1-valet-tag_light_48_brassgrad)"/>
+  </g>
+  <circle cx="128" cy="52" r="17" fill="none" stroke="#DBA94D" stroke-width="5"/></svg>
+    <text x="368" y="156" text-anchor="middle" font-family="Segoe UI" font-size="11.5" font-weight="600" fill="#475569">48 px</text>
+
+    <svg x="428" y="108" width="32" height="32" viewBox="0 0 256 256" overflow="visible">  <defs>
+    <linearGradient id="concept-1-valet-tag_light_32_taggrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#213D75"/>
+      <stop offset="100%" stop-color="#13244A"/>
+    </linearGradient>
+    <linearGradient id="concept-1-valet-tag_light_32_brassgrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#E2B35B"/>
+      <stop offset="100%" stop-color="#B88228"/>
+    </linearGradient>
+    <mask id="concept-1-valet-tag_light_32_tagmask">
+      <rect width="256" height="256" fill="white"/>
+      <circle cx="128" cy="52" r="14" fill="black"/>
+    </mask>
+  </defs>
+  <g mask="url(#concept-1-valet-tag_light_32_tagmask)">
+    <path d="M 80,16 L 176,16 L 220,60 L 220,214 A 26,26 0 0 1 194,240 L 62,240 A 26,26 0 0 1 36,214 L 36,60 Z"
+          fill="url(#concept-1-valet-tag_light_32_taggrad)" stroke="#36589B" stroke-width="3"/>
+    <path d="M 84,25 L 172,25 L 211,64 L 211,211 A 18,18 0 0 1 193,229 L 63,229 A 18,18 0 0 1 45,211 L 45,64 Z"
+          fill="none" stroke="white" stroke-opacity="0.16" stroke-width="2"/>
+    <rect x="64" y="84" width="128" height="3.5" rx="1.75" fill="url(#concept-1-valet-tag_light_32_brassgrad)" opacity="0.7"/>
+    <path fill="#F8FAFC" fill-rule="evenodd" d="
+      M 86,104 L 143,104 A 30,30 0 0 1 143,164 L 110,164 L 110,192 A 3,3 0 0 1 107,195 L 89,195 A 3,3 0 0 1 86,192 Z
+      M 110,123 L 110,145 L 140,145 A 11,11 0 0 0 140,123 Z
+    "/>
+    <rect x="74" y="207" width="108" height="11" rx="5.5" fill="url(#concept-1-valet-tag_light_32_brassgrad)"/>
+  </g>
+  <circle cx="128" cy="52" r="17" fill="none" stroke="#DBA94D" stroke-width="5"/></svg>
+    <text x="444" y="156" text-anchor="middle" font-family="Segoe UI" font-size="11.5" font-weight="600" fill="#475569">32 px</text>
+
+    <svg x="496" y="116" width="24" height="24" viewBox="0 0 16 16" overflow="visible">  <defs>
+    <mask id="c1s_light">
+      <rect width="16" height="16" fill="white"/>
+      <circle cx="8" cy="3.4" r="1.1" fill="black"/>
+    </mask>
+  </defs>
+  <g mask="url(#c1s_light)">
+    <path d="M 4.5,1 L 11.5,1 L 14.5,4 L 14.5,13.5 A 1.5,1.5 0 0 1 13,15 L 3,15 A 1.5,1.5 0 0 1 1.5,13.5 L 1.5,4 Z" fill="#1D376B"/>
+    <path fill="#FFFFFF" fill-rule="evenodd" d="
+      M 4.8,5.8 L 9.8,5.8 A 2.3,2.3 0 0 1 9.8,10.4 L 7,10.4 L 7,12.1 L 4.8,12.1 Z
+      M 7,7.2 L 7,9.0 L 9.4,9.0 A 0.9,0.9 0 0 0 9.4,7.2 Z
+    "/>
+    <rect x="4.2" y="13.1" width="7.6" height="1.2" rx="0.6" fill="#DFA94B"/>
+  </g>
+  <circle cx="8" cy="3.4" r="1.35" fill="none" stroke="#DFA94B" stroke-width="0.55"/></svg>
+    <text x="508" y="156" text-anchor="middle" font-family="Segoe UI" font-size="11.5" font-weight="600" fill="#475569">24 px</text>
+
+    <svg x="558" y="124" width="16" height="16" viewBox="0 0 16 16" overflow="visible">  <defs>
+    <mask id="c1s_light">
+      <rect width="16" height="16" fill="white"/>
+      <circle cx="8" cy="3.4" r="1.1" fill="black"/>
+    </mask>
+  </defs>
+  <g mask="url(#c1s_light)">
+    <path d="M 4.5,1 L 11.5,1 L 14.5,4 L 14.5,13.5 A 1.5,1.5 0 0 1 13,15 L 3,15 A 1.5,1.5 0 0 1 1.5,13.5 L 1.5,4 Z" fill="#1D376B"/>
+    <path fill="#FFFFFF" fill-rule="evenodd" d="
+      M 4.8,5.8 L 9.8,5.8 A 2.3,2.3 0 0 1 9.8,10.4 L 7,10.4 L 7,12.1 L 4.8,12.1 Z
+      M 7,7.2 L 7,9.0 L 9.4,9.0 A 0.9,0.9 0 0 0 9.4,7.2 Z
+    "/>
+    <rect x="4.2" y="13.1" width="7.6" height="1.2" rx="0.6" fill="#DFA94B"/>
+  </g>
+  <circle cx="8" cy="3.4" r="1.35" fill="none" stroke="#DFA94B" stroke-width="0.55"/></svg>
+    <text x="566" y="156" text-anchor="middle" font-family="Segoe UI" font-size="11.5" font-weight="600" fill="#475569">16 px</text>
+
+    <rect x="320" y="186" width="194" height="138" rx="12" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+    <text x="336" y="208" font-family="Segoe UI" font-size="11" font-weight="600" fill="#475569">WINDOW HEADER</text>
+    <svg x="342" y="242" width="30" height="30" viewBox="0 0 256 256" overflow="visible">  <defs>
+    <linearGradient id="concept-1-valet-tag_light_hdr_taggrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#213D75"/>
+      <stop offset="100%" stop-color="#13244A"/>
+    </linearGradient>
+    <linearGradient id="concept-1-valet-tag_light_hdr_brassgrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#E2B35B"/>
+      <stop offset="100%" stop-color="#B88228"/>
+    </linearGradient>
+    <mask id="concept-1-valet-tag_light_hdr_tagmask">
+      <rect width="256" height="256" fill="white"/>
+      <circle cx="128" cy="52" r="14" fill="black"/>
+    </mask>
+  </defs>
+  <g mask="url(#concept-1-valet-tag_light_hdr_tagmask)">
+    <path d="M 80,16 L 176,16 L 220,60 L 220,214 A 26,26 0 0 1 194,240 L 62,240 A 26,26 0 0 1 36,214 L 36,60 Z"
+          fill="url(#concept-1-valet-tag_light_hdr_taggrad)" stroke="#36589B" stroke-width="3"/>
+    <path d="M 84,25 L 172,25 L 211,64 L 211,211 A 18,18 0 0 1 193,229 L 63,229 A 18,18 0 0 1 45,211 L 45,64 Z"
+          fill="none" stroke="white" stroke-opacity="0.16" stroke-width="2"/>
+    <rect x="64" y="84" width="128" height="3.5" rx="1.75" fill="url(#concept-1-valet-tag_light_hdr_brassgrad)" opacity="0.7"/>
+    <path fill="#F8FAFC" fill-rule="evenodd" d="
+      M 86,104 L 143,104 A 30,30 0 0 1 143,164 L 110,164 L 110,192 A 3,3 0 0 1 107,195 L 89,195 A 3,3 0 0 1 86,192 Z
+      M 110,123 L 110,145 L 140,145 A 11,11 0 0 0 140,123 Z
+    "/>
+    <rect x="74" y="207" width="108" height="11" rx="5.5" fill="url(#concept-1-valet-tag_light_hdr_brassgrad)"/>
+  </g>
+  <circle cx="128" cy="52" r="17" fill="none" stroke="#DBA94D" stroke-width="5"/></svg>
+    <text x="382" y="263" font-family="Segoe UI" font-size="18" font-weight="600" fill="#0F172A">GPU Valet</text>
+    <text x="336" y="306" font-family="Segoe UI" font-size="11" fill="#475569">30 px mark + Segoe UI</text>
+
+    <rect x="526" y="186" width="122" height="138" rx="12" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+    <text x="587" y="208" text-anchor="middle" font-family="Segoe UI" font-size="11" font-weight="600" fill="#475569">16 PX (4X)</text>
+    <svg x="555" y="224" width="64" height="64" viewBox="0 0 16 16" overflow="visible">  <defs>
+    <mask id="c1s_light">
+      <rect width="16" height="16" fill="white"/>
+      <circle cx="8" cy="3.4" r="1.1" fill="black"/>
+    </mask>
+  </defs>
+  <g mask="url(#c1s_light)">
+    <path d="M 4.5,1 L 11.5,1 L 14.5,4 L 14.5,13.5 A 1.5,1.5 0 0 1 13,15 L 3,15 A 1.5,1.5 0 0 1 1.5,13.5 L 1.5,4 Z" fill="#1D376B"/>
+    <path fill="#FFFFFF" fill-rule="evenodd" d="
+      M 4.8,5.8 L 9.8,5.8 A 2.3,2.3 0 0 1 9.8,10.4 L 7,10.4 L 7,12.1 L 4.8,12.1 Z
+      M 7,7.2 L 7,9.0 L 9.4,9.0 A 0.9,0.9 0 0 0 9.4,7.2 Z
+    "/>
+    <rect x="4.2" y="13.1" width="7.6" height="1.2" rx="0.6" fill="#DFA94B"/>
+  </g>
+  <circle cx="8" cy="3.4" r="1.35" fill="none" stroke="#DFA94B" stroke-width="0.55"/></svg>
+    <text x="587" y="306" text-anchor="middle" font-family="Segoe UI" font-size="10.5" fill="#475569">Pixel-snapped</text>
+  </g>
+  <g transform="translate(732, 108)">
+    <rect width="672" height="368" rx="14" fill="#121722" stroke="#2A3548" stroke-width="1.5"/>
+    <text x="24" y="30" font-family="Segoe UI" font-size="11.5" font-weight="700" letter-spacing="0.8" fill="#94A3B8">ON DARK — 256, 48, 32, 24 AND 16 PX</text>
+
+    <rect x="24" y="48" width="276" height="276" rx="12" fill="#1B2333" stroke="#303D54" stroke-width="1"/>
+    <svg x="34" y="58" width="256" height="256" viewBox="0 0 256 256" overflow="visible">  <defs>
+    <linearGradient id="concept-1-valet-tag_dark_256_taggrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#2B4E94"/>
+      <stop offset="100%" stop-color="#1B3263"/>
+    </linearGradient>
+    <linearGradient id="concept-1-valet-tag_dark_256_brassgrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#F2CB7C"/>
+      <stop offset="100%" stop-color="#C9953B"/>
+    </linearGradient>
+    <mask id="concept-1-valet-tag_dark_256_tagmask">
+      <rect width="256" height="256" fill="white"/>
+      <circle cx="128" cy="52" r="14" fill="black"/>
+    </mask>
+  </defs>
+  <g mask="url(#concept-1-valet-tag_dark_256_tagmask)">
+    <path d="M 80,16 L 176,16 L 220,60 L 220,214 A 26,26 0 0 1 194,240 L 62,240 A 26,26 0 0 1 36,214 L 36,60 Z"
+          fill="url(#concept-1-valet-tag_dark_256_taggrad)" stroke="#638BD6" stroke-width="3"/>
+    <path d="M 84,25 L 172,25 L 211,64 L 211,211 A 18,18 0 0 1 193,229 L 63,229 A 18,18 0 0 1 45,211 L 45,64 Z"
+          fill="none" stroke="white" stroke-opacity="0.16" stroke-width="2"/>
+    <rect x="64" y="84" width="128" height="3.5" rx="1.75" fill="url(#concept-1-valet-tag_dark_256_brassgrad)" opacity="0.7"/>
+    <path fill="#F8FAFC" fill-rule="evenodd" d="
+      M 86,104 L 143,104 A 30,30 0 0 1 143,164 L 110,164 L 110,192 A 3,3 0 0 1 107,195 L 89,195 A 3,3 0 0 1 86,192 Z
+      M 110,123 L 110,145 L 140,145 A 11,11 0 0 0 140,123 Z
+    "/>
+    <rect x="74" y="207" width="108" height="11" rx="5.5" fill="url(#concept-1-valet-tag_dark_256_brassgrad)"/>
+  </g>
+  <circle cx="128" cy="52" r="17" fill="none" stroke="#F2CB7C" stroke-width="5"/></svg>
+    <text x="162" y="346" text-anchor="middle" font-family="Segoe UI" font-size="12" font-weight="600" fill="#94A3B8">256 x 256 px (actual size)</text>
+
+    <rect x="320" y="48" width="328" height="122" rx="12" fill="#1B2333" stroke="#303D54" stroke-width="1"/>
+    <text x="336" y="70" font-family="Segoe UI" font-size="11" font-weight="600" fill="#94A3B8">EXACT PIXEL SIZES (1:1)</text>
+    <svg x="344" y="92" width="48" height="48" viewBox="0 0 256 256" overflow="visible">  <defs>
+    <linearGradient id="concept-1-valet-tag_dark_48_taggrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#2B4E94"/>
+      <stop offset="100%" stop-color="#1B3263"/>
+    </linearGradient>
+    <linearGradient id="concept-1-valet-tag_dark_48_brassgrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#F2CB7C"/>
+      <stop offset="100%" stop-color="#C9953B"/>
+    </linearGradient>
+    <mask id="concept-1-valet-tag_dark_48_tagmask">
+      <rect width="256" height="256" fill="white"/>
+      <circle cx="128" cy="52" r="14" fill="black"/>
+    </mask>
+  </defs>
+  <g mask="url(#concept-1-valet-tag_dark_48_tagmask)">
+    <path d="M 80,16 L 176,16 L 220,60 L 220,214 A 26,26 0 0 1 194,240 L 62,240 A 26,26 0 0 1 36,214 L 36,60 Z"
+          fill="url(#concept-1-valet-tag_dark_48_taggrad)" stroke="#638BD6" stroke-width="3"/>
+    <path d="M 84,25 L 172,25 L 211,64 L 211,211 A 18,18 0 0 1 193,229 L 63,229 A 18,18 0 0 1 45,211 L 45,64 Z"
+          fill="none" stroke="white" stroke-opacity="0.16" stroke-width="2"/>
+    <rect x="64" y="84" width="128" height="3.5" rx="1.75" fill="url(#concept-1-valet-tag_dark_48_brassgrad)" opacity="0.7"/>
+    <path fill="#F8FAFC" fill-rule="evenodd" d="
+      M 86,104 L 143,104 A 30,30 0 0 1 143,164 L 110,164 L 110,192 A 3,3 0 0 1 107,195 L 89,195 A 3,3 0 0 1 86,192 Z
+      M 110,123 L 110,145 L 140,145 A 11,11 0 0 0 140,123 Z
+    "/>
+    <rect x="74" y="207" width="108" height="11" rx="5.5" fill="url(#concept-1-valet-tag_dark_48_brassgrad)"/>
+  </g>
+  <circle cx="128" cy="52" r="17" fill="none" stroke="#F2CB7C" stroke-width="5"/></svg>
+    <text x="368" y="156" text-anchor="middle" font-family="Segoe UI" font-size="11.5" font-weight="600" fill="#94A3B8">48 px</text>
+
+    <svg x="428" y="108" width="32" height="32" viewBox="0 0 256 256" overflow="visible">  <defs>
+    <linearGradient id="concept-1-valet-tag_dark_32_taggrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#2B4E94"/>
+      <stop offset="100%" stop-color="#1B3263"/>
+    </linearGradient>
+    <linearGradient id="concept-1-valet-tag_dark_32_brassgrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#F2CB7C"/>
+      <stop offset="100%" stop-color="#C9953B"/>
+    </linearGradient>
+    <mask id="concept-1-valet-tag_dark_32_tagmask">
+      <rect width="256" height="256" fill="white"/>
+      <circle cx="128" cy="52" r="14" fill="black"/>
+    </mask>
+  </defs>
+  <g mask="url(#concept-1-valet-tag_dark_32_tagmask)">
+    <path d="M 80,16 L 176,16 L 220,60 L 220,214 A 26,26 0 0 1 194,240 L 62,240 A 26,26 0 0 1 36,214 L 36,60 Z"
+          fill="url(#concept-1-valet-tag_dark_32_taggrad)" stroke="#638BD6" stroke-width="3"/>
+    <path d="M 84,25 L 172,25 L 211,64 L 211,211 A 18,18 0 0 1 193,229 L 63,229 A 18,18 0 0 1 45,211 L 45,64 Z"
+          fill="none" stroke="white" stroke-opacity="0.16" stroke-width="2"/>
+    <rect x="64" y="84" width="128" height="3.5" rx="1.75" fill="url(#concept-1-valet-tag_dark_32_brassgrad)" opacity="0.7"/>
+    <path fill="#F8FAFC" fill-rule="evenodd" d="
+      M 86,104 L 143,104 A 30,30 0 0 1 143,164 L 110,164 L 110,192 A 3,3 0 0 1 107,195 L 89,195 A 3,3 0 0 1 86,192 Z
+      M 110,123 L 110,145 L 140,145 A 11,11 0 0 0 140,123 Z
+    "/>
+    <rect x="74" y="207" width="108" height="11" rx="5.5" fill="url(#concept-1-valet-tag_dark_32_brassgrad)"/>
+  </g>
+  <circle cx="128" cy="52" r="17" fill="none" stroke="#F2CB7C" stroke-width="5"/></svg>
+    <text x="444" y="156" text-anchor="middle" font-family="Segoe UI" font-size="11.5" font-weight="600" fill="#94A3B8">32 px</text>
+
+    <svg x="496" y="116" width="24" height="24" viewBox="0 0 16 16" overflow="visible">  <defs>
+    <mask id="c1s_dark">
+      <rect width="16" height="16" fill="white"/>
+      <circle cx="8" cy="3.4" r="1.1" fill="black"/>
+    </mask>
+  </defs>
+  <g mask="url(#c1s_dark)">
+    <path d="M 4.5,1 L 11.5,1 L 14.5,4 L 14.5,13.5 A 1.5,1.5 0 0 1 13,15 L 3,15 A 1.5,1.5 0 0 1 1.5,13.5 L 1.5,4 Z" fill="#2B4E94"/>
+    <path fill="#FFFFFF" fill-rule="evenodd" d="
+      M 4.8,5.8 L 9.8,5.8 A 2.3,2.3 0 0 1 9.8,10.4 L 7,10.4 L 7,12.1 L 4.8,12.1 Z
+      M 7,7.2 L 7,9.0 L 9.4,9.0 A 0.9,0.9 0 0 0 9.4,7.2 Z
+    "/>
+    <rect x="4.2" y="13.1" width="7.6" height="1.2" rx="0.6" fill="#F2CB7C"/>
+  </g>
+  <circle cx="8" cy="3.4" r="1.35" fill="none" stroke="#F2CB7C" stroke-width="0.55"/></svg>
+    <text x="508" y="156" text-anchor="middle" font-family="Segoe UI" font-size="11.5" font-weight="600" fill="#94A3B8">24 px</text>
+
+    <svg x="558" y="124" width="16" height="16" viewBox="0 0 16 16" overflow="visible">  <defs>
+    <mask id="c1s_dark">
+      <rect width="16" height="16" fill="white"/>
+      <circle cx="8" cy="3.4" r="1.1" fill="black"/>
+    </mask>
+  </defs>
+  <g mask="url(#c1s_dark)">
+    <path d="M 4.5,1 L 11.5,1 L 14.5,4 L 14.5,13.5 A 1.5,1.5 0 0 1 13,15 L 3,15 A 1.5,1.5 0 0 1 1.5,13.5 L 1.5,4 Z" fill="#2B4E94"/>
+    <path fill="#FFFFFF" fill-rule="evenodd" d="
+      M 4.8,5.8 L 9.8,5.8 A 2.3,2.3 0 0 1 9.8,10.4 L 7,10.4 L 7,12.1 L 4.8,12.1 Z
+      M 7,7.2 L 7,9.0 L 9.4,9.0 A 0.9,0.9 0 0 0 9.4,7.2 Z
+    "/>
+    <rect x="4.2" y="13.1" width="7.6" height="1.2" rx="0.6" fill="#F2CB7C"/>
+  </g>
+  <circle cx="8" cy="3.4" r="1.35" fill="none" stroke="#F2CB7C" stroke-width="0.55"/></svg>
+    <text x="566" y="156" text-anchor="middle" font-family="Segoe UI" font-size="11.5" font-weight="600" fill="#94A3B8">16 px</text>
+
+    <rect x="320" y="186" width="194" height="138" rx="12" fill="#1B2333" stroke="#303D54" stroke-width="1"/>
+    <text x="336" y="208" font-family="Segoe UI" font-size="11" font-weight="600" fill="#94A3B8">WINDOW HEADER</text>
+    <svg x="342" y="242" width="30" height="30" viewBox="0 0 256 256" overflow="visible">  <defs>
+    <linearGradient id="concept-1-valet-tag_dark_hdr_taggrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#2B4E94"/>
+      <stop offset="100%" stop-color="#1B3263"/>
+    </linearGradient>
+    <linearGradient id="concept-1-valet-tag_dark_hdr_brassgrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#F2CB7C"/>
+      <stop offset="100%" stop-color="#C9953B"/>
+    </linearGradient>
+    <mask id="concept-1-valet-tag_dark_hdr_tagmask">
+      <rect width="256" height="256" fill="white"/>
+      <circle cx="128" cy="52" r="14" fill="black"/>
+    </mask>
+  </defs>
+  <g mask="url(#concept-1-valet-tag_dark_hdr_tagmask)">
+    <path d="M 80,16 L 176,16 L 220,60 L 220,214 A 26,26 0 0 1 194,240 L 62,240 A 26,26 0 0 1 36,214 L 36,60 Z"
+          fill="url(#concept-1-valet-tag_dark_hdr_taggrad)" stroke="#638BD6" stroke-width="3"/>
+    <path d="M 84,25 L 172,25 L 211,64 L 211,211 A 18,18 0 0 1 193,229 L 63,229 A 18,18 0 0 1 45,211 L 45,64 Z"
+          fill="none" stroke="white" stroke-opacity="0.16" stroke-width="2"/>
+    <rect x="64" y="84" width="128" height="3.5" rx="1.75" fill="url(#concept-1-valet-tag_dark_hdr_brassgrad)" opacity="0.7"/>
+    <path fill="#F8FAFC" fill-rule="evenodd" d="
+      M 86,104 L 143,104 A 30,30 0 0 1 143,164 L 110,164 L 110,192 A 3,3 0 0 1 107,195 L 89,195 A 3,3 0 0 1 86,192 Z
+      M 110,123 L 110,145 L 140,145 A 11,11 0 0 0 140,123 Z
+    "/>
+    <rect x="74" y="207" width="108" height="11" rx="5.5" fill="url(#concept-1-valet-tag_dark_hdr_brassgrad)"/>
+  </g>
+  <circle cx="128" cy="52" r="17" fill="none" stroke="#F2CB7C" stroke-width="5"/></svg>
+    <text x="382" y="263" font-family="Segoe UI" font-size="18" font-weight="600" fill="#F1F5F9">GPU Valet</text>
+    <text x="336" y="306" font-family="Segoe UI" font-size="11" fill="#94A3B8">30 px mark + Segoe UI</text>
+
+    <rect x="526" y="186" width="122" height="138" rx="12" fill="#1B2333" stroke="#303D54" stroke-width="1"/>
+    <text x="587" y="208" text-anchor="middle" font-family="Segoe UI" font-size="11" font-weight="600" fill="#94A3B8">16 PX (4X)</text>
+    <svg x="555" y="224" width="64" height="64" viewBox="0 0 16 16" overflow="visible">  <defs>
+    <mask id="c1s_dark">
+      <rect width="16" height="16" fill="white"/>
+      <circle cx="8" cy="3.4" r="1.1" fill="black"/>
+    </mask>
+  </defs>
+  <g mask="url(#c1s_dark)">
+    <path d="M 4.5,1 L 11.5,1 L 14.5,4 L 14.5,13.5 A 1.5,1.5 0 0 1 13,15 L 3,15 A 1.5,1.5 0 0 1 1.5,13.5 L 1.5,4 Z" fill="#2B4E94"/>
+    <path fill="#FFFFFF" fill-rule="evenodd" d="
+      M 4.8,5.8 L 9.8,5.8 A 2.3,2.3 0 0 1 9.8,10.4 L 7,10.4 L 7,12.1 L 4.8,12.1 Z
+      M 7,7.2 L 7,9.0 L 9.4,9.0 A 0.9,0.9 0 0 0 9.4,7.2 Z
+    "/>
+    <rect x="4.2" y="13.1" width="7.6" height="1.2" rx="0.6" fill="#F2CB7C"/>
+  </g>
+  <circle cx="8" cy="3.4" r="1.35" fill="none" stroke="#F2CB7C" stroke-width="0.55"/></svg>
+    <text x="587" y="306" text-anchor="middle" font-family="Segoe UI" font-size="10.5" fill="#94A3B8">Pixel-snapped</text>
+  </g>
+
+
+    <g transform="translate(36, 496)">
+    <rect width="1368" height="212" rx="14" fill="#FFFFFF" stroke="#D8E1EC" stroke-width="1.5"/>
+    <text x="24" y="28" font-family="Segoe UI" font-size="11.5" font-weight="700" letter-spacing="0.8" fill="#475569">ONE COLOUR (MONOCHROME SILHOUETTE CHECK — 96, 48, 32, 24 AND 16 PX)</text>
+
+    <rect x="24" y="44" width="424" height="148" rx="10" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/>
+    <text x="40" y="66" font-family="Segoe UI" font-size="11" font-weight="600" fill="#475569">ONE COLOUR ON LIGHT (#111827)</text>
+    <svg x="48" y="80" width="96" height="96" viewBox="0 0 256 256" overflow="visible">  <path fill="#111827" fill-rule="evenodd" d="
+    M 80,16 L 176,16 L 220,60 L 220,214 A 26,26 0 0 1 194,240 L 62,240 A 26,26 0 0 1 36,214 L 36,60 Z
+    M 128,38 A 14,14 0 1 0 128.01,38 Z
+    M 84,102 L 143,102 A 31,31 0 0 1 143,164 L 108,164 L 108,194 L 84,194 Z
+    M 108,121 L 108,145 L 140,145 A 12,12 0 0 0 140,121 Z
+    M 74,209 L 182,209 A 5.5,5.5 0 0 1 182,220 L 74,220 A 5.5,5.5 0 0 1 74,209 Z
+  "/></svg>
+    <svg x="176" y="128" width="48" height="48" viewBox="0 0 256 256" overflow="visible">  <path fill="#111827" fill-rule="evenodd" d="
+    M 80,16 L 176,16 L 220,60 L 220,214 A 26,26 0 0 1 194,240 L 62,240 A 26,26 0 0 1 36,214 L 36,60 Z
+    M 128,38 A 14,14 0 1 0 128.01,38 Z
+    M 84,102 L 143,102 A 31,31 0 0 1 143,164 L 108,164 L 108,194 L 84,194 Z
+    M 108,121 L 108,145 L 140,145 A 12,12 0 0 0 140,121 Z
+    M 74,209 L 182,209 A 5.5,5.5 0 0 1 182,220 L 74,220 A 5.5,5.5 0 0 1 74,209 Z
+  "/></svg>
+    <svg x="252" y="144" width="32" height="32" viewBox="0 0 256 256" overflow="visible">  <path fill="#111827" fill-rule="evenodd" d="
+    M 80,16 L 176,16 L 220,60 L 220,214 A 26,26 0 0 1 194,240 L 62,240 A 26,26 0 0 1 36,214 L 36,60 Z
+    M 128,38 A 14,14 0 1 0 128.01,38 Z
+    M 84,102 L 143,102 A 31,31 0 0 1 143,164 L 108,164 L 108,194 L 84,194 Z
+    M 108,121 L 108,145 L 140,145 A 12,12 0 0 0 140,121 Z
+    M 74,209 L 182,209 A 5.5,5.5 0 0 1 182,220 L 74,220 A 5.5,5.5 0 0 1 74,209 Z
+  "/></svg>
+    <svg x="312" y="152" width="24" height="24" viewBox="0 0 16 16" overflow="visible">  <path fill="#111827" fill-rule="evenodd" d="
+    M 4.5,1 L 11.5,1 L 14.5,4 L 14.5,13.5 A 1.5,1.5 0 0 1 13,15 L 3,15 A 1.5,1.5 0 0 1 1.5,13.5 L 1.5,4 Z
+    M 8,2.4 A 1.1,1.1 0 1 0 8.01,2.4 Z
+    M 4.8,5.8 L 9.8,5.8 A 2.3,2.3 0 0 1 9.8,10.4 L 7,10.4 L 7,12.1 L 4.8,12.1 Z
+    M 7,7.2 L 7,9.0 L 9.4,9.0 A 0.9,0.9 0 0 0 9.4,7.2 Z
+    M 4.2,13.1 L 11.8,13.1 L 11.8,14.2 L 4.2,14.2 Z
+  "/></svg>
+    <svg x="364" y="160" width="16" height="16" viewBox="0 0 16 16" overflow="visible">  <path fill="#111827" fill-rule="evenodd" d="
+    M 4.5,1 L 11.5,1 L 14.5,4 L 14.5,13.5 A 1.5,1.5 0 0 1 13,15 L 3,15 A 1.5,1.5 0 0 1 1.5,13.5 L 1.5,4 Z
+    M 8,2.4 A 1.1,1.1 0 1 0 8.01,2.4 Z
+    M 4.8,5.8 L 9.8,5.8 A 2.3,2.3 0 0 1 9.8,10.4 L 7,10.4 L 7,12.1 L 4.8,12.1 Z
+    M 7,7.2 L 7,9.0 L 9.4,9.0 A 0.9,0.9 0 0 0 9.4,7.2 Z
+    M 4.2,13.1 L 11.8,13.1 L 11.8,14.2 L 4.2,14.2 Z
+  "/></svg>
+
+    <rect x="472" y="44" width="424" height="148" rx="10" fill="#121722" stroke="#2A3548" stroke-width="1"/>
+    <text x="488" y="66" font-family="Segoe UI" font-size="11" font-weight="600" fill="#94A3B8">ONE COLOUR ON DARK (#F8FAFC)</text>
+    <svg x="496" y="80" width="96" height="96" viewBox="0 0 256 256" overflow="visible">  <path fill="#F8FAFC" fill-rule="evenodd" d="
+    M 80,16 L 176,16 L 220,60 L 220,214 A 26,26 0 0 1 194,240 L 62,240 A 26,26 0 0 1 36,214 L 36,60 Z
+    M 128,38 A 14,14 0 1 0 128.01,38 Z
+    M 84,102 L 143,102 A 31,31 0 0 1 143,164 L 108,164 L 108,194 L 84,194 Z
+    M 108,121 L 108,145 L 140,145 A 12,12 0 0 0 140,121 Z
+    M 74,209 L 182,209 A 5.5,5.5 0 0 1 182,220 L 74,220 A 5.5,5.5 0 0 1 74,209 Z
+  "/></svg>
+    <svg x="624" y="128" width="48" height="48" viewBox="0 0 256 256" overflow="visible">  <path fill="#F8FAFC" fill-rule="evenodd" d="
+    M 80,16 L 176,16 L 220,60 L 220,214 A 26,26 0 0 1 194,240 L 62,240 A 26,26 0 0 1 36,214 L 36,60 Z
+    M 128,38 A 14,14 0 1 0 128.01,38 Z
+    M 84,102 L 143,102 A 31,31 0 0 1 143,164 L 108,164 L 108,194 L 84,194 Z
+    M 108,121 L 108,145 L 140,145 A 12,12 0 0 0 140,121 Z
+    M 74,209 L 182,209 A 5.5,5.5 0 0 1 182,220 L 74,220 A 5.5,5.5 0 0 1 74,209 Z
+  "/></svg>
+    <svg x="700" y="144" width="32" height="32" viewBox="0 0 256 256" overflow="visible">  <path fill="#F8FAFC" fill-rule="evenodd" d="
+    M 80,16 L 176,16 L 220,60 L 220,214 A 26,26 0 0 1 194,240 L 62,240 A 26,26 0 0 1 36,214 L 36,60 Z
+    M 128,38 A 14,14 0 1 0 128.01,38 Z
+    M 84,102 L 143,102 A 31,31 0 0 1 143,164 L 108,164 L 108,194 L 84,194 Z
+    M 108,121 L 108,145 L 140,145 A 12,12 0 0 0 140,121 Z
+    M 74,209 L 182,209 A 5.5,5.5 0 0 1 182,220 L 74,220 A 5.5,5.5 0 0 1 74,209 Z
+  "/></svg>
+    <svg x="760" y="152" width="24" height="24" viewBox="0 0 16 16" overflow="visible">  <path fill="#F8FAFC" fill-rule="evenodd" d="
+    M 4.5,1 L 11.5,1 L 14.5,4 L 14.5,13.5 A 1.5,1.5 0 0 1 13,15 L 3,15 A 1.5,1.5 0 0 1 1.5,13.5 L 1.5,4 Z
+    M 8,2.4 A 1.1,1.1 0 1 0 8.01,2.4 Z
+    M 4.8,5.8 L 9.8,5.8 A 2.3,2.3 0 0 1 9.8,10.4 L 7,10.4 L 7,12.1 L 4.8,12.1 Z
+    M 7,7.2 L 7,9.0 L 9.4,9.0 A 0.9,0.9 0 0 0 9.4,7.2 Z
+    M 4.2,13.1 L 11.8,13.1 L 11.8,14.2 L 4.2,14.2 Z
+  "/></svg>
+    <svg x="812" y="160" width="16" height="16" viewBox="0 0 16 16" overflow="visible">  <path fill="#F8FAFC" fill-rule="evenodd" d="
+    M 4.5,1 L 11.5,1 L 14.5,4 L 14.5,13.5 A 1.5,1.5 0 0 1 13,15 L 3,15 A 1.5,1.5 0 0 1 1.5,13.5 L 1.5,4 Z
+    M 8,2.4 A 1.1,1.1 0 1 0 8.01,2.4 Z
+    M 4.8,5.8 L 9.8,5.8 A 2.3,2.3 0 0 1 9.8,10.4 L 7,10.4 L 7,12.1 L 4.8,12.1 Z
+    M 7,7.2 L 7,9.0 L 9.4,9.0 A 0.9,0.9 0 0 0 9.4,7.2 Z
+    M 4.2,13.1 L 11.8,13.1 L 11.8,14.2 L 4.2,14.2 Z
+  "/></svg>
+
+    <rect x="920" y="44" width="424" height="148" rx="10" fill="#000000" stroke="#FFFFFF" stroke-width="1.5"/>
+    <text x="936" y="66" font-family="Segoe UI" font-size="11" font-weight="600" fill="#FFFFFF">HIGH CONTRAST (#1AEBFF ON #000000)</text>
+    <svg x="944" y="80" width="96" height="96" viewBox="0 0 256 256" overflow="visible">  <path fill="#1AEBFF" fill-rule="evenodd" d="
+    M 80,16 L 176,16 L 220,60 L 220,214 A 26,26 0 0 1 194,240 L 62,240 A 26,26 0 0 1 36,214 L 36,60 Z
+    M 128,38 A 14,14 0 1 0 128.01,38 Z
+    M 84,102 L 143,102 A 31,31 0 0 1 143,164 L 108,164 L 108,194 L 84,194 Z
+    M 108,121 L 108,145 L 140,145 A 12,12 0 0 0 140,121 Z
+    M 74,209 L 182,209 A 5.5,5.5 0 0 1 182,220 L 74,220 A 5.5,5.5 0 0 1 74,209 Z
+  "/></svg>
+    <svg x="1072" y="128" width="48" height="48" viewBox="0 0 256 256" overflow="visible">  <path fill="#1AEBFF" fill-rule="evenodd" d="
+    M 80,16 L 176,16 L 220,60 L 220,214 A 26,26 0 0 1 194,240 L 62,240 A 26,26 0 0 1 36,214 L 36,60 Z
+    M 128,38 A 14,14 0 1 0 128.01,38 Z
+    M 84,102 L 143,102 A 31,31 0 0 1 143,164 L 108,164 L 108,194 L 84,194 Z
+    M 108,121 L 108,145 L 140,145 A 12,12 0 0 0 140,121 Z
+    M 74,209 L 182,209 A 5.5,5.5 0 0 1 182,220 L 74,220 A 5.5,5.5 0 0 1 74,209 Z
+  "/></svg>
+    <svg x="1148" y="144" width="32" height="32" viewBox="0 0 256 256" overflow="visible">  <path fill="#1AEBFF" fill-rule="evenodd" d="
+    M 80,16 L 176,16 L 220,60 L 220,214 A 26,26 0 0 1 194,240 L 62,240 A 26,26 0 0 1 36,214 L 36,60 Z
+    M 128,38 A 14,14 0 1 0 128.01,38 Z
+    M 84,102 L 143,102 A 31,31 0 0 1 143,164 L 108,164 L 108,194 L 84,194 Z
+    M 108,121 L 108,145 L 140,145 A 12,12 0 0 0 140,121 Z
+    M 74,209 L 182,209 A 5.5,5.5 0 0 1 182,220 L 74,220 A 5.5,5.5 0 0 1 74,209 Z
+  "/></svg>
+    <svg x="1208" y="152" width="24" height="24" viewBox="0 0 16 16" overflow="visible">  <path fill="#1AEBFF" fill-rule="evenodd" d="
+    M 4.5,1 L 11.5,1 L 14.5,4 L 14.5,13.5 A 1.5,1.5 0 0 1 13,15 L 3,15 A 1.5,1.5 0 0 1 1.5,13.5 L 1.5,4 Z
+    M 8,2.4 A 1.1,1.1 0 1 0 8.01,2.4 Z
+    M 4.8,5.8 L 9.8,5.8 A 2.3,2.3 0 0 1 9.8,10.4 L 7,10.4 L 7,12.1 L 4.8,12.1 Z
+    M 7,7.2 L 7,9.0 L 9.4,9.0 A 0.9,0.9 0 0 0 9.4,7.2 Z
+    M 4.2,13.1 L 11.8,13.1 L 11.8,14.2 L 4.2,14.2 Z
+  "/></svg>
+    <svg x="1260" y="160" width="16" height="16" viewBox="0 0 16 16" overflow="visible">  <path fill="#1AEBFF" fill-rule="evenodd" d="
+    M 4.5,1 L 11.5,1 L 14.5,4 L 14.5,13.5 A 1.5,1.5 0 0 1 13,15 L 3,15 A 1.5,1.5 0 0 1 1.5,13.5 L 1.5,4 Z
+    M 8,2.4 A 1.1,1.1 0 1 0 8.01,2.4 Z
+    M 4.8,5.8 L 9.8,5.8 A 2.3,2.3 0 0 1 9.8,10.4 L 7,10.4 L 7,12.1 L 4.8,12.1 Z
+    M 7,7.2 L 7,9.0 L 9.4,9.0 A 0.9,0.9 0 0 0 9.4,7.2 Z
+    M 4.2,13.1 L 11.8,13.1 L 11.8,14.2 L 4.2,14.2 Z
+  "/></svg>
+  </g>
+
+  <g transform="translate(36, 728)">
+    <rect width="1368" height="398" rx="14" fill="#FFFFFF" stroke="#D8E1EC" stroke-width="1.5"/>
+    <text x="24" y="30" font-family="Segoe UI" font-size="11.5" font-weight="700" letter-spacing="0.8" fill="#475569">TRAY ICON SET — NORMAL, BUSY, PARKED AND ATTENTION (LIGHT &amp; DARK TASKBARS + MONOCHROME)</text>
+        <g transform="translate(24, 48)">
+      <rect width="318" height="328" rx="12" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/>
+      <text x="16" y="24" font-family="Segoe UI" font-size="11" font-weight="700" fill="#334155">NORMAL (ACTIVE)</text>
+
+      <rect x="16" y="38" width="136" height="96" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+      <svg x="52" y="54" width="64" height="64" viewBox="0 0 16 16" overflow="visible">  <path fill="#1F4796" fill-rule="evenodd" d="
+    M 4.5,1 L 11.5,1 L 14.5,4 L 14.5,13.5 A 1.5,1.5 0 0 1 13,15 L 3,15 A 1.5,1.5 0 0 1 1.5,13.5 L 1.5,4 Z
+    M 8,2.5 A 0.95,0.95 0 1 0 8.01,2.5 Z
+    M 8,6.3 L 11.1,9.5 L 8,12.7 L 4.9,9.5 Z
+  "/></svg>
+      <rect x="164" y="38" width="138" height="96" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+      <text x="233" y="57" text-anchor="middle" font-family="Segoe UI" font-size="10" font-weight="600" fill="#64748B">NO-COLOUR SHAPE</text>
+      <svg x="217" y="70" width="32" height="32" viewBox="0 0 16 16" overflow="visible">  <path fill="#111827" fill-rule="evenodd" d="
+    M 4.5,1 L 11.5,1 L 14.5,4 L 14.5,13.5 A 1.5,1.5 0 0 1 13,15 L 3,15 A 1.5,1.5 0 0 1 1.5,13.5 L 1.5,4 Z
+    M 8,2.5 A 0.95,0.95 0 1 0 8.01,2.5 Z
+    M 8,6.3 L 11.1,9.5 L 8,12.7 L 4.9,9.5 Z
+  "/></svg>
+      <text x="233" y="122" text-anchor="middle" font-family="Segoe UI" font-size="10" fill="#64748B">Distinct silhouette</text>
+
+      <rect x="16" y="148" width="286" height="54" rx="8" fill="#E8EEF5" stroke="#CBD5E1" stroke-width="1"/>
+      <text x="28" y="164" font-family="Segoe UI" font-size="9.5" font-weight="600" fill="#475569">LIGHT TASKBAR (16 PX &amp; 32 PX)</text>
+      <svg x="36" y="174" width="16" height="16" viewBox="0 0 16 16" overflow="visible">  <path fill="#1F4796" fill-rule="evenodd" d="
+    M 4.5,1 L 11.5,1 L 14.5,4 L 14.5,13.5 A 1.5,1.5 0 0 1 13,15 L 3,15 A 1.5,1.5 0 0 1 1.5,13.5 L 1.5,4 Z
+    M 8,2.5 A 0.95,0.95 0 1 0 8.01,2.5 Z
+    M 8,6.3 L 11.1,9.5 L 8,12.7 L 4.9,9.5 Z
+  "/></svg>
+      <svg x="78" y="166" width="32" height="32" viewBox="0 0 16 16" overflow="visible">  <path fill="#1F4796" fill-rule="evenodd" d="
+    M 4.5,1 L 11.5,1 L 14.5,4 L 14.5,13.5 A 1.5,1.5 0 0 1 13,15 L 3,15 A 1.5,1.5 0 0 1 1.5,13.5 L 1.5,4 Z
+    M 8,2.5 A 0.95,0.95 0 1 0 8.01,2.5 Z
+    M 8,6.3 L 11.1,9.5 L 8,12.7 L 4.9,9.5 Z
+  "/></svg>
+      <text x="288" y="186" text-anchor="end" font-family="Segoe UI" font-size="10.5" fill="#1E293B">10:00 AM</text>
+
+      <rect x="16" y="212" width="286" height="54" rx="8" fill="#1A1F2B" stroke="#334155" stroke-width="1"/>
+      <text x="28" y="228" font-family="Segoe UI" font-size="9.5" font-weight="600" fill="#94A3B8">DARK TASKBAR (16 PX &amp; 32 PX)</text>
+      <svg x="36" y="238" width="16" height="16" viewBox="0 0 16 16" overflow="visible">  <path fill="#7AA6FF" fill-rule="evenodd" d="
+    M 4.5,1 L 11.5,1 L 14.5,4 L 14.5,13.5 A 1.5,1.5 0 0 1 13,15 L 3,15 A 1.5,1.5 0 0 1 1.5,13.5 L 1.5,4 Z
+    M 8,2.5 A 0.95,0.95 0 1 0 8.01,2.5 Z
+    M 8,6.3 L 11.1,9.5 L 8,12.7 L 4.9,9.5 Z
+  "/></svg>
+      <svg x="78" y="230" width="32" height="32" viewBox="0 0 16 16" overflow="visible">  <path fill="#7AA6FF" fill-rule="evenodd" d="
+    M 4.5,1 L 11.5,1 L 14.5,4 L 14.5,13.5 A 1.5,1.5 0 0 1 13,15 L 3,15 A 1.5,1.5 0 0 1 1.5,13.5 L 1.5,4 Z
+    M 8,2.5 A 0.95,0.95 0 1 0 8.01,2.5 Z
+    M 8,6.3 L 11.1,9.5 L 8,12.7 L 4.9,9.5 Z
+  "/></svg>
+      <text x="288" y="250" text-anchor="end" font-family="Segoe UI" font-size="10.5" fill="#F1F5F9">10:00 AM</text>
+
+      <text x="16" y="294" font-family="Segoe UI" font-size="11.5" fill="#475569">Solid tag with active diamond core</text>
+    </g>
+    <g transform="translate(358, 48)">
+      <rect width="318" height="328" rx="12" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/>
+      <text x="16" y="24" font-family="Segoe UI" font-size="11" font-weight="700" fill="#334155">BUSY (SWITCHING / TRIAL)</text>
+
+      <rect x="16" y="38" width="136" height="96" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+      <svg x="52" y="54" width="64" height="64" viewBox="0 0 16 16" overflow="visible">  <path d="M 4.8,1.4 L 11.2,1.4 L 14.0,4.2 L 14.0,13.2 A 1.3,1.3 0 0 1 12.7,14.5 L 3.3,14.5 A 1.3,1.3 0 0 1 2.0,13.2 L 2.0,4.2 Z"
+        fill="none" stroke="#4A43A8" stroke-width="1.45" stroke-linejoin="round"/>
+  <path d="M 4.5,6.2 L 7.3,8.9 L 4.5,11.6 M 8.7,6.2 L 11.5,8.9 L 8.7,11.6"
+        fill="none" stroke="#4A43A8" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <rect x="164" y="38" width="138" height="96" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+      <text x="233" y="57" text-anchor="middle" font-family="Segoe UI" font-size="10" font-weight="600" fill="#64748B">NO-COLOUR SHAPE</text>
+      <svg x="217" y="70" width="32" height="32" viewBox="0 0 16 16" overflow="visible">  <path d="M 4.8,1.4 L 11.2,1.4 L 14.0,4.2 L 14.0,13.2 A 1.3,1.3 0 0 1 12.7,14.5 L 3.3,14.5 A 1.3,1.3 0 0 1 2.0,13.2 L 2.0,4.2 Z"
+        fill="none" stroke="#111827" stroke-width="1.45" stroke-linejoin="round"/>
+  <path d="M 4.5,6.2 L 7.3,8.9 L 4.5,11.6 M 8.7,6.2 L 11.5,8.9 L 8.7,11.6"
+        fill="none" stroke="#111827" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <text x="233" y="122" text-anchor="middle" font-family="Segoe UI" font-size="10" fill="#64748B">Distinct silhouette</text>
+
+      <rect x="16" y="148" width="286" height="54" rx="8" fill="#E8EEF5" stroke="#CBD5E1" stroke-width="1"/>
+      <text x="28" y="164" font-family="Segoe UI" font-size="9.5" font-weight="600" fill="#475569">LIGHT TASKBAR (16 PX &amp; 32 PX)</text>
+      <svg x="36" y="174" width="16" height="16" viewBox="0 0 16 16" overflow="visible">  <path d="M 4.8,1.4 L 11.2,1.4 L 14.0,4.2 L 14.0,13.2 A 1.3,1.3 0 0 1 12.7,14.5 L 3.3,14.5 A 1.3,1.3 0 0 1 2.0,13.2 L 2.0,4.2 Z"
+        fill="none" stroke="#4A43A8" stroke-width="1.45" stroke-linejoin="round"/>
+  <path d="M 4.5,6.2 L 7.3,8.9 L 4.5,11.6 M 8.7,6.2 L 11.5,8.9 L 8.7,11.6"
+        fill="none" stroke="#4A43A8" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <svg x="78" y="166" width="32" height="32" viewBox="0 0 16 16" overflow="visible">  <path d="M 4.8,1.4 L 11.2,1.4 L 14.0,4.2 L 14.0,13.2 A 1.3,1.3 0 0 1 12.7,14.5 L 3.3,14.5 A 1.3,1.3 0 0 1 2.0,13.2 L 2.0,4.2 Z"
+        fill="none" stroke="#4A43A8" stroke-width="1.45" stroke-linejoin="round"/>
+  <path d="M 4.5,6.2 L 7.3,8.9 L 4.5,11.6 M 8.7,6.2 L 11.5,8.9 L 8.7,11.6"
+        fill="none" stroke="#4A43A8" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <text x="288" y="186" text-anchor="end" font-family="Segoe UI" font-size="10.5" fill="#1E293B">10:00 AM</text>
+
+      <rect x="16" y="212" width="286" height="54" rx="8" fill="#1A1F2B" stroke="#334155" stroke-width="1"/>
+      <text x="28" y="228" font-family="Segoe UI" font-size="9.5" font-weight="600" fill="#94A3B8">DARK TASKBAR (16 PX &amp; 32 PX)</text>
+      <svg x="36" y="238" width="16" height="16" viewBox="0 0 16 16" overflow="visible">  <path d="M 4.8,1.4 L 11.2,1.4 L 14.0,4.2 L 14.0,13.2 A 1.3,1.3 0 0 1 12.7,14.5 L 3.3,14.5 A 1.3,1.3 0 0 1 2.0,13.2 L 2.0,4.2 Z"
+        fill="none" stroke="#A59EFF" stroke-width="1.45" stroke-linejoin="round"/>
+  <path d="M 4.5,6.2 L 7.3,8.9 L 4.5,11.6 M 8.7,6.2 L 11.5,8.9 L 8.7,11.6"
+        fill="none" stroke="#A59EFF" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <svg x="78" y="230" width="32" height="32" viewBox="0 0 16 16" overflow="visible">  <path d="M 4.8,1.4 L 11.2,1.4 L 14.0,4.2 L 14.0,13.2 A 1.3,1.3 0 0 1 12.7,14.5 L 3.3,14.5 A 1.3,1.3 0 0 1 2.0,13.2 L 2.0,4.2 Z"
+        fill="none" stroke="#A59EFF" stroke-width="1.45" stroke-linejoin="round"/>
+  <path d="M 4.5,6.2 L 7.3,8.9 L 4.5,11.6 M 8.7,6.2 L 11.5,8.9 L 8.7,11.6"
+        fill="none" stroke="#A59EFF" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <text x="288" y="250" text-anchor="end" font-family="Segoe UI" font-size="10.5" fill="#F1F5F9">10:00 AM</text>
+
+      <text x="16" y="294" font-family="Segoe UI" font-size="11.5" fill="#475569">Outlined tag with double progress chevrons</text>
+    </g>
+    <g transform="translate(692, 48)">
+      <rect width="318" height="328" rx="12" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/>
+      <text x="16" y="24" font-family="Segoe UI" font-size="11" font-weight="700" fill="#334155">PARKED (OFF)</text>
+
+      <rect x="16" y="38" width="136" height="96" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+      <svg x="52" y="54" width="64" height="64" viewBox="0 0 16 16" overflow="visible">  <path d="M 4.8,1.3 L 11.2,1.3 L 13.8,3.9 L 13.8,11.0 A 1.2,1.2 0 0 1 12.6,12.2 L 3.4,12.2 A 1.2,1.2 0 0 1 2.2,11.0 L 2.2,3.9 Z"
+        fill="none" stroke="#0D687D" stroke-width="1.4" stroke-linejoin="round"/>
+  <path d="M 6.0,10.0 L 6.0,4.4 L 8.9,4.4 A 1.65,1.65 0 0 1 8.9,7.7 L 6.0,7.7"
+        fill="none" stroke="#0D687D" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="1.8" y="13.7" width="12.4" height="1.8" rx="0.9" fill="#0D687D"/></svg>
+      <rect x="164" y="38" width="138" height="96" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+      <text x="233" y="57" text-anchor="middle" font-family="Segoe UI" font-size="10" font-weight="600" fill="#64748B">NO-COLOUR SHAPE</text>
+      <svg x="217" y="70" width="32" height="32" viewBox="0 0 16 16" overflow="visible">  <path d="M 4.8,1.3 L 11.2,1.3 L 13.8,3.9 L 13.8,11.0 A 1.2,1.2 0 0 1 12.6,12.2 L 3.4,12.2 A 1.2,1.2 0 0 1 2.2,11.0 L 2.2,3.9 Z"
+        fill="none" stroke="#111827" stroke-width="1.4" stroke-linejoin="round"/>
+  <path d="M 6.0,10.0 L 6.0,4.4 L 8.9,4.4 A 1.65,1.65 0 0 1 8.9,7.7 L 6.0,7.7"
+        fill="none" stroke="#111827" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="1.8" y="13.7" width="12.4" height="1.8" rx="0.9" fill="#111827"/></svg>
+      <text x="233" y="122" text-anchor="middle" font-family="Segoe UI" font-size="10" fill="#64748B">Distinct silhouette</text>
+
+      <rect x="16" y="148" width="286" height="54" rx="8" fill="#E8EEF5" stroke="#CBD5E1" stroke-width="1"/>
+      <text x="28" y="164" font-family="Segoe UI" font-size="9.5" font-weight="600" fill="#475569">LIGHT TASKBAR (16 PX &amp; 32 PX)</text>
+      <svg x="36" y="174" width="16" height="16" viewBox="0 0 16 16" overflow="visible">  <path d="M 4.8,1.3 L 11.2,1.3 L 13.8,3.9 L 13.8,11.0 A 1.2,1.2 0 0 1 12.6,12.2 L 3.4,12.2 A 1.2,1.2 0 0 1 2.2,11.0 L 2.2,3.9 Z"
+        fill="none" stroke="#0D687D" stroke-width="1.4" stroke-linejoin="round"/>
+  <path d="M 6.0,10.0 L 6.0,4.4 L 8.9,4.4 A 1.65,1.65 0 0 1 8.9,7.7 L 6.0,7.7"
+        fill="none" stroke="#0D687D" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="1.8" y="13.7" width="12.4" height="1.8" rx="0.9" fill="#0D687D"/></svg>
+      <svg x="78" y="166" width="32" height="32" viewBox="0 0 16 16" overflow="visible">  <path d="M 4.8,1.3 L 11.2,1.3 L 13.8,3.9 L 13.8,11.0 A 1.2,1.2 0 0 1 12.6,12.2 L 3.4,12.2 A 1.2,1.2 0 0 1 2.2,11.0 L 2.2,3.9 Z"
+        fill="none" stroke="#0D687D" stroke-width="1.4" stroke-linejoin="round"/>
+  <path d="M 6.0,10.0 L 6.0,4.4 L 8.9,4.4 A 1.65,1.65 0 0 1 8.9,7.7 L 6.0,7.7"
+        fill="none" stroke="#0D687D" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="1.8" y="13.7" width="12.4" height="1.8" rx="0.9" fill="#0D687D"/></svg>
+      <text x="288" y="186" text-anchor="end" font-family="Segoe UI" font-size="10.5" fill="#1E293B">10:00 AM</text>
+
+      <rect x="16" y="212" width="286" height="54" rx="8" fill="#1A1F2B" stroke="#334155" stroke-width="1"/>
+      <text x="28" y="228" font-family="Segoe UI" font-size="9.5" font-weight="600" fill="#94A3B8">DARK TASKBAR (16 PX &amp; 32 PX)</text>
+      <svg x="36" y="238" width="16" height="16" viewBox="0 0 16 16" overflow="visible">  <path d="M 4.8,1.3 L 11.2,1.3 L 13.8,3.9 L 13.8,11.0 A 1.2,1.2 0 0 1 12.6,12.2 L 3.4,12.2 A 1.2,1.2 0 0 1 2.2,11.0 L 2.2,3.9 Z"
+        fill="none" stroke="#56CFE8" stroke-width="1.4" stroke-linejoin="round"/>
+  <path d="M 6.0,10.0 L 6.0,4.4 L 8.9,4.4 A 1.65,1.65 0 0 1 8.9,7.7 L 6.0,7.7"
+        fill="none" stroke="#56CFE8" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="1.8" y="13.7" width="12.4" height="1.8" rx="0.9" fill="#56CFE8"/></svg>
+      <svg x="78" y="230" width="32" height="32" viewBox="0 0 16 16" overflow="visible">  <path d="M 4.8,1.3 L 11.2,1.3 L 13.8,3.9 L 13.8,11.0 A 1.2,1.2 0 0 1 12.6,12.2 L 3.4,12.2 A 1.2,1.2 0 0 1 2.2,11.0 L 2.2,3.9 Z"
+        fill="none" stroke="#56CFE8" stroke-width="1.4" stroke-linejoin="round"/>
+  <path d="M 6.0,10.0 L 6.0,4.4 L 8.9,4.4 A 1.65,1.65 0 0 1 8.9,7.7 L 6.0,7.7"
+        fill="none" stroke="#56CFE8" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="1.8" y="13.7" width="12.4" height="1.8" rx="0.9" fill="#56CFE8"/></svg>
+      <text x="288" y="250" text-anchor="end" font-family="Segoe UI" font-size="10.5" fill="#F1F5F9">10:00 AM</text>
+
+      <text x="16" y="294" font-family="Segoe UI" font-size="11.5" fill="#475569">Hollow tag with P resting on solid floor bar</text>
+    </g>
+    <g transform="translate(1026, 48)">
+      <rect width="318" height="328" rx="12" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/>
+      <text x="16" y="24" font-family="Segoe UI" font-size="11" font-weight="700" fill="#334155">ATTENTION (WARNING / ERROR)</text>
+
+      <rect x="16" y="38" width="136" height="96" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+      <svg x="52" y="54" width="64" height="64" viewBox="0 0 16 16" overflow="visible">  <path fill="#B3321D" fill-rule="evenodd" d="
+    M 8,1.2 L 14.8,13.8 A 0.9,0.9 0 0 1 14,15 L 2,15 A 0.9,0.9 0 0 1 1.2,13.8 Z
+    M 7.1,5.2 L 8.9,5.2 L 8.9,10.3 L 7.1,10.3 Z
+    M 8,11.4 A 1.15,1.15 0 1 0 8.01,11.4 Z
+  "/></svg>
+      <rect x="164" y="38" width="138" height="96" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+      <text x="233" y="57" text-anchor="middle" font-family="Segoe UI" font-size="10" font-weight="600" fill="#64748B">NO-COLOUR SHAPE</text>
+      <svg x="217" y="70" width="32" height="32" viewBox="0 0 16 16" overflow="visible">  <path fill="#111827" fill-rule="evenodd" d="
+    M 8,1.2 L 14.8,13.8 A 0.9,0.9 0 0 1 14,15 L 2,15 A 0.9,0.9 0 0 1 1.2,13.8 Z
+    M 7.1,5.2 L 8.9,5.2 L 8.9,10.3 L 7.1,10.3 Z
+    M 8,11.4 A 1.15,1.15 0 1 0 8.01,11.4 Z
+  "/></svg>
+      <text x="233" y="122" text-anchor="middle" font-family="Segoe UI" font-size="10" fill="#64748B">Distinct silhouette</text>
+
+      <rect x="16" y="148" width="286" height="54" rx="8" fill="#E8EEF5" stroke="#CBD5E1" stroke-width="1"/>
+      <text x="28" y="164" font-family="Segoe UI" font-size="9.5" font-weight="600" fill="#475569">LIGHT TASKBAR (16 PX &amp; 32 PX)</text>
+      <svg x="36" y="174" width="16" height="16" viewBox="0 0 16 16" overflow="visible">  <path fill="#B3321D" fill-rule="evenodd" d="
+    M 8,1.2 L 14.8,13.8 A 0.9,0.9 0 0 1 14,15 L 2,15 A 0.9,0.9 0 0 1 1.2,13.8 Z
+    M 7.1,5.2 L 8.9,5.2 L 8.9,10.3 L 7.1,10.3 Z
+    M 8,11.4 A 1.15,1.15 0 1 0 8.01,11.4 Z
+  "/></svg>
+      <svg x="78" y="166" width="32" height="32" viewBox="0 0 16 16" overflow="visible">  <path fill="#B3321D" fill-rule="evenodd" d="
+    M 8,1.2 L 14.8,13.8 A 0.9,0.9 0 0 1 14,15 L 2,15 A 0.9,0.9 0 0 1 1.2,13.8 Z
+    M 7.1,5.2 L 8.9,5.2 L 8.9,10.3 L 7.1,10.3 Z
+    M 8,11.4 A 1.15,1.15 0 1 0 8.01,11.4 Z
+  "/></svg>
+      <text x="288" y="186" text-anchor="end" font-family="Segoe UI" font-size="10.5" fill="#1E293B">10:00 AM</text>
+
+      <rect x="16" y="212" width="286" height="54" rx="8" fill="#1A1F2B" stroke="#334155" stroke-width="1"/>
+      <text x="28" y="228" font-family="Segoe UI" font-size="9.5" font-weight="600" fill="#94A3B8">DARK TASKBAR (16 PX &amp; 32 PX)</text>
+      <svg x="36" y="238" width="16" height="16" viewBox="0 0 16 16" overflow="visible">  <path fill="#FF8A7A" fill-rule="evenodd" d="
+    M 8,1.2 L 14.8,13.8 A 0.9,0.9 0 0 1 14,15 L 2,15 A 0.9,0.9 0 0 1 1.2,13.8 Z
+    M 7.1,5.2 L 8.9,5.2 L 8.9,10.3 L 7.1,10.3 Z
+    M 8,11.4 A 1.15,1.15 0 1 0 8.01,11.4 Z
+  "/></svg>
+      <svg x="78" y="230" width="32" height="32" viewBox="0 0 16 16" overflow="visible">  <path fill="#FF8A7A" fill-rule="evenodd" d="
+    M 8,1.2 L 14.8,13.8 A 0.9,0.9 0 0 1 14,15 L 2,15 A 0.9,0.9 0 0 1 1.2,13.8 Z
+    M 7.1,5.2 L 8.9,5.2 L 8.9,10.3 L 7.1,10.3 Z
+    M 8,11.4 A 1.15,1.15 0 1 0 8.01,11.4 Z
+  "/></svg>
+      <text x="288" y="250" text-anchor="end" font-family="Segoe UI" font-size="10.5" fill="#F1F5F9">10:00 AM</text>
+
+      <text x="16" y="294" font-family="Segoe UI" font-size="11.5" fill="#475569">Bold warning triangle with exclamation</text>
+    </g>
+
+  </g>
+</svg>

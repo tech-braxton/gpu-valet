@@ -3,240 +3,753 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              AutomationProperties.Name="Guided trial">
     <StackPanel>
-        <!-- Error banner -->
-        <Border Style="{StaticResource CardBorderStyle}"
-                BorderBrush="{DynamicResource BadgeErrorFgBrush}"
-                Background="{DynamicResource BadgeErrorBgBrush}"
-                Visibility="{Binding HasErrorBanner, Converter={StaticResource BoolToVis}}">
-            <StackPanel>
-                <TextBlock Text="{Binding ErrorBanner.Title}"
-                           Style="{StaticResource SubheadingTextStyle}"
-                           Foreground="{DynamicResource BadgeErrorFgBrush}" />
-                <TextBlock Text="{Binding ErrorBanner.Detail}"
-                           Style="{StaticResource BodyTextStyle}"
-                           Foreground="{DynamicResource BadgeErrorFgBrush}"
-                           Margin="0,4,0,0" />
-                <TextBlock Text="{Binding ErrorBanner.NextStep}"
-                           Style="{StaticResource BodyTextStyle}"
-                           FontWeight="SemiBold"
-                           Foreground="{DynamicResource BadgeErrorFgBrush}"
-                           Margin="0,4,0,0" />
-            </StackPanel>
+        <!-- Visual 3-step trial progress stepper (present from Readiness through Result) -->
+        <Border Background="{DynamicResource SurfaceCardBrush}"
+                BorderBrush="{DynamicResource BorderSubtleBrush}"
+                BorderThickness="1"
+                CornerRadius="12"
+                Padding="18,13"
+                Margin="0,0,0,14">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Step 1: Readiness -->
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Width="24" Height="24" CornerRadius="12" BorderThickness="1.5">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Background" Value="{DynamicResource SurfaceSubtleBrush}" />
+                                <Setter Property="BorderBrush" Value="{DynamicResource BorderStrongBrush}" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsReadinessStage}" Value="True">
+                                        <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+                                        <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsReadinessCompleted}" Value="True">
+                                        <Setter Property="Background" Value="{DynamicResource BadgeParkedBgBrush}" />
+                                        <Setter Property="BorderBrush" Value="{DynamicResource BadgeParkedFgBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <Grid>
+                            <TextBlock Text="1"
+                                       FontSize="11.5"
+                                       FontWeight="Bold"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
+                                       Visibility="{Binding IsReadinessCompleted, Converter={StaticResource InverseBoolToVis}}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Foreground" Value="{DynamicResource InkSecondaryBrush}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsReadinessStage}" Value="True">
+                                                <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <Path Data="M 4,8.2 L 7,11.2 L 12.2,5.2"
+                                  Width="14"
+                                  Height="14"
+                                  Stretch="Uniform"
+                                  Stroke="{DynamicResource BadgeParkedFgBrush}"
+                                  StrokeThickness="2"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
+                                  StrokeLineJoin="Round"
+                                  HorizontalAlignment="Center"
+                                  VerticalAlignment="Center"
+                                  Visibility="{Binding IsReadinessCompleted, Converter={StaticResource BoolToVis}}" />
+                        </Grid>
+                    </Border>
+                    <TextBlock Text="Readiness"
+                               Margin="8,0,0,0"
+                               FontSize="12.5"
+                               VerticalAlignment="Center">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Foreground" Value="{DynamicResource InkSecondaryBrush}" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsReadinessStage}" Value="True">
+                                        <Setter Property="Foreground" Value="{DynamicResource InkPrimaryBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </StackPanel>
+
+                <!-- Connector 1-2 -->
+                <Border Grid.Column="1" Height="2" CornerRadius="1" Margin="12,0" VerticalAlignment="Center">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Setter Property="Background" Value="{DynamicResource BorderSubtleBrush}" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsReadinessCompleted}" Value="True">
+                                    <Setter Property="Background" Value="{DynamicResource BadgeParkedFgBrush}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                </Border>
+
+                <!-- Step 2: Consent -->
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Width="24" Height="24" CornerRadius="12" BorderThickness="1.5">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Background" Value="{DynamicResource SurfaceSubtleBrush}" />
+                                <Setter Property="BorderBrush" Value="{DynamicResource BorderStrongBrush}" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsConsentStage}" Value="True">
+                                        <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+                                        <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsConsentCompleted}" Value="True">
+                                        <Setter Property="Background" Value="{DynamicResource BadgeParkedBgBrush}" />
+                                        <Setter Property="BorderBrush" Value="{DynamicResource BadgeParkedFgBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <Grid>
+                            <TextBlock Text="2"
+                                       FontSize="11.5"
+                                       FontWeight="Bold"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
+                                       Visibility="{Binding IsConsentCompleted, Converter={StaticResource InverseBoolToVis}}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Foreground" Value="{DynamicResource InkSecondaryBrush}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsConsentStage}" Value="True">
+                                                <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <Path Data="M 4,8.2 L 7,11.2 L 12.2,5.2"
+                                  Width="14"
+                                  Height="14"
+                                  Stretch="Uniform"
+                                  Stroke="{DynamicResource BadgeParkedFgBrush}"
+                                  StrokeThickness="2"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
+                                  StrokeLineJoin="Round"
+                                  HorizontalAlignment="Center"
+                                  VerticalAlignment="Center"
+                                  Visibility="{Binding IsConsentCompleted, Converter={StaticResource BoolToVis}}" />
+                        </Grid>
+                    </Border>
+                    <TextBlock Text="Consent"
+                               Margin="8,0,0,0"
+                               FontSize="12.5"
+                               VerticalAlignment="Center">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Foreground" Value="{DynamicResource InkSecondaryBrush}" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsConsentStage}" Value="True">
+                                        <Setter Property="Foreground" Value="{DynamicResource InkPrimaryBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </StackPanel>
+
+                <!-- Connector 2-3 -->
+                <Border Grid.Column="3" Height="2" CornerRadius="1" Margin="12,0" VerticalAlignment="Center">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Setter Property="Background" Value="{DynamicResource BorderSubtleBrush}" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsConsentCompleted}" Value="True">
+                                    <Setter Property="Background" Value="{DynamicResource BadgeParkedFgBrush}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                </Border>
+
+                <!-- Step 3: Trial & Result -->
+                <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Width="24" Height="24" CornerRadius="12" BorderThickness="1.5">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Background" Value="{DynamicResource SurfaceSubtleBrush}" />
+                                <Setter Property="BorderBrush" Value="{DynamicResource BorderStrongBrush}" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsProgressStage}" Value="True">
+                                        <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+                                        <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsProgressCompleted}" Value="True">
+                                        <Setter Property="Background" Value="{DynamicResource BadgeParkedBgBrush}" />
+                                        <Setter Property="BorderBrush" Value="{DynamicResource BadgeParkedFgBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <Grid>
+                            <TextBlock Text="3"
+                                       FontSize="11.5"
+                                       FontWeight="Bold"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
+                                       Visibility="{Binding IsProgressCompleted, Converter={StaticResource InverseBoolToVis}}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Foreground" Value="{DynamicResource InkSecondaryBrush}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsProgressStage}" Value="True">
+                                                <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <Path Data="M 4,8.2 L 7,11.2 L 12.2,5.2"
+                                  Width="14"
+                                  Height="14"
+                                  Stretch="Uniform"
+                                  Stroke="{DynamicResource BadgeParkedFgBrush}"
+                                  StrokeThickness="2"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
+                                  StrokeLineJoin="Round"
+                                  HorizontalAlignment="Center"
+                                  VerticalAlignment="Center"
+                                  Visibility="{Binding IsProgressCompleted, Converter={StaticResource BoolToVis}}" />
+                        </Grid>
+                    </Border>
+                    <TextBlock Text="Trial"
+                               Margin="8,0,0,0"
+                               FontSize="12.5"
+                               VerticalAlignment="Center">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Foreground" Value="{DynamicResource InkSecondaryBrush}" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsProgressStage}" Value="True">
+                                        <Setter Property="Foreground" Value="{DynamicResource InkPrimaryBrush}" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsResultStage}" Value="True">
+                                        <Setter Property="Foreground" Value="{DynamicResource InkPrimaryBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </StackPanel>
+            </Grid>
         </Border>
 
-        <!-- STAGE 1: READINESS -->
-        <StackPanel Visibility="{Binding IsReadinessStage, Converter={StaticResource BoolToVis}}">
-            <Border Style="{StaticResource CardBorderStyle}">
-                <StackPanel>
-                    <TextBlock Text="Step 1 of 3: Check readiness"
-                               Style="{StaticResource MutedTextStyle}" />
-                    <TextBlock Text="Test whether parking works on this laptop"
-                               Style="{StaticResource HeadingTextStyle}"
+        <!-- Error banner -->
+        <Border Tag="{Binding ErrorBanner.Badge}"
+                Style="{StaticResource SemanticSurfaceBorderStyle}"
+                CornerRadius="11"
+                Margin="0,0,0,14"
+                Visibility="{Binding HasErrorBanner, Converter={StaticResource BoolToVis}}">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Border Grid.Column="0"
+                        Width="3.5"
+                        Margin="10,12,0,12"
+                        CornerRadius="2"
+                        Tag="{Binding ErrorBanner.Badge}"
+                        Style="{StaticResource SemanticAccentStripStyle}" />
+                <StackPanel Grid.Column="1" Margin="14,13,16,13">
+                    <TextBlock Text="{Binding ErrorBanner.Title}"
+                               Tag="{Binding ErrorBanner.Badge}"
+                               Style="{StaticResource SemanticTextStyle}"
+                               FontSize="14"
+                               FontWeight="SemiBold"
+                               TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding ErrorBanner.Detail}"
+                               Tag="{Binding ErrorBanner.Badge}"
+                               Style="{StaticResource SemanticTextStyle}"
+                               FontSize="13"
+                               LineHeight="19"
+                               TextWrapping="Wrap"
                                Margin="0,4,0,0" />
-                    <TextBlock Text="The trial takes about 6 minutes on battery. GPU Valet measures normal battery draw, parks the NVIDIA GPU, measures again, and always brings the GPU back at the end."
-                               Style="{StaticResource BodyTextStyle}"
-                               Margin="0,8,0,0" />
-
-                    <!-- Firmware pre-check (advice only) -->
-                    <Border Style="{StaticResource SubtlePanelStyle}" Margin="0,12,0,0">
-                        <StackPanel>
-                            <TextBlock Text="{Binding FirmwareMessage.Title}"
-                                       Style="{StaticResource SubheadingTextStyle}" />
-                            <TextBlock Text="{Binding FirmwareMessage.Detail}"
-                                       Style="{StaticResource MutedTextStyle}"
-                                       Margin="0,4,0,0" />
-                            <TextBlock Text="{Binding FirmwareMessage.NextStep}"
-                                       Style="{StaticResource BodyTextStyle}"
-                                       Margin="0,4,0,0" />
-                        </StackPanel>
-                    </Border>
-
-                    <!-- Readiness items -->
-                    <ItemsControl ItemsSource="{Binding ReadinessItems}"
-                                  Margin="0,12,0,0"
-                                  AutomationProperties.Name="Trial readiness checklist">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Border Style="{StaticResource SubtlePanelStyle}" Margin="0,0,0,8">
-                                    <StackPanel>
-                                        <TextBlock Text="{Binding SeverityLabel}"
-                                                   Style="{StaticResource MutedTextStyle}"
-                                                   FontWeight="SemiBold" />
-                                        <TextBlock Text="{Binding Title}"
-                                                   Style="{StaticResource SubheadingTextStyle}"
-                                                   Margin="0,2,0,0" />
-                                        <TextBlock Text="{Binding Detail}"
-                                                   Style="{StaticResource MutedTextStyle}"
-                                                   Margin="0,4,0,0" />
-                                        <TextBlock Text="{Binding NextStep}"
-                                                   Style="{StaticResource BodyTextStyle}"
-                                                   Margin="0,4,0,0" />
-                                    </StackPanel>
-                                </Border>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-
-                    <Border Style="{StaticResource SubtlePanelStyle}"
-                            Margin="0,8,0,0"
-                            Visibility="{Binding ShowNoBlockersNote, Converter={StaticResource BoolToVis}}">
-                        <TextBlock Text="Everything looks ready for the trial."
-                                   Style="{StaticResource SubheadingTextStyle}" />
-                    </Border>
-
-                    <WrapPanel Margin="0,14,0,0">
-                        <Button Content="Continue to consent"
-                                Style="{StaticResource PrimaryButtonStyle}"
-                                Command="{Binding ContinueToConsentCommand}"
-                                IsDefault="False"
-                                Margin="0,0,8,8"
-                                AutomationProperties.Name="Continue to consent" />
-                        <Button Content="Refresh check"
-                                Style="{StaticResource SecondaryButtonStyle}"
-                                Command="{Binding RefreshReadinessCommand}"
-                                Margin="0,0,8,8"
-                                AutomationProperties.Name="Refresh readiness check" />
-                        <Button Content="Apps using GPU"
-                                Style="{StaticResource SecondaryButtonStyle}"
-                                Command="{Binding OpenGpuUsersCommand}"
-                                Visibility="{Binding HasAppsUsingGpu, Converter={StaticResource BoolToVis}}"
-                                Margin="0,0,8,8"
-                                AutomationProperties.Name="Open apps using GPU" />
-                    </WrapPanel>
+                    <TextBlock Text="{Binding ErrorBanner.NextStep}"
+                               Tag="{Binding ErrorBanner.Badge}"
+                               Style="{StaticResource SemanticTextStyle}"
+                               FontSize="13"
+                               FontWeight="SemiBold"
+                               LineHeight="19"
+                               TextWrapping="Wrap"
+                               Margin="0,4,0,0" />
                 </StackPanel>
-            </Border>
-        </StackPanel>
+            </Grid>
+        </Border>
 
-        <!-- STAGE 2: CONSENT -->
-        <StackPanel Visibility="{Binding IsConsentStage, Converter={StaticResource BoolToVis}}">
-            <Border Style="{StaticResource CardBorderStyle}">
-                <StackPanel>
-                    <TextBlock Text="Step 2 of 3: Before you start"
-                               Style="{StaticResource MutedTextStyle}" />
-                    <TextBlock Text="Read and agree before starting the trial"
-                               Style="{StaticResource HeadingTextStyle}"
-                               Margin="0,4,0,10" />
+        <!-- Animated stage container (motion stops completely during measurement or when Windows disables animations) -->
+        <Grid x:Name="StageHost">
+            <Grid.RenderTransform>
+                <TranslateTransform x:Name="StageSlideTransform" Y="0" />
+            </Grid.RenderTransform>
 
-                    <ItemsControl ItemsSource="{Binding ConsentPoints}"
-                                  AutomationProperties.Name="Trial consent points">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Border Style="{StaticResource SubtlePanelStyle}" Margin="0,0,0,8">
-                                    <TextBlock Text="{Binding}"
-                                               Style="{StaticResource BodyTextStyle}" />
-                                </Border>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-
-                    <CheckBox x:Name="ConsentCheckBox"
-                              IsChecked="{Binding ConsentAccepted, Mode=TwoWay}"
-                              Margin="0,10,0,14"
-                              Foreground="{DynamicResource InkPrimaryBrush}"
-                              FocusVisualStyle="{StaticResource KeyboardFocusStyle}"
-                              AutomationProperties.Name="I have read every point, saved my work, and agree to start the trial">
-                        <TextBlock Text="I have read every point above, saved my work, and agree to start the 6-minute trial."
+            <!-- STAGE 1: READINESS -->
+            <StackPanel Visibility="{Binding IsReadinessStage, Converter={StaticResource BoolToVis}}">
+                <Border Style="{StaticResource CardBorderStyle}">
+                    <StackPanel>
+                        <TextBlock Text="Test whether parking works on this laptop"
+                                   Style="{StaticResource HeroHeadingTextStyle}" />
+                        <TextBlock Text="The trial takes about 6 minutes on battery. GPU Valet measures normal battery draw, parks the NVIDIA GPU, measures again, and always brings the GPU back at the end."
                                    Style="{StaticResource BodyTextStyle}"
-                                   FontWeight="SemiBold" />
-                    </CheckBox>
+                                   Margin="0,8,0,0" />
 
-                    <!-- Continue / Start trial button is explicitly NOT default -->
-                    <WrapPanel>
-                        <Button x:Name="StartTrialButton"
-                                Content="Start 6-minute trial"
-                                Style="{StaticResource PrimaryButtonStyle}"
-                                Command="{Binding StartTrialCommand}"
-                                IsDefault="False"
-                                Margin="0,0,8,8"
-                                AutomationProperties.Name="Start 6-minute trial" />
-                        <Button Content="Back"
-                                Style="{StaticResource SecondaryButtonStyle}"
-                                Command="{Binding BackToReadinessCommand}"
-                                Margin="0,0,8,8"
-                                AutomationProperties.Name="Back to readiness check" />
-                    </WrapPanel>
-                </StackPanel>
-            </Border>
-        </StackPanel>
+                        <!-- Firmware pre-check (distinct calm advisory card with icon) -->
+                        <Border Tag="{Binding FirmwareBadge}"
+                                Style="{StaticResource SemanticSurfaceBorderStyle}"
+                                CornerRadius="10"
+                                Padding="14,12"
+                                Margin="0,14,0,0">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Path Grid.Column="0"
+                                      Width="16"
+                                      Height="16"
+                                      Tag="{Binding FirmwareBadge}"
+                                      Style="{StaticResource SemanticGlyphPathStyle}"
+                                      Data="{Binding FirmwareBadge, Converter={StaticResource BadgeGeometry}, ConverterParameter=Outcome}"
+                                      Margin="0,2,11,0"
+                                      VerticalAlignment="Top" />
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock Text="{Binding FirmwareMessage.Title}"
+                                               Tag="{Binding FirmwareBadge}"
+                                               Style="{StaticResource SemanticTextStyle}"
+                                               FontSize="13.5"
+                                               FontWeight="SemiBold"
+                                               TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding FirmwareMessage.Detail}"
+                                               Style="{StaticResource MutedTextStyle}"
+                                               Margin="0,3,0,0" />
+                                    <TextBlock Text="{Binding FirmwareMessage.NextStep}"
+                                               Style="{StaticResource BodyTextStyle}"
+                                               FontWeight="Medium"
+                                               Margin="0,4,0,0" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
 
-        <!-- STAGE 3: PROGRESS (No animations during measurement) -->
-        <StackPanel Visibility="{Binding IsProgressStage, Converter={StaticResource BoolToVis}}">
-            <Border Style="{StaticResource CardBorderStyle}">
-                <StackPanel>
-                    <TextBlock Text="Step 3 of 3: Trial running"
-                               Style="{StaticResource MutedTextStyle}" />
-                    <TextBlock Text="{Binding StepText}"
-                               Style="{StaticResource HeadingTextStyle}"
-                               Margin="0,4,0,0"
-                               AutomationProperties.LiveSetting="Polite" />
-                    <TextBlock Text="{Binding TimeLeftText}"
-                               Style="{StaticResource SubheadingTextStyle}"
-                               Margin="0,6,0,0"
-                               Visibility="{Binding TimeLeftText, Converter={StaticResource StringNotEmptyToVis}}" />
+                        <!-- Readiness items (distinct left bar + semantic severity pill) -->
+                        <ItemsControl ItemsSource="{Binding ReadinessItems}"
+                                      Margin="0,14,0,0"
+                                      AutomationProperties.Name="Trial readiness checklist">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="{DynamicResource SurfaceSubtleBrush}"
+                                            BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="9"
+                                            Margin="0,0,0,10">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Grid.Column="0"
+                                                    Width="3.5"
+                                                    Margin="10,11,0,11"
+                                                    CornerRadius="2"
+                                                    Tag="{Binding Badge}"
+                                                    Style="{StaticResource SemanticAccentStripStyle}" />
+                                            <StackPanel Grid.Column="1" Margin="12,11,14,12">
+                                                <Border Tag="{Binding Badge}"
+                                                        Style="{StaticResource SemanticSurfaceBorderStyle}"
+                                                        CornerRadius="8"
+                                                        Padding="8,2"
+                                                        HorizontalAlignment="Left"
+                                                        Margin="0,0,0,6">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <Path Width="10"
+                                                              Height="10"
+                                                              Tag="{Binding Badge}"
+                                                              Style="{StaticResource SemanticGlyphPathStyle}"
+                                                              Data="{Binding Badge, Converter={StaticResource BadgeGeometry}}"
+                                                              Margin="0,0,5,0"
+                                                              VerticalAlignment="Center" />
+                                                        <TextBlock Text="{Binding SeverityLabel}"
+                                                                   Tag="{Binding Badge}"
+                                                                   Style="{StaticResource SemanticTextStyle}"
+                                                                   FontSize="11"
+                                                                   FontWeight="SemiBold" />
+                                                    </StackPanel>
+                                                </Border>
+                                                <TextBlock Text="{Binding Title}"
+                                                           Style="{StaticResource SubheadingTextStyle}" />
+                                                <TextBlock Text="{Binding Detail}"
+                                                           Style="{StaticResource MutedTextStyle}"
+                                                           Margin="0,4,0,0" />
+                                                <TextBlock Text="{Binding NextStep}"
+                                                           Style="{StaticResource BodyTextStyle}"
+                                                           FontWeight="Medium"
+                                                           Margin="0,5,0,0" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
 
-                    <!-- Static non-animated determinate progress bar -->
-                    <ProgressBar Minimum="0"
-                                 Maximum="100"
-                                 Value="{Binding StepProgressPercent, Mode=OneWay}"
-                                 IsIndeterminate="False"
-                                 Height="10"
-                                 Margin="0,14,0,12"
-                                 Foreground="{DynamicResource AccentBrush}"
-                                 Background="{DynamicResource SurfaceSubtleBrush}"
-                                 BorderBrush="{DynamicResource BorderSubtleBrush}"
-                                 AutomationProperties.Name="Trial progress" />
+                        <!-- Ready banner when no blockers exist -->
+                        <Border Background="{DynamicResource BadgeParkedBgBrush}"
+                                BorderBrush="{DynamicResource BadgeParkedBorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="9"
+                                Padding="14,11"
+                                Margin="0,4,0,0"
+                                Visibility="{Binding ShowNoBlockersNote, Converter={StaticResource BoolToVis}}">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Data="M 3,8.5 L 6.8,12.2 L 13,4.8"
+                                      Width="15"
+                                      Height="15"
+                                      Stretch="Uniform"
+                                      Stroke="{DynamicResource BadgeParkedFgBrush}"
+                                      StrokeThickness="2.1"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      StrokeLineJoin="Round"
+                                      Margin="0,0,9,0"
+                                      VerticalAlignment="Center" />
+                                <TextBlock Text="Everything looks ready for the trial."
+                                           Foreground="{DynamicResource BadgeParkedFgBrush}"
+                                           FontSize="13.5"
+                                           FontWeight="SemiBold"
+                                           VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Border>
 
-                    <Border Style="{StaticResource SubtlePanelStyle}"
-                            Visibility="{Binding IsMeasuring, Converter={StaticResource BoolToVis}}">
-                        <TextBlock Text="Measuring battery draw right now. Keep the laptop on battery and avoid opening apps. GPU Valet is keeping the screen awake and has paused animations so the reading stays accurate."
-                                   Style="{StaticResource BodyTextStyle}" />
-                    </Border>
+                        <Border Height="1"
+                                Background="{DynamicResource BorderSubtleBrush}"
+                                Margin="0,16,0,14" />
 
-                    <TextBlock Text="Closing this window hides it to the tray; the trial continues in the background service and always brings your GPU back."
-                               Style="{StaticResource MutedTextStyle}"
-                               Margin="0,10,0,14" />
+                        <WrapPanel Margin="0,0,0,-8">
+                            <Button Content="Continue to consent"
+                                    Style="{StaticResource PrimaryButtonStyle}"
+                                    Command="{Binding ContinueToConsentCommand}"
+                                    IsDefault="False"
+                                    Margin="0,0,10,8"
+                                    AutomationProperties.Name="Continue to consent" />
+                            <Button Content="Refresh check"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    Command="{Binding RefreshReadinessCommand}"
+                                    Margin="0,0,10,8"
+                                    AutomationProperties.Name="Refresh readiness check" />
+                            <Button Content="Apps using GPU"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    Command="{Binding OpenGpuUsersCommand}"
+                                    Visibility="{Binding HasAppsUsingGpu, Converter={StaticResource BoolToVis}}"
+                                    Margin="0,0,10,8"
+                                    AutomationProperties.Name="Open apps using GPU" />
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
 
-                    <Button Content="Cancel trial and bring GPU back"
-                            Style="{StaticResource SecondaryButtonStyle}"
-                            Command="{Binding CancelTrialCommand}"
-                            HorizontalAlignment="Left"
-                            AutomationProperties.Name="Cancel trial and bring GPU back" />
-                </StackPanel>
-            </Border>
-        </StackPanel>
+            <!-- STAGE 2: CONSENT (verbatim contract points in a calm numbered inset panel) -->
+            <StackPanel Visibility="{Binding IsConsentStage, Converter={StaticResource BoolToVis}}">
+                <Border Style="{StaticResource CardBorderStyle}">
+                    <StackPanel>
+                        <TextBlock Text="Read and agree before starting the trial"
+                                   Style="{StaticResource HeroHeadingTextStyle}"
+                                   Margin="0,0,0,14" />
 
-        <!-- STAGE 4: RESULT -->
-        <StackPanel Visibility="{Binding IsResultStage, Converter={StaticResource BoolToVis}}">
-            <Border Style="{StaticResource CardBorderStyle}">
-                <StackPanel>
-                    <TextBlock Text="Trial finished"
-                               Style="{StaticResource MutedTextStyle}" />
-                    <TextBlock Text="{Binding VerdictMessage.Title}"
-                               Style="{StaticResource HeadingTextStyle}"
-                               Margin="0,4,0,0"
-                               AutomationProperties.LiveSetting="Polite" />
-                    <TextBlock Text="{Binding VerdictMessage.Detail}"
-                               Style="{StaticResource BodyTextStyle}"
-                               Margin="0,8,0,0" />
-                    <TextBlock Text="{Binding VerdictMessage.NextStep}"
-                               Style="{StaticResource SubheadingTextStyle}"
-                               Margin="0,8,0,14" />
+                        <!-- Single clean inset panel containing numbered verbatim consent points (zero stray divider at top or bottom) -->
+                        <Border Background="{DynamicResource SurfaceSubtleBrush}"
+                                BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                BorderThickness="1"
+                                CornerRadius="10"
+                                Padding="16,12,16,12">
+                            <ItemsControl ItemsSource="{Binding ConsentPoints}"
+                                          AlternationCount="20"
+                                          AutomationProperties.Name="Trial consent points">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border BorderBrush="{DynamicResource BorderSubtleBrush}">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="BorderThickness" Value="0,1,0,0" />
+                                                    <Setter Property="Padding" Value="0,10,0,0" />
+                                                    <Setter Property="Margin" Value="0,10,0,0" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding RelativeSource={RelativeSource Mode=TemplatedParent}, Path=(ItemsControl.AlternationIndex)}" Value="0">
+                                                            <Setter Property="BorderThickness" Value="0" />
+                                                            <Setter Property="Padding" Value="0" />
+                                                            <Setter Property="Margin" Value="0" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <Border Grid.Column="0"
+                                                        Width="22"
+                                                        Height="22"
+                                                        CornerRadius="11"
+                                                        Background="{DynamicResource SurfaceCardBrush}"
+                                                        BorderBrush="{DynamicResource BorderStrongBrush}"
+                                                        BorderThickness="1"
+                                                        VerticalAlignment="Top"
+                                                        Margin="0,1,12,0">
+                                                    <TextBlock Text="{Binding RelativeSource={RelativeSource Mode=TemplatedParent}, Path=(ItemsControl.AlternationIndex), Converter={StaticResource OneBasedIndex}}"
+                                                               Foreground="{DynamicResource InkPrimaryBrush}"
+                                                               FontSize="11.5"
+                                                               FontWeight="SemiBold"
+                                                               HorizontalAlignment="Center"
+                                                               VerticalAlignment="Center" />
+                                                </Border>
+                                                <TextBlock Grid.Column="1"
+                                                           Text="{Binding}"
+                                                           Style="{StaticResource BodyTextStyle}"
+                                                           VerticalAlignment="Center" />
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Border>
 
-                    <WrapPanel>
-                        <Button Content="Done"
-                                Style="{StaticResource PrimaryButtonStyle}"
-                                Command="{Binding FinishCommand}"
-                                IsDefault="False"
-                                Margin="0,0,8,8"
-                                AutomationProperties.Name="Finish trial and return to overview" />
-                        <Button Content="Share compatibility report"
-                                Style="{StaticResource SecondaryButtonStyle}"
-                                Command="{Binding OpenCompatibilityReportCommand}"
-                                Margin="0,0,8,8"
-                                AutomationProperties.Name="Open compatibility report in Help" />
-                    </WrapPanel>
-                </StackPanel>
-            </Border>
-        </StackPanel>
+                        <!-- Confirmation checkbox container -->
+                        <Border CornerRadius="9"
+                                Padding="14,12"
+                                Margin="0,14,0,16"
+                                BorderThickness="1">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Background" Value="{DynamicResource SurfaceSubtleBrush}" />
+                                    <Setter Property="BorderBrush" Value="{DynamicResource BorderStrongBrush}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding ConsentAccepted}" Value="True">
+                                            <Setter Property="Background" Value="{DynamicResource AccentSoftBgBrush}" />
+                                            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <CheckBox x:Name="ConsentCheckBox"
+                                      Style="{StaticResource ModernCheckBoxStyle}"
+                                      IsChecked="{Binding ConsentAccepted, Mode=TwoWay}"
+                                      AutomationProperties.Name="I have read every point, saved my work, and agree to start the trial">
+                                <TextBlock Text="I have read every point above, saved my work, and agree to start the 6-minute trial."
+                                           Style="{StaticResource BodyTextStyle}"
+                                           FontWeight="SemiBold" />
+                            </CheckBox>
+                        </Border>
+
+                        <!-- Start trial button is explicitly NOT default -->
+                        <WrapPanel Margin="0,0,0,-8">
+                            <Button x:Name="StartTrialButton"
+                                    Content="Start 6-minute trial"
+                                    Style="{StaticResource PrimaryButtonStyle}"
+                                    Command="{Binding StartTrialCommand}"
+                                    IsDefault="False"
+                                    Margin="0,0,10,8"
+                                    AutomationProperties.Name="Start 6-minute trial" />
+                            <Button Content="Back"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    Command="{Binding BackToReadinessCommand}"
+                                    Margin="0,0,10,8"
+                                    AutomationProperties.Name="Back to readiness check" />
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <!-- STAGE 3: PROGRESS (Zero animations during measurement) -->
+            <StackPanel Visibility="{Binding IsProgressStage, Converter={StaticResource BoolToVis}}">
+                <Border Background="{DynamicResource SurfaceCardBrush}"
+                        BorderBrush="{DynamicResource BorderSubtleBrush}"
+                        BorderThickness="1"
+                        CornerRadius="12"
+                        Margin="0,0,0,14">
+                    <StackPanel>
+                        <Border Height="3.5"
+                                Margin="20,0,20,0"
+                                CornerRadius="0,0,3,3"
+                                Background="{DynamicResource BadgeBusyFgBrush}" />
+                        <StackPanel Margin="20,18,20,20">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border Grid.Column="0"
+                                        Width="44"
+                                        Height="44"
+                                        CornerRadius="11"
+                                        Background="{DynamicResource BadgeBusyBgBrush}"
+                                        BorderBrush="{DynamicResource BadgeBusyBorderBrush}"
+                                        BorderThickness="1"
+                                        VerticalAlignment="Top"
+                                        Margin="0,2,14,0">
+                                    <Path Width="20"
+                                          Height="20"
+                                          Fill="{DynamicResource BadgeBusyFgBrush}"
+                                          Stretch="Uniform"
+                                          Data="M 2.0,3.6 L 7.6,8.0 L 2.0,12.4 L 2.0,9.8 L 4.4,8.0 L 2.0,6.2 Z M 8.0,3.6 L 13.6,8.0 L 8.0,12.4 L 8.0,9.8 L 10.4,8.0 L 8.0,6.2 Z"
+                                          HorizontalAlignment="Center"
+                                          VerticalAlignment="Center" />
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding StepText}"
+                                               Style="{StaticResource HeroHeadingTextStyle}"
+                                               AutomationProperties.LiveSetting="Polite" />
+                                    <Border Background="{DynamicResource BadgeBusyBgBrush}"
+                                            BorderBrush="{DynamicResource BadgeBusyBorderBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="10"
+                                            Padding="10,3"
+                                            HorizontalAlignment="Left"
+                                            Margin="0,8,0,0"
+                                            Visibility="{Binding TimeLeftText, Converter={StaticResource StringNotEmptyToVis}}">
+                                        <TextBlock Text="{Binding TimeLeftText}"
+                                                   Foreground="{DynamicResource BadgeBusyFgBrush}"
+                                                   FontSize="12"
+                                                   FontWeight="SemiBold" />
+                                    </Border>
+                                </StackPanel>
+                            </Grid>
+
+                            <!-- Static non-animated determinate rounded progress bar -->
+                            <ProgressBar Style="{StaticResource StaticProgressBarStyle}"
+                                         Minimum="0"
+                                         Maximum="100"
+                                         Value="{Binding StepProgressPercent, Mode=OneWay}"
+                                         IsIndeterminate="False"
+                                         Margin="0,18,0,16"
+                                         AutomationProperties.Name="Trial progress" />
+
+                            <Border Style="{StaticResource SubtlePanelStyle}"
+                                    Padding="16,13"
+                                    Visibility="{Binding IsMeasuring, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="Measuring battery draw right now. Keep the laptop on battery and avoid opening apps. GPU Valet is keeping the screen awake and has paused animations so the reading stays accurate."
+                                           Style="{StaticResource BodyTextStyle}" />
+                            </Border>
+
+                            <TextBlock Text="Closing this window hides it to the tray; the trial continues in the background service and always brings your GPU back."
+                                       Style="{StaticResource MutedTextStyle}"
+                                       Margin="0,14,0,0" />
+
+                            <Border Height="1"
+                                    Background="{DynamicResource BorderSubtleBrush}"
+                                    Margin="0,16,0,14" />
+
+                            <Button Content="Cancel trial and bring GPU back"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    Command="{Binding CancelTrialCommand}"
+                                    HorizontalAlignment="Left"
+                                    AutomationProperties.Name="Cancel trial and bring GPU back" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <!-- STAGE 4: RESULT -->
+            <StackPanel Visibility="{Binding IsResultStage, Converter={StaticResource BoolToVis}}">
+                <Border Background="{DynamicResource SurfaceCardBrush}"
+                        BorderBrush="{DynamicResource BorderSubtleBrush}"
+                        BorderThickness="1"
+                        CornerRadius="12"
+                        Margin="0,0,0,14">
+                    <StackPanel>
+                        <Border Height="3.5"
+                                Margin="20,0,20,0"
+                                CornerRadius="0,0,3,3"
+                                Tag="{Binding VerdictBadge}"
+                                Style="{StaticResource SemanticAccentStripStyle}" />
+                        <StackPanel Margin="20,18,20,20">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border Grid.Column="0"
+                                        Width="46"
+                                        Height="46"
+                                        CornerRadius="12"
+                                        Tag="{Binding VerdictBadge}"
+                                        Style="{StaticResource SemanticSurfaceBorderStyle}"
+                                        VerticalAlignment="Top"
+                                        Margin="0,2,14,0">
+                                    <Path Width="22"
+                                          Height="22"
+                                          Tag="{Binding VerdictBadge}"
+                                          Style="{StaticResource SemanticGlyphPathStyle}"
+                                          Data="{Binding VerdictBadge, Converter={StaticResource BadgeGeometry}, ConverterParameter=Outcome}"
+                                          HorizontalAlignment="Center"
+                                          VerticalAlignment="Center" />
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <TextBlock Text="Trial finished"
+                                               Style="{StaticResource CaptionTextStyle}"
+                                               FontWeight="SemiBold"
+                                               Margin="0,0,0,3" />
+                                    <TextBlock Text="{Binding VerdictMessage.Title}"
+                                               Style="{StaticResource HeroHeadingTextStyle}"
+                                               AutomationProperties.LiveSetting="Polite" />
+                                </StackPanel>
+                            </Grid>
+
+                            <TextBlock Text="{Binding VerdictMessage.Detail}"
+                                       Style="{StaticResource BodyTextStyle}"
+                                       Margin="0,14,0,0" />
+
+                            <Border Style="{StaticResource SubtlePanelStyle}"
+                                    Padding="14,12"
+                                    Margin="0,14,0,0">
+                                <TextBlock Text="{Binding VerdictMessage.NextStep}"
+                                           Style="{StaticResource SubheadingTextStyle}" />
+                            </Border>
+
+                            <Border Height="1"
+                                    Background="{DynamicResource BorderSubtleBrush}"
+                                    Margin="0,16,0,14" />
+
+                            <WrapPanel Margin="0,0,0,-8">
+                                <Button Content="Done"
+                                        Style="{StaticResource PrimaryButtonStyle}"
+                                        Command="{Binding FinishCommand}"
+                                        IsDefault="False"
+                                        MinWidth="112"
+                                        Margin="0,0,10,8"
+                                        AutomationProperties.Name="Finish trial and return to overview" />
+                                <Button Content="Share compatibility report"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        Command="{Binding OpenCompatibilityReportCommand}"
+                                        Margin="0,0,10,8"
+                                        AutomationProperties.Name="Open compatibility report in Help" />
+                            </WrapPanel>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </Grid>
     </StackPanel>
 </UserControl>

@@ -114,6 +114,39 @@ public class CopyAndVocabularyTests
     }
 
     [TestMethod]
+    public void RestartPendingNoticeAllowsContinuingAndBlockingSeverityPausesSwitches()
+    {
+        var noticeWithDevice = AppCopy.ForReadiness(new ReadinessItem(
+            ReadinessCode.RestartPending,
+            Severity.Notice,
+            "NVIDIA GeForce RTX 4070 Laptop GPU"));
+        AssertValidCopy(noticeWithDevice, "RestartPending Notice with subject");
+        StringAssert.Contains(noticeWithDevice.Title, "suggests a restart");
+        StringAssert.Contains(noticeWithDevice.Title, "NVIDIA GeForce RTX 4070 Laptop GPU");
+        StringAssert.Contains(noticeWithDevice.Detail.ToLowerInvariant(), "go on");
+        Assert.IsFalse(
+            noticeWithDevice.Detail.IndexOf("paused", StringComparison.OrdinalIgnoreCase) >= 0,
+            "RestartPending Notice must not claim driver switches are paused.");
+        StringAssert.Contains(noticeWithDevice.NextStep, "Restart");
+        StringAssert.Contains(noticeWithDevice.NextStep, "Start menu");
+
+        var noticeNoDevice = AppCopy.ForReadiness(new ReadinessItem(ReadinessCode.RestartPending, Severity.Notice));
+        AssertValidCopy(noticeNoDevice, "RestartPending Notice without subject");
+        StringAssert.Contains(noticeNoDevice.Title, "suggests a restart");
+        Assert.IsFalse(noticeNoDevice.Title.Contains("("), "Without a device subject there should be no empty parentheses.");
+
+        foreach (var blockingSeverity in new[] { Severity.BlocksParking, Severity.BlocksTrial })
+        {
+            var blocking = AppCopy.ForReadiness(new ReadinessItem(ReadinessCode.RestartPending, blockingSeverity, "NVIDIA GPU"));
+            AssertValidCopy(blocking, $"RestartPending {blockingSeverity}");
+            Assert.AreEqual("Windows has a restart pending.", blocking.Title);
+            StringAssert.Contains(blocking.Detail, "Driver switches are paused until Windows restarts");
+            StringAssert.Contains(blocking.Detail, "Fast Startup");
+            StringAssert.Contains(blocking.NextStep, "Restart in the Start menu");
+        }
+    }
+
+    [TestMethod]
     public void TrialVerdictRefusalFailedAndReplacedExitDoNotMakeFalseClaims()
     {
         foreach (TrialVerdict verdict in new[] { TrialVerdict.Works, TrialVerdict.DoesNotWork, TrialVerdict.Unclear, TrialVerdict.NoAnswer })
@@ -242,7 +275,10 @@ public class CopyAndVocabularyTests
             if (r != Refusal.None) AddMessage(texts, AppCopy.ForRefusal(r));
 
         foreach (ReadinessCode c in Enum.GetValues(typeof(ReadinessCode)))
+        {
             AddMessage(texts, AppCopy.ForReadiness(new ReadinessItem(c, Severity.BlocksParking)));
+            AddMessage(texts, AppCopy.ForReadiness(new ReadinessItem(c, Severity.Notice, "NVIDIA GPU")));
+        }
 
         foreach (FirmwareHint h in Enum.GetValues(typeof(FirmwareHint)))
             AddMessage(texts, AppCopy.ForFirmwareHint(h));

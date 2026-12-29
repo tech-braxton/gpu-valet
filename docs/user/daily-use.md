@@ -7,6 +7,8 @@ Open GPU Valet from the Start menu or the notification area icon.
 - Select **Park GPU** to park the NVIDIA GPU when you are on battery and do not need it.
 - Select **Bring back GPU** whenever you want to play a game, use GPU acceleration, or plug in a display wired to the NVIDIA GPU.
 
+![GPU Valet Overview screen while the NVIDIA GPU is parked and off](images/overview-parked.png)
+
 ### What the parked states mean
 
 GPU Valet only reports what Windows confirms:
@@ -25,6 +27,8 @@ If apps are still using the NVIDIA GPU, GPU Valet will refuse to park.
 4. If an app does not close normally, GPU Valet warns you that **unsaved work can be lost** before offering to force-close it, with **Keep apps open** highlighted.
 
 Windows system processes are shown for information only and cannot be closed from GPU Valet.
+
+![Apps using GPU screen showing selectable apps, non-closable system processes, and the Keep apps open warning](images/gpu-users.png)
 
 ## Notification area icon
 

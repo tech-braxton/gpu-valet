@@ -3,237 +3,149 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:views="clr-namespace:GpuValet.App.Views"
         Title="GPU Valet"
-        Width="560"
-        Height="680"
+        Width="580"
+        Height="560"
         MinWidth="400"
         MinHeight="460"
         WindowStartupLocation="CenterScreen"
         Background="{DynamicResource SurfaceCanvasBrush}"
         Foreground="{DynamicResource InkPrimaryBrush}"
         FontFamily="Segoe UI"
+        TextOptions.TextFormattingMode="Display"
         UseLayoutRounding="True"
         SnapsToDevicePixels="True"
         PreviewKeyDown="OnPreviewKeyDown">
     <Grid x:Name="RootLayout" Background="{DynamicResource SurfaceCanvasBrush}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- Header -->
+        <!-- Unified calm header and navigation chrome -->
         <Border Grid.Row="0"
                 Background="{DynamicResource SurfaceCardBrush}"
                 BorderBrush="{DynamicResource BorderSubtleBrush}"
-                BorderThickness="0,0,0,1"
-                Padding="18,14">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
+                BorderThickness="0,0,0,1">
+            <StackPanel>
+                <!-- Brand title + status badge row -->
+                <Grid Margin="20,14,20,6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
 
-                <!-- Original app mark and title -->
-                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Border Width="28"
-                            Height="28"
-                            CornerRadius="7"
-                            Background="{DynamicResource AccentBrush}"
-                            Margin="0,0,10,0">
-                        <TextBlock Text="P"
-                                   Foreground="{DynamicResource AccentTextBrush}"
-                                   FontSize="15"
-                                   FontWeight="Bold"
-                                   HorizontalAlignment="Center"
-                                   VerticalAlignment="Center" />
-                    </Border>
-                    <TextBlock Text="GPU Valet"
-                               FontSize="17"
-                               FontWeight="SemiBold"
-                               Foreground="{DynamicResource InkPrimaryBrush}"
-                               VerticalAlignment="Center" />
-                </StackPanel>
-
-                <!-- Status pill (geometric glyph + text, never colour alone) -->
-                <Border Grid.Column="1"
-                        CornerRadius="14"
-                        Padding="11,5"
-                        BorderThickness="1"
-                        BorderBrush="{DynamicResource BorderSubtleBrush}"
-                        VerticalAlignment="Center"
-                        Margin="10,0,0,0"
-                        AutomationProperties.Name="{Binding StatusBadgeLabel}">
-                    <Border.Style>
-                        <Style TargetType="Border">
-                            <Setter Property="Background" Value="{DynamicResource BadgeNormalBgBrush}" />
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding StatusBadge}" Value="ParkedOff">
-                                    <Setter Property="Background" Value="{DynamicResource BadgeParkedBgBrush}" />
-                                </DataTrigger>
-                                <DataTrigger Binding="{Binding StatusBadge}" Value="TurningOff">
-                                    <Setter Property="Background" Value="{DynamicResource BadgeTurningOffBgBrush}" />
-                                </DataTrigger>
-                                <DataTrigger Binding="{Binding StatusBadge}" Value="Busy">
-                                    <Setter Property="Background" Value="{DynamicResource BadgeBusyBgBrush}" />
-                                </DataTrigger>
-                                <DataTrigger Binding="{Binding StatusBadge}" Value="Warning">
-                                    <Setter Property="Background" Value="{DynamicResource BadgeWarningBgBrush}" />
-                                </DataTrigger>
-                                <DataTrigger Binding="{Binding StatusBadge}" Value="Error">
-                                    <Setter Property="Background" Value="{DynamicResource BadgeErrorBgBrush}" />
-                                </DataTrigger>
-                                <DataTrigger Binding="{Binding StatusBadge}" Value="Disconnected">
-                                    <Setter Property="Background" Value="{DynamicResource BadgeDisconnectedBgBrush}" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Border.Style>
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Path Width="14"
-                              Height="14"
-                              Stretch="Uniform"
-                              Data="{Binding StatusBadge, Converter={StaticResource BadgeGeometry}}"
-                              StrokeThickness="1.8"
-                              Margin="0,0,6,0"
-                              VerticalAlignment="Center">
-                            <Path.Style>
-                                <Style TargetType="Path">
-                                    <Setter Property="Fill" Value="{DynamicResource BadgeNormalFgBrush}" />
-                                    <Setter Property="Stroke" Value="{DynamicResource BadgeNormalFgBrush}" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding StatusBadge}" Value="ParkedOff">
-                                            <Setter Property="Fill" Value="{DynamicResource BadgeParkedFgBrush}" />
-                                            <Setter Property="Stroke" Value="{DynamicResource BadgeParkedFgBrush}" />
-                                        </DataTrigger>
-                                        <DataTrigger Binding="{Binding StatusBadge}" Value="TurningOff">
-                                            <Setter Property="Fill" Value="{DynamicResource BadgeTurningOffFgBrush}" />
-                                            <Setter Property="Stroke" Value="{DynamicResource BadgeTurningOffFgBrush}" />
-                                        </DataTrigger>
-                                        <DataTrigger Binding="{Binding StatusBadge}" Value="Busy">
-                                            <Setter Property="Fill" Value="{DynamicResource BadgeBusyFgBrush}" />
-                                            <Setter Property="Stroke" Value="{DynamicResource BadgeBusyFgBrush}" />
-                                        </DataTrigger>
-                                        <DataTrigger Binding="{Binding StatusBadge}" Value="Warning">
-                                            <Setter Property="Fill" Value="{DynamicResource BadgeWarningFgBrush}" />
-                                            <Setter Property="Stroke" Value="{DynamicResource BadgeWarningFgBrush}" />
-                                        </DataTrigger>
-                                        <DataTrigger Binding="{Binding StatusBadge}" Value="Error">
-                                            <Setter Property="Fill" Value="{DynamicResource BadgeErrorFgBrush}" />
-                                            <Setter Property="Stroke" Value="{DynamicResource BadgeErrorFgBrush}" />
-                                        </DataTrigger>
-                                        <DataTrigger Binding="{Binding StatusBadge}" Value="Disconnected">
-                                            <Setter Property="Fill" Value="{DynamicResource BadgeDisconnectedFgBrush}" />
-                                            <Setter Property="Stroke" Value="{DynamicResource BadgeDisconnectedFgBrush}" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Path.Style>
-                        </Path>
-                        <TextBlock Text="{Binding StatusBadgeLabel}"
-                                   FontSize="12.5"
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                        <views:BrandMark Width="30"
+                                         Height="30"
+                                         ShowKeyRing="False"
+                                         Margin="0,0,10,0"
+                                         VerticalAlignment="Center" />
+                        <TextBlock Text="GPU Valet"
+                                   FontSize="16.5"
                                    FontWeight="SemiBold"
-                                   VerticalAlignment="Center">
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock">
-                                    <Setter Property="Foreground" Value="{DynamicResource BadgeNormalFgBrush}" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding StatusBadge}" Value="ParkedOff">
-                                            <Setter Property="Foreground" Value="{DynamicResource BadgeParkedFgBrush}" />
-                                        </DataTrigger>
-                                        <DataTrigger Binding="{Binding StatusBadge}" Value="TurningOff">
-                                            <Setter Property="Foreground" Value="{DynamicResource BadgeTurningOffFgBrush}" />
-                                        </DataTrigger>
-                                        <DataTrigger Binding="{Binding StatusBadge}" Value="Busy">
-                                            <Setter Property="Foreground" Value="{DynamicResource BadgeBusyFgBrush}" />
-                                        </DataTrigger>
-                                        <DataTrigger Binding="{Binding StatusBadge}" Value="Warning">
-                                            <Setter Property="Foreground" Value="{DynamicResource BadgeWarningFgBrush}" />
-                                        </DataTrigger>
-                                        <DataTrigger Binding="{Binding StatusBadge}" Value="Error">
-                                            <Setter Property="Foreground" Value="{DynamicResource BadgeErrorFgBrush}" />
-                                        </DataTrigger>
-                                        <DataTrigger Binding="{Binding StatusBadge}" Value="Disconnected">
-                                            <Setter Property="Foreground" Value="{DynamicResource BadgeDisconnectedFgBrush}" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
+                                   Foreground="{DynamicResource InkPrimaryBrush}"
+                                   VerticalAlignment="Center" />
                     </StackPanel>
-                </Border>
-            </Grid>
-        </Border>
 
-        <!-- Calm top navigation -->
-        <Border Grid.Row="1"
-                Background="{DynamicResource SurfaceCardBrush}"
-                BorderBrush="{DynamicResource BorderSubtleBrush}"
-                BorderThickness="0,0,0,1"
-                Padding="12,0">
-            <WrapPanel Orientation="Horizontal">
-                <Button Content="Overview"
-                        Command="{Binding ShowOverviewCommand}"
-                        AutomationProperties.Name="Overview tab">
-                    <Button.Style>
-                        <Style TargetType="Button" BasedOn="{StaticResource NavButtonStyle}">
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding IsOverviewPage}" Value="True">
-                                    <Setter Property="Tag" Value="Active" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Button.Style>
-                </Button>
-                <Button Content="Trial"
-                        Command="{Binding OpenTrialCommand}"
-                        AutomationProperties.Name="Guided trial tab">
-                    <Button.Style>
-                        <Style TargetType="Button" BasedOn="{StaticResource NavButtonStyle}">
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding IsTrialPage}" Value="True">
-                                    <Setter Property="Tag" Value="Active" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Button.Style>
-                </Button>
-                <Button Content="Apps using GPU"
-                        Command="{Binding OpenGpuUsersCommand}"
-                        Visibility="{Binding ShowGpuUsersAndReadinessActions, Converter={StaticResource BoolToVis}}"
-                        AutomationProperties.Name="Apps using GPU tab">
-                    <Button.Style>
-                        <Style TargetType="Button" BasedOn="{StaticResource NavButtonStyle}">
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding IsGpuUsersPage}" Value="True">
-                                    <Setter Property="Tag" Value="Active" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Button.Style>
-                </Button>
-                <Button Content="Help"
-                        Command="{Binding OpenHelpCommand}"
-                        AutomationProperties.Name="Help and recovery tab">
-                    <Button.Style>
-                        <Style TargetType="Button" BasedOn="{StaticResource NavButtonStyle}">
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding IsHelpPage}" Value="True">
-                                    <Setter Property="Tag" Value="Active" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Button.Style>
-                </Button>
-            </WrapPanel>
+                    <!-- Status badge pill (geometric glyph + text, semantic tint & border) -->
+                    <Border x:Name="HeaderStatusBadge"
+                            Grid.Column="1"
+                            Tag="{Binding StatusBadge}"
+                            Style="{StaticResource SemanticSurfaceBorderStyle}"
+                            CornerRadius="13"
+                            Padding="11,5"
+                            VerticalAlignment="Center"
+                            Margin="12,0,0,0"
+                            AutomationProperties.Name="{Binding StatusBadgeLabel}">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Path Width="13"
+                                  Height="13"
+                                  Tag="{Binding StatusBadge}"
+                                  Style="{StaticResource SemanticGlyphPathStyle}"
+                                  Data="{Binding StatusBadge, Converter={StaticResource BadgeGeometry}}"
+                                  Margin="0,0,7,0"
+                                  VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding StatusBadgeLabel}"
+                                       Tag="{Binding StatusBadge}"
+                                       Style="{StaticResource SemanticTextStyle}"
+                                       FontSize="12"
+                                       FontWeight="SemiBold"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+
+                <!-- Calm tab navigation -->
+                <WrapPanel Orientation="Horizontal" Margin="14,0,14,0">
+                    <Button Content="Overview"
+                            Command="{Binding ShowOverviewCommand}"
+                            AutomationProperties.Name="Overview tab">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource NavButtonStyle}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsOverviewPage}" Value="True">
+                                        <Setter Property="Tag" Value="Active" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <Button Content="Trial"
+                            Command="{Binding OpenTrialCommand}"
+                            AutomationProperties.Name="Guided trial tab">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource NavButtonStyle}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsTrialPage}" Value="True">
+                                        <Setter Property="Tag" Value="Active" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <Button Content="Apps using GPU"
+                            Command="{Binding OpenGpuUsersCommand}"
+                            Visibility="{Binding ShowGpuUsersAndReadinessActions, Converter={StaticResource BoolToVis}}"
+                            AutomationProperties.Name="Apps using GPU tab">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource NavButtonStyle}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsGpuUsersPage}" Value="True">
+                                        <Setter Property="Tag" Value="Active" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <Button Content="Help"
+                            Command="{Binding OpenHelpCommand}"
+                            AutomationProperties.Name="Help and recovery tab">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource NavButtonStyle}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsHelpPage}" Value="True">
+                                        <Setter Property="Tag" Value="Active" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                </WrapPanel>
+            </StackPanel>
         </Border>
 
         <!-- Scrollable page area (keeps 100%-300% scaling completely usable) -->
-        <ScrollViewer Grid.Row="2"
+        <ScrollViewer x:Name="MainScrollViewer"
+                      Grid.Row="1"
                       VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled"
-                      Padding="16,14"
+                      Padding="20,18,20,8"
                       Focusable="False">
-            <Grid>
+            <Grid x:Name="PageHost">
+                <Grid.RenderTransform>
+                    <TranslateTransform x:Name="PageSlideTransform" Y="0" />
+                </Grid.RenderTransform>
                 <views:OverviewView Visibility="{Binding IsOverviewPage, Converter={StaticResource BoolToVis}}" />
                 <views:TrialWizardView DataContext="{Binding Trial}"
                                        Visibility="{Binding DataContext.IsTrialPage, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
@@ -243,5 +155,24 @@
                                 Visibility="{Binding DataContext.IsHelpPage, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
             </Grid>
         </ScrollViewer>
+
+        <!-- Quiet bottom footer strip to anchor short pages cleanly -->
+        <Border Grid.Row="2"
+                Background="{DynamicResource SurfaceFooterBrush}"
+                BorderBrush="{DynamicResource BorderSubtleBrush}"
+                BorderThickness="0,1,0,0"
+                Padding="20,8">
+            <DockPanel LastChildFill="False">
+                <TextBlock DockPanel.Dock="Left"
+                           Text="{Binding AppVersion, StringFormat=GPU Valet {0}}"
+                           Style="{StaticResource CaptionTextStyle}"
+                           VerticalAlignment="Center" />
+                <TextBlock DockPanel.Dock="Right"
+                           Text="Press Esc for Overview"
+                           Style="{StaticResource CaptionTextStyle}"
+                           Visibility="{Binding IsOverviewPage, Converter={StaticResource InverseBoolToVis}}"
+                           VerticalAlignment="Center" />
+            </DockPanel>
+        </Border>
     </Grid>
 </Window>

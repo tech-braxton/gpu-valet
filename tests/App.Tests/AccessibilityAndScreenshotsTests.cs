@@ -2,14 +2,17 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using GpuValet.App.Copy;
 using GpuValet.App.Protocol;
 using GpuValet.App.Theming;
+using GpuValet.App.Tray;
 using GpuValet.App.ViewModels;
 using GpuValet.App.Views;
 using GpuValet.Contracts;
@@ -100,6 +103,197 @@ public class AccessibilityAndScreenshotsTests
     }
 
     [TestMethod]
+    public void AllThemeTextContrastPairsMeetAtLeastFourPointFiveToOne()
+    {
+        var pairs = new (string Fg, string Bg)[]
+        {
+            ("InkPrimaryBrush", "SurfaceCanvasBrush"),
+            ("InkPrimaryBrush", "SurfaceCardBrush"),
+            ("InkPrimaryBrush", "SurfaceSubtleBrush"),
+            ("InkPrimaryBrush", "SurfaceInputBrush"),
+            ("InkPrimaryBrush", "SecondaryButtonBgBrush"),
+            ("InkSecondaryBrush", "SurfaceCanvasBrush"),
+            ("InkSecondaryBrush", "SurfaceCardBrush"),
+            ("InkSecondaryBrush", "SurfaceSubtleBrush"),
+            ("InkSecondaryBrush", "SurfaceFooterBrush"),
+            ("AccentTextBrush", "AccentBrush"),
+            ("AccentTextBrush", "AccentHoverBrush"),
+            ("DisabledButtonFgBrush", "DisabledButtonBgBrush"),
+            ("BadgeNormalFgBrush", "BadgeNormalBgBrush"),
+            ("BadgeParkedFgBrush", "BadgeParkedBgBrush"),
+            ("BadgeTurningOffFgBrush", "BadgeTurningOffBgBrush"),
+            ("BadgeBusyFgBrush", "BadgeBusyBgBrush"),
+            ("BadgeWarningFgBrush", "BadgeWarningBgBrush"),
+            ("BadgeErrorFgBrush", "BadgeErrorBgBrush"),
+            ("BadgeDisconnectedFgBrush", "BadgeDisconnectedBgBrush"),
+        };
+
+        StaRunner.Run(() =>
+        {
+            foreach (var mode in new[] { AppThemeMode.Light, AppThemeMode.Dark, AppThemeMode.HighContrast })
+            {
+                var dict = new ResourceDictionary();
+                ThemeManager.Apply(dict, mode, useSystemHighContrastColors: false);
+                foreach (var (fgKey, bgKey) in pairs)
+                {
+                    var fg = ((SolidColorBrush)dict[fgKey]).Color;
+                    var bg = ((SolidColorBrush)dict[bgKey]).Color;
+                    var ratio = ContrastRatio(fg, bg);
+                    Assert.IsTrue(
+                        ratio >= 4.5,
+                        $"Theme {mode}: {fgKey} ({fg}) on {bgKey} ({bg}) has contrast {ratio:0.00}:1 (< 4.5:1).");
+                }
+            }
+        });
+    }
+
+    [TestMethod]
+    public void MotionStopsDuringTrialMeasurementAndWhenWindowsAnimationsAreOff()
+    {
+        try
+        {
+            MotionHelper.SystemAnimationsOverride = () => true;
+            Assert.IsTrue(MotionHelper.ShouldAnimate(animationsAllowedByState: true));
+            Assert.IsFalse(MotionHelper.ShouldAnimate(animationsAllowedByState: false));
+
+            MotionHelper.SystemAnimationsOverride = () => false;
+            Assert.IsFalse(MotionHelper.ShouldAnimate(animationsAllowedByState: true));
+            Assert.IsFalse(MotionHelper.ShouldAnimate(animationsAllowedByState: false));
+        }
+        finally
+        {
+            MotionHelper.SystemAnimationsOverride = null;
+        }
+    }
+
+    [TestMethod]
+    public void EmbeddedAppIconContainsAllEightRequiredSizesAndLoadsOnMainWindow()
+    {
+        var expectedSizes = new[] { 16, 20, 24, 32, 40, 48, 64, 256 };
+        var assembly = typeof(MainWindow).Assembly;
+        using var stream = assembly.GetManifestResourceStream("GpuValet.App.Assets.GpuValet.ico");
+        Assert.IsNotNull(stream, "GpuValet.ico must be embedded in GpuValet.exe.");
+
+        var decoder = new IconBitmapDecoder(stream!, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+        var actualSizes = decoder.Frames.Select(f => f.PixelWidth).OrderBy(s => s).ToArray();
+        CollectionAssert.AreEqual(expectedSizes, actualSizes, "GpuValet.ico must contain 16, 20, 24, 32, 40, 48, 64 and 256 px frames.");
+        Assert.IsTrue(decoder.Frames.All(f => f.PixelWidth == f.PixelHeight), "All icon frames must be square.");
+
+        StaRunner.Run(() =>
+        {
+            var client = new StubServiceClient();
+            using var vm = new MainViewModel(client, new StubScreenAwakeController(), new StubProcessCloser(), new StubExternalLauncher(), dispatch: a => a());
+            var window = new MainWindow(vm, hasTrayIcon: false);
+            try
+            {
+                Assert.IsNotNull(window.Icon, "MainWindow must load the embedded Valet Tag window icon.");
+            }
+            finally
+            {
+                window.CloseWithoutQuestions();
+            }
+        });
+    }
+
+    [TestMethod]
+    public void TrayIconsRenderDistinctNonColourSilhouettesAcrossLightDarkAndScaling()
+    {
+        var states = (StatusBadgeKind[])Enum.GetValues(typeof(StatusBadgeKind));
+        var sizes = new[] { 16, 24, 32, 48 };
+        var themes = new[] { TaskbarTheme.Light, TaskbarTheme.Dark, TaskbarTheme.HighContrast };
+
+        foreach (var size in sizes)
+        {
+            foreach (var theme in themes)
+            {
+                var masks = new Dictionary<StatusBadgeKind, bool[]>();
+                foreach (var state in states)
+                {
+                    using var bmp = TrayIconFactory.RenderBitmap(state, size, theme);
+                    Assert.AreEqual(size, bmp.Width);
+                    Assert.AreEqual(size, bmp.Height);
+
+                    var mask = new bool[size * size];
+                    var opaqueCount = 0;
+                    for (var y = 0; y < size; y++)
+                    {
+                        for (var x = 0; x < size; x++)
+                        {
+                            var px = bmp.GetPixel(x, y);
+                            var lit = px.A >= 96;
+                            mask[(y * size) + x] = lit;
+                            if (lit) opaqueCount++;
+                        }
+                    }
+
+                    Assert.IsTrue(opaqueCount >= size, $"Tray icon {state} at {size}px ({theme}) rendered nearly empty.");
+                    masks[state] = mask;
+                }
+
+                // Every state pair must differ visibly by shape/fill alone (without relying on colour).
+                for (var i = 0; i < states.Length; i++)
+                {
+                    for (var j = i + 1; j < states.Length; j++)
+                    {
+                        var a = masks[states[i]];
+                        var b = masks[states[j]];
+                        var diff = 0;
+                        for (var k = 0; k < a.Length; k++)
+                        {
+                            // For filled states with cutouts (ParkedOff, Error), alpha is solid across the tag while
+                            // interior luminance carries the cutout glyph; check full grayscale contrast below too.
+                            if (a[k] != b[k]) diff++;
+                        }
+
+                        using var bmpA = TrayIconFactory.RenderBitmap(states[i], size, theme);
+                        using var bmpB = TrayIconFactory.RenderBitmap(states[j], size, theme);
+                        var lumaDiff = 0;
+                        for (var y = 0; y < size; y++)
+                        {
+                            for (var x = 0; x < size; x++)
+                            {
+                                var pa = bmpA.GetPixel(x, y);
+                                var pb = bmpB.GetPixel(x, y);
+                                var la = pa.A < 64 ? -1 : ((pa.R * 299) + (pa.G * 587) + (pa.B * 114)) / 1000;
+                                var lb = pb.A < 64 ? -1 : ((pb.R * 299) + (pb.G * 587) + (pb.B * 114)) / 1000;
+                                if ((la < 0) != (lb < 0) || Math.Abs(la - lb) > 45)
+                                {
+                                    lumaDiff++;
+                                }
+                            }
+                        }
+
+                        var threshold = Math.Max(4, (size * size) / 36);
+                        Assert.IsTrue(
+                            Math.Max(diff, lumaDiff) >= threshold,
+                            $"Tray icons {states[i]} and {states[j]} at {size}px ({theme}) are too similar without colour (alphaDiff={diff}, lumaDiff={lumaDiff}).");
+                    }
+                }
+            }
+        }
+    }
+
+    private static double ContrastRatio(Color a, Color b)
+    {
+        var l1 = RelativeLuminance(a);
+        var l2 = RelativeLuminance(b);
+        var lighter = Math.Max(l1, l2);
+        var darker = Math.Min(l1, l2);
+        return (lighter + 0.05) / (darker + 0.05);
+    }
+
+    private static double RelativeLuminance(Color c)
+    {
+        static double Linear(byte channel)
+        {
+            var s = channel / 255.0;
+            return s <= 0.03928 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4);
+        }
+
+        return (0.2126 * Linear(c.R)) + (0.7152 * Linear(c.G)) + (0.0722 * Linear(c.B));
+    }
+
+    [TestMethod]
     public void RendersEveryScreenInLightDarkAndHighContrastAt100And200Percent()
     {
         var outDir = ResolveScreenshotOutputDirectory();
@@ -107,21 +301,21 @@ public class AccessibilityAndScreenshotsTests
 
         var screens = new (string Name, Action<MainViewModel> Configure, int Height)[]
         {
-            ("main-first-run", ConfigureOverviewFirstRun, 760),
-            ("main-normal", ConfigureOverviewReady, 700),
-            ("main-parked-off", ConfigureOverviewParkedOff, 680),
-            ("main-parked-turning-off", ConfigureOverviewParkedTurningOff, 680),
-            ("main-driver-missing", ConfigureOverviewOriginalDriverMissing, 700),
-            ("main-replaced", ConfigureOverviewReplaced, 700),
-            ("main-update-finished", ConfigureOverviewUpdateFinished, 780),
-            ("main-restart-needed", ConfigureOverviewRestartNeeded, 680),
-            ("main-disconnected", ConfigureOverviewDisconnected, 660),
-            ("trial-readiness", ConfigureTrialReadiness, 780),
-            ("trial-consent-local", vm => ConfigureTrialConsent(vm, SigningRoute.LocalCertificate), 840),
-            ("trial-progress", ConfigureTrialProgress, 680),
-            ("trial-result", ConfigureTrialResult, 660),
-            ("gpu-users", ConfigureGpuUsers, 780),
-            ("help-recovery", ConfigureHelp, 1080),
+            ("main-first-run", ConfigureOverviewFirstRun, 980),
+            ("main-normal", ConfigureOverviewReady, 590),
+            ("main-parked-off", ConfigureOverviewParkedOff, 590),
+            ("main-parked-turning-off", ConfigureOverviewParkedTurningOff, 590),
+            ("main-driver-missing", ConfigureOverviewOriginalDriverMissing, 660),
+            ("main-replaced", ConfigureOverviewReplaced, 660),
+            ("main-update-finished", ConfigureOverviewUpdateFinished, 590),
+            ("main-restart-needed", ConfigureOverviewRestartNeeded, 660),
+            ("main-disconnected", ConfigureOverviewDisconnected, 560),
+            ("trial-readiness", ConfigureTrialReadiness, 820),
+            ("trial-consent-local", vm => ConfigureTrialConsent(vm, SigningRoute.LocalCertificate), 880),
+            ("trial-progress", ConfigureTrialProgress, 580),
+            ("trial-result", ConfigureTrialResult, 540),
+            ("gpu-users", ConfigureGpuUsers, 760),
+            ("help-recovery", ConfigureHelp, 1340),
         };
 
         var themes = new (string Label, AppThemeMode Mode)[]
@@ -151,10 +345,10 @@ public class AccessibilityAndScreenshotsTests
                     var window = new MainWindow(vm, hasTrayIcon: false);
                     try
                     {
-                        var root = PrepareForRender(window, theme.Mode, 560, screen.Height);
+                        var root = PrepareForRender(window, theme.Mode, 580, screen.Height);
                         foreach (var scale in scales)
                         {
-                            var pixelWidth = 560 * scale.Multiplier;
+                            var pixelWidth = 580 * scale.Multiplier;
                             var pixelHeight = screen.Height * scale.Multiplier;
                             var rtb = new RenderTargetBitmap(pixelWidth, pixelHeight, scale.Dpi, scale.Dpi, PixelFormats.Pbgra32);
                             rtb.Render(root);

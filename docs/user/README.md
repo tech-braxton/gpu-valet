@@ -4,6 +4,8 @@ GPU Valet parks a laptop's NVIDIA GPU so it stops drawing power on battery, and 
 
 It is built for **Windows 11 (64-bit) laptops with one NVIDIA GPU** and an integrated graphics chip that runs the built-in screen.
 
+![GPU Valet main window showing a parked NVIDIA GPU and live battery draw](images/overview-parked.png)
+
 ## Guides
 
 1. [Install GPU Valet](install.md)

@@ -115,6 +115,116 @@ public class BehaviorAndSafetyTests
     }
 
     [TestMethod]
+    public void ReconnectShowsOperationInterruptedDuringOutageOnceAndHidesOlderOutcome()
+    {
+        var nowUtc = new DateTime(2026, 12, 28, 19, 0, 0, DateTimeKind.Utc);
+        var client = new StubServiceClient();
+        using var vm = new MainViewModel(
+            client,
+            new StubScreenAwakeController(),
+            new StubProcessCloser(),
+            new StubExternalLauncher(),
+            dispatch: a => a(),
+            utcNow: () => nowUtc);
+
+        // Initial startup: even if the app sees Disconnected before its first connection, an existing failure stays hidden.
+        client.EmitConnectionState(ServiceConnectionState.Disconnected);
+        nowUtc = nowUtc.AddSeconds(2);
+        client.EmitStatus(new Status
+        {
+            State = ServiceState.Normal,
+            TrialPassed = true,
+            LastOperation = OperationKind.Park,
+            LastOutcome = Outcome.Interrupted,
+            LastFinished = nowUtc,
+            ServiceVersion = "0.1.0-test",
+        });
+        Assert.IsFalse(vm.HasAlertBanner, "Initial connection at startup must not show a previous failure.");
+
+        // Lose connection while open, then reconnect with an OLD failure from before the disconnect -> stays hidden.
+        var oldFinished = nowUtc.AddMinutes(-10);
+        nowUtc = nowUtc.AddSeconds(30);
+        client.EmitConnectionState(ServiceConnectionState.Disconnected);
+        nowUtc = nowUtc.AddSeconds(4);
+        client.EmitStatus(new Status
+        {
+            State = ServiceState.Normal,
+            TrialPassed = true,
+            LastOperation = OperationKind.Park,
+            LastOutcome = Outcome.Failed,
+            LastFinished = oldFinished,
+            ServiceVersion = "0.1.0-test",
+        });
+        Assert.IsFalse(vm.HasAlertBanner, "An outcome finished before the connection was lost must stay hidden.");
+
+        // A switch is running when the service restarts. Connection drops at disconnectTime, then retries emit
+        // Disconnected again later; the earliest disconnect timestamp must be kept so LastFinished >= disconnectTime shows once.
+        nowUtc = nowUtc.AddSeconds(10);
+        client.EmitStatus(new Status
+        {
+            State = ServiceState.Parking,
+            Operation = OperationKind.Park,
+            Step = OperationStep.SwappingDriver,
+            TrialPassed = true,
+            ServiceVersion = "0.1.0-test",
+        });
+
+        nowUtc = nowUtc.AddSeconds(5);
+        var disconnectTime = nowUtc;
+        client.EmitConnectionState(ServiceConnectionState.Disconnected);
+
+        nowUtc = disconnectTime.AddSeconds(5);
+        client.EmitConnectionState(ServiceConnectionState.Disconnected);
+
+        var interruptedAt = disconnectTime.AddSeconds(3);
+        nowUtc = disconnectTime.AddSeconds(6);
+        client.EmitStatus(new Status
+        {
+            State = ServiceState.Normal,
+            TrialPassed = true,
+            LastOperation = OperationKind.Park,
+            LastOutcome = Outcome.Interrupted,
+            LastFinished = interruptedAt,
+            ServiceVersion = "0.1.0-test",
+        });
+
+        Assert.IsTrue(vm.HasAlertBanner, "A switch cut short while the app was open must be shown once after reconnect.");
+        StringAssert.Contains(vm.AlertBanner!.Title.ToLowerInvariant(), "interrupted");
+
+        // Dismiss and confirm neither later status ticks nor another reconnect re-show the same interrupted result.
+        vm.DismissAlertCommand.Execute(null);
+        Assert.IsFalse(vm.HasAlertBanner);
+
+        nowUtc = nowUtc.AddSeconds(5);
+        client.EmitStatus(new Status
+        {
+            State = ServiceState.Normal,
+            TrialPassed = true,
+            LastOperation = OperationKind.Park,
+            LastOutcome = Outcome.Interrupted,
+            LastFinished = interruptedAt,
+            OnCharger = false,
+            Watts = 14.1,
+            ServiceVersion = "0.1.0-test",
+        });
+        Assert.IsFalse(vm.HasAlertBanner, "Dismissed interrupted banner must not reappear on later ticks.");
+
+        nowUtc = nowUtc.AddSeconds(30);
+        client.EmitConnectionState(ServiceConnectionState.Disconnected);
+        nowUtc = nowUtc.AddSeconds(3);
+        client.EmitStatus(new Status
+        {
+            State = ServiceState.Normal,
+            TrialPassed = true,
+            LastOperation = OperationKind.Park,
+            LastOutcome = Outcome.Interrupted,
+            LastFinished = interruptedAt,
+            ServiceVersion = "0.1.0-test",
+        });
+        Assert.IsFalse(vm.HasAlertBanner, "An already-seen interrupted result must not reappear on a later reconnect.");
+    }
+
+    [TestMethod]
     public void ReadinessRefreshesWhenReturningToNormalOrTrialPassesAndHidesWhileParked()
     {
         var (vm, client, _, _, _) = CreateVm();

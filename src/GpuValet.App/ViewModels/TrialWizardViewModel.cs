@@ -119,6 +119,9 @@ public sealed class TrialWizardViewModel : ObservableObject
                 OnPropertyChanged(nameof(IsConsentStage));
                 OnPropertyChanged(nameof(IsProgressStage));
                 OnPropertyChanged(nameof(IsResultStage));
+                OnPropertyChanged(nameof(IsReadinessCompleted));
+                OnPropertyChanged(nameof(IsConsentCompleted));
+                OnPropertyChanged(nameof(IsProgressCompleted));
                 RefreshCommandStates();
             }
         }
@@ -128,6 +131,9 @@ public sealed class TrialWizardViewModel : ObservableObject
     public bool IsConsentStage => Stage == TrialStage.Consent;
     public bool IsProgressStage => Stage == TrialStage.Progress;
     public bool IsResultStage => Stage == TrialStage.Result;
+    public bool IsReadinessCompleted => Stage == TrialStage.Consent || Stage == TrialStage.Progress || Stage == TrialStage.Result;
+    public bool IsConsentCompleted => Stage == TrialStage.Progress || Stage == TrialStage.Result;
+    public bool IsProgressCompleted => Stage == TrialStage.Result;
 
     public SigningRoute SigningRoute
     {
@@ -142,6 +148,7 @@ public sealed class TrialWizardViewModel : ObservableObject
     }
 
     public CopyMessage FirmwareMessage => AppCopy.ForFirmwareHint(_firmwareHint);
+    public StatusBadgeKind FirmwareBadge => FirmwareMessage.Badge;
 
     public bool IsLoadingReadiness
     {
@@ -200,6 +207,7 @@ public sealed class TrialWizardViewModel : ObservableObject
     }
 
     public CopyMessage VerdictMessage => AppCopy.ForTrialVerdict(_verdict, _trialNormalWatts, _trialParkedWatts, _serviceState);
+    public StatusBadgeKind VerdictBadge => VerdictMessage.Badge;
     public TrialVerdict Verdict => _verdict;
 
     public CopyMessage? ErrorBanner
@@ -248,6 +256,7 @@ public sealed class TrialWizardViewModel : ObservableObject
         _trialNormalWatts = status.TrialNormalWatts;
         _trialParkedWatts = status.TrialParkedWatts;
         OnPropertyChanged(nameof(VerdictMessage));
+        OnPropertyChanged(nameof(VerdictBadge));
 
         if (status.State == ServiceState.Trial)
         {
@@ -268,6 +277,7 @@ public sealed class TrialWizardViewModel : ObservableObject
                 _verdict = status.Verdict;
                 OnPropertyChanged(nameof(Verdict));
                 OnPropertyChanged(nameof(VerdictMessage));
+                OnPropertyChanged(nameof(VerdictBadge));
                 if (status.LastOutcome == Outcome.Failed || status.LastOutcome == Outcome.RestartNeeded)
                 {
                     ErrorBanner = AppCopy.ForLastOutcome(status.LastOperation, status.LastOutcome, status.LastRefusal);
@@ -290,6 +300,7 @@ public sealed class TrialWizardViewModel : ObservableObject
         }
 
         OnPropertyChanged(nameof(FirmwareMessage));
+        OnPropertyChanged(nameof(FirmwareBadge));
         OnPropertyChanged(nameof(HasBlockingItems));
         OnPropertyChanged(nameof(HasAppsUsingGpu));
         OnPropertyChanged(nameof(ShowNoBlockersNote));
@@ -421,6 +432,7 @@ public sealed class TrialWizardViewModel : ObservableObject
         _trialParkedWatts = parkedWatts;
         OnPropertyChanged(nameof(Verdict));
         OnPropertyChanged(nameof(VerdictMessage));
+        OnPropertyChanged(nameof(VerdictBadge));
         Stage = TrialStage.Result;
     }
 
