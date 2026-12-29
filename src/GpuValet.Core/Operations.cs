@@ -172,9 +172,7 @@ internal sealed class Operations
         _w.Points.Reached(Points.Parked);
         WaitForExtraCycle(card.Gpu.Id, progress.Cancel);
         progress.At(ServiceState.Trial, OperationStep.MeasuringParked);
-        Reading parked;
-        try { parked = measure.Run("Parked", card, true, progress.Cancel); }
-        catch (Measurement.KeptAwake) { throw new Refused(Refusal.Failed, "Something keeps waking the parked GPU, so there is nothing to compare with"); }
+        var parked = measure.Run("Parked", card, true, progress.Cancel);
         if (_engine.IsReplaced(state)) throw new Refused(Refusal.Failed, "Something replaced the parked driver during the measurement");
         result.ParkedWatts = parked.Watts;
         return Verdicts.Of(normal, parked);

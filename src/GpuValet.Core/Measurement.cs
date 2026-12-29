@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
 using System.Threading;
 using GpuValet.Contracts;
 
@@ -8,7 +10,7 @@ namespace GpuValet.Core;
 /// <summary>How long the trial measures. Only the machine-test build uses other values.</summary>
 internal sealed class TrialTimes
 {
-    public double WaitForSleep = 45, Settle = 10, Sample = 60, Max = 240;
+    public double WaitForSleep = 45, Settle = 10, Sample = 60, Quiet = 150, Max = 240;
 }
 
 internal sealed class Reading
@@ -17,6 +19,7 @@ internal sealed class Reading
     public double Watts;
     /// <summary>How much the two halves differ.</summary>
     public double Noise;
+    public double Seconds;
     /// <summary>False: the slot never left full power. Null: Windows does not say. True does not prove that the power was cut.</summary>
     public bool? SlotSlept;
     /// <summary>How much of the time the slot slept, 0..1.</summary>
@@ -26,23 +29,26 @@ internal sealed class Reading
 /// <summary>
 /// Measures on battery. The battery reports only every 12 to 20 seconds, and its watts are of that moment. Its remaining
 /// energy is exact, so take the average between two reports that are far enough apart.
+/// Best is a stretch in which nothing wakes the GPU. On a real laptop there may be none, so after a while take the quietest
+/// one. The verdict looks at how much of that time the slot slept.
 /// </summary>
 internal sealed class Measurement
 {
-    private const int MaxStartsAfterSleep = 3;
+    private const int MaxStartsAfterSleep = 3, MinReports = 4;
     private readonly World _w;
     public Measurement(World world) => _w = world;
 
-    public sealed class KeptAwake : Exception { }
-
-    public Reading Run(string label, Card card, bool asleep, CancellationToken cancel)
+    /// <param name="waitForQuiet">False: something keeps the GPU awake anyway, so take the first stretch.</param>
+    public Reading Run(string label, Card card, bool waitForQuiet, CancellationToken cancel)
     {
-        double begin = _w.Clock.Seconds, since = begin, before = begin;
+        double begin = _w.Clock.Seconds, before = begin, quietFrom = begin;
         double? last = null;
-        int awake = 0, slotOn = 0, slotOff = 0, restarts = 0;
-        bool? slept = null;
+        var restarts = 0;
+        var awake = !waitForQuiet;
+        var wakes = new List<double>();
         var points = new List<(double Time, double Energy)>();
-        void StartOver(double now) { since = now; points.Clear(); slotOn = slotOff = 0; slept = null; }
+        var slot = new List<(double Time, int State)>();
+        Reading? reading;
 
         while (true)
         {
@@ -51,37 +57,64 @@ internal sealed class Measurement
             if (now - before > Limits.SleptSeconds)      // rule 9
             {
                 if (++restarts > MaxStartsAfterSleep) throw new Refused(Refusal.Failed, "The PC kept going to sleep during the measurement");
-                begin = now;
-                last = null;
-                StartOver(now);
+                (begin, quietFrom, last) = (now, now, null);
+                points.Clear();
+                slot.Clear();
+                wakes.Clear();
             }
             before = now;
             var battery = _w.Pc.Battery() ?? throw new Refused(Refusal.NotReady, "The battery cannot be read");
             if (battery.OnCharger) throw new Refused(Refusal.NotReady, "The charger was plugged in during the measurement");
-            if (asleep && _w.Devices.PowerState(card.Gpu.Id) != 3) { awake++; StartOver(now); }
-            if (now - since >= _w.Times.Settle)
+            var sleeps = _w.Devices.PowerState(card.Gpu.Id) == 3;
+            if (!sleeps)
             {
-                var slot = _w.Devices.PowerState(card.SlotId);
-                if (slot > 0) slotOff++; else slotOn++;
-                if (slot > 0) slept = true; else if (slot == 0 && slept == null) slept = false;
+                if (!awake) wakes.Add(now - begin);
+                quietFrom = now;
+            }
+            awake = !sleeps;
+            if (now - begin >= _w.Times.Settle)
+            {
+                slot.Add((now, _w.Devices.PowerState(card.SlotId)));
                 if (last != null && battery.Energy != last) points.Add((now, battery.Energy));
             }
             last = battery.Energy;
-            if (points.Count >= 4 && now - points[0].Time >= _w.Times.Sample) break;
-            if (now - begin > _w.Times.Max)
-                throw awake > 0 ? new KeptAwake() : new Refused(Refusal.Failed, "The battery did not report often enough");
+
+            reading = Best(points, slot, quietFrom + _w.Times.Settle);
+            if (reading == null && (!waitForQuiet || now - begin >= _w.Times.Quiet)) reading = Best(points, slot, begin);
+            if (reading != null) break;
+            if (now - begin > _w.Times.Max) throw new Refused(Refusal.Failed, "The battery did not report often enough");
             _w.Clock.Sleep(1);
         }
 
-        var (first, middle, end) = (points[0], points[points.Count / 2], points[points.Count - 1]);
-        var reading = new Reading
-        {
-            Watts = Average(first, end), Noise = Math.Abs(Average(first, middle) - Average(middle, end)), SlotSlept = slept,
-            SlotShare = (double)slotOff / Math.Max(1, slotOn + slotOff),
-        };
+        var slotText = reading.SlotSlept == true ? $"asleep {reading.SlotShare:P0} of the time" : reading.SlotSlept == null ? "unknown" : "awake all the time";
+        var wakeText = wakes.Count == 0 ? "" : $"; the GPU woke up {wakes.Count} times, after {string.Join(", ", wakes.Take(12).Select(t => t.ToString("0", CultureInfo.InvariantCulture)))} s";
         _w.Log.Write(FormattableString.Invariant(
-            $"{label}: {reading.Watts:0.0} W on average ({points.Count} battery reports, the two halves differ by {reading.Noise:0.0} W, slot {(slept == true ? $"asleep {reading.SlotShare:P0} of the time" : slept == null ? "unknown" : "awake all the time")})"));
+            $"{label}: {reading.Watts:0.0} W on average over {reading.Seconds:0} s (the two halves differ by {reading.Noise:0.0} W, slot {slotText}{wakeText})"));
         return reading;
+    }
+
+    /// <summary>The stretch between two battery reports in which the slot slept most. Null: none is long enough yet.</summary>
+    private Reading? Best(List<(double Time, double Energy)> points, List<(double Time, int State)> slot, double from)
+    {
+        Reading? best = null;
+        for (var i = 0; i < points.Count; i++)
+        {
+            if (points[i].Time < from) continue;
+            for (var j = i + MinReports - 1; j < points.Count; j++)
+            {
+                if (points[j].Time - points[i].Time < _w.Times.Sample) continue;
+                var (first, middle, end) = (points[i], points[(i + j + 1) / 2], points[j]);
+                var states = slot.Where(s => s.Time >= first.Time && s.Time <= end.Time).Select(s => s.State).ToList();
+                var share = (double)states.Count(s => s > 0) / states.Count;
+                if (best != null && share <= best.SlotShare) continue;
+                best = new Reading
+                {
+                    Watts = Average(first, end), Noise = Math.Abs(Average(first, middle) - Average(middle, end)), Seconds = end.Time - first.Time,
+                    SlotSlept = share > 0 ? true : states.Contains(0) ? false : null, SlotShare = share,
+                };
+            }
+        }
+        return best;
     }
 
     /// <summary>
@@ -90,17 +123,14 @@ internal sealed class Measurement
     /// </summary>
     public Reading Normal(Card card, CancellationToken cancel)
     {
-        for (var i = 0; i < _w.Times.WaitForSleep; i++)
+        var sleeps = false;
+        for (var i = 0; i < _w.Times.WaitForSleep && !sleeps; i++)
         {
             cancel.ThrowIfCancellationRequested();
-            if (_w.Devices.PowerState(card.Gpu.Id) == 3)
-            {
-                try { return Run("Normal driver, GPU asleep", card, true, cancel); }
-                catch (KeptAwake) { _w.Log.Write("The GPU did not stay asleep; measuring it as it is"); break; }
-            }
-            _w.Clock.Sleep(1);
+            sleeps = _w.Devices.PowerState(card.Gpu.Id) == 3;
+            if (!sleeps) _w.Clock.Sleep(1);
         }
-        return Run("Normal driver, as it is", card, false, cancel);
+        return Run(sleeps ? "Normal driver" : "Normal driver, GPU awake", card, sleeps, cancel);
     }
 
     private static double Average((double Time, double Energy) from, (double Time, double Energy) to) =>

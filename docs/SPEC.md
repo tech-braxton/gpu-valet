@@ -136,7 +136,8 @@ These come from faults already found in BladeEco. Each one needs a test.
 
 ### Trial result
 
-Same measurement and limits as `Measure-Watts` and `Get-ParkVerdict`. *Extra* is parked minus normal; *saved* is the
+Limits from `Get-ParkVerdict`. Each reading is a stretch of at least 60 seconds in which nothing woke the GPU. If there is none
+within 150 seconds, it is the one in which the slot slept most. *Extra* is parked minus normal; *saved* is the
 opposite. The first line that fits counts.
 
 | Situation | Condition | Result |

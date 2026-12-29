@@ -42,7 +42,7 @@ internal static class RealWorld
         {
             Problem = folder.Problem,
 #if MACHINE_TEST
-            Times = new TrialTimes { WaitForSleep = 3, Settle = 1, Sample = 5, Max = 60 },
+            Times = new TrialTimes { WaitForSleep = 3, Settle = 1, Sample = 5, Quiet = 20, Max = 60 },
 #endif
         };
     }

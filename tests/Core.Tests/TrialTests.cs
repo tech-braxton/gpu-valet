@@ -101,7 +101,7 @@ public class TrialTests
         w.OnSleep = x => x.GpuBusyAwake = !x.IsParked && (int)x.Now % 20 == 0;
         var s = Trial(w);
         Assert.AreEqual(TrialVerdict.Works, s.Verdict);
-        Assert.IsTrue(w.Lines.Any(l => l.Contains("measuring it as it is")));
+        Assert.IsTrue(w.Lines.Any(l => l.StartsWith("Normal driver:") && l.Contains("the GPU woke up")));
     }
 
     /// <summary>A Blade 16: something woke the GPU now and then, yet it slept nearly all the time. Parking cannot save 5 W there.</summary>
@@ -111,8 +111,27 @@ public class TrialTests
         var w = new FakeWindows { NormalWatts = 4.5, ParkedWatts = 4.2 };
         w.OnSleep = x => x.GpuBusyAwake = !x.IsParked && (int)x.Now % 20 == 0;
         var s = Trial(w);
-        Assert.IsTrue(w.Lines.Any(l => l.Contains("measuring it as it is")));
+        Assert.IsTrue(w.Lines.Any(l => l.StartsWith("Normal driver:") && l.Contains("the GPU woke up")));
         Assert.AreEqual((TrialVerdict.Works, true), (s.Verdict, s.TrialPassed), string.Join("\n", w.Lines));
+    }
+
+    /// <summary>Also from a Blade 16. After each wake-up the parked driver turns the GPU on once more, so one disturbance is two.</summary>
+    [TestMethod]
+    public void AParkedGpuThatIsWokenGetsAnAnswer()
+    {
+        void Woken(int every, TrialVerdict want)
+        {
+            var w = new FakeWindows { NormalWatts = 3.8, ParkedWatts = 4.2 };
+            w.OnSleep = x => { if (x.IsParked && (int)x.Now % every is 0 or 17) x.Devs[FakeWindows.Gpu].Since = x.Now; };
+            var s = Trial(w);
+            var log = string.Join("\n", w.Lines);
+            Assert.AreEqual((Outcome.Succeeded, want), (s.LastOutcome, s.Verdict), log);
+            Assert.IsTrue(w.Lines.Any(l => l.StartsWith("Parked:") && l.Contains("the GPU woke up")), log);
+            Assert.IsTrue(w.Now - 1000 < 420, $"took {w.Now - 1000} s");
+            w.IsClean();
+        }
+        Woken(90, TrialVerdict.Works);
+        Woken(20, TrialVerdict.Unclear);
     }
 
     [TestMethod]
