@@ -166,8 +166,14 @@ internal static class SetupControl
         finally { if (!committed && stopped) Start(); }
     }
 
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    static extern uint SetErrorMode(uint mode);
+
     static int Main(string[] args)
     {
+        // SEM_FAILCRITICALERRORS. Starting a damaged program otherwise shows an error box and waits for a click, before it
+        // fails. In a silent setup nobody can click. Child processes inherit this.
+        SetErrorMode(1);
         try
         {
             if (args.Length != 1 || !new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator)) return 1;
