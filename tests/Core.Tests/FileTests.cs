@@ -48,6 +48,27 @@ public class FileTests
             StringAssert.Contains(json, $"\"{name}\":");
     }
 
+    /// <summary>The app asks for the status while an operation saves, and support tools read the file as well.</summary>
+    [TestMethod]
+    public void SavingWorksWhileOthersRead()
+    {
+        var file = new StateFile(_folder, _log);
+        file.Save(Example());
+        var path = Path.Combine(_folder, "state.json");
+        var stop = false;
+        var bad = 0;
+        var readers = Enumerable.Range(0, 3).Select(n => new System.Threading.Thread(() =>
+        {
+            while (!System.Threading.Volatile.Read(ref stop))
+                if (n < 2) { if (file.Load().Kind != StateKind.Good) System.Threading.Interlocked.Increment(ref bad); }
+                else try { File.ReadAllText(path); } catch (IOException) { } catch (UnauthorizedAccessException) { }      // another program, which does not share as we do
+        })).ToList();
+        readers.ForEach(r => r.Start());
+        try { for (var i = 0; i < 300; i++) file.Save(Example()); }
+        finally { System.Threading.Volatile.Write(ref stop, true); readers.ForEach(r => r.Join()); }
+        Assert.AreEqual(0, bad, string.Join("\n", _log.Lines.Take(3)));
+    }
+
     /// <summary>One wrong value, and no part of the file is used.</summary>
     [TestMethod]
     public void AlteredStateCountsAsLost()

@@ -104,7 +104,28 @@ internal static class SafeFile
         return s;
     }
 
-    public static string? Read(string path)
+    /// <summary>Within this process, reading and replacing take turns. Without that, one makes the other fail.</summary>
+    private static readonly object Turn = new();
+
+    /// <summary>Other programs may look at our files too, for a moment.</summary>
+    private static T Patiently<T>(Func<T> work)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (true)
+        {
+            lock (Turn)
+                try { return work(); }
+                catch (Exception e) when (IsInUse(e) && clock.ElapsedMilliseconds < 5000) { }
+            System.Threading.Thread.Sleep(20);
+        }
+    }
+    private static bool IsInUse(Exception e) => e is UnauthorizedAccessException || e is IOException && (e.HResult & 0xFFFF) is 5 or 32 or 33;
+
+    public static string? Read(string path) => Patiently(() => ReadNow(path));
+    public static void Write(string path, string text) => Patiently(() => { WriteNow(path, text); return true; });
+    public static void Delete(string path) => Patiently(() => { File.Delete(path); return true; });
+
+    private static string? ReadNow(string path)
     {
         try
         {
@@ -117,7 +138,7 @@ internal static class SafeFile
         catch (DirectoryNotFoundException) { return null; }
     }
 
-    public static void Write(string path, string text)
+    private static void WriteNow(string path, string text)
     {
         var temp = path + ".new";
         using (var f = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
@@ -130,7 +151,10 @@ internal static class SafeFile
         if (Elevated.Value) File.SetAccessControl(temp, OwnedByAdministrators());
         // One call for both cases, and it returns once the change is on disk.
         if (!Windows.Native.MoveFileExW(temp, path, Windows.Native.MoveReplaceExisting | Windows.Native.MoveWriteThrough))
-            throw new IOException("could not replace " + Path.GetFileName(path), new System.ComponentModel.Win32Exception());
+        {
+            var error = new System.ComponentModel.Win32Exception();
+            throw new IOException($"could not replace {Path.GetFileName(path)}: {error.Message}", unchecked((int)0x80070000) | error.NativeErrorCode);
+        }
     }
 }
 
@@ -157,7 +181,7 @@ internal sealed class StateFile : IStateFile
     }
 
     public void Save(SavedState state) => SafeFile.Write(_path, state.ToJson());
-    public void Delete() => File.Delete(_path);
+    public void Delete() => SafeFile.Delete(_path);
 }
 
 internal sealed class TrialFile : ITrialFile
@@ -218,5 +242,5 @@ internal sealed class PauseFile : IPauseFile
 
     public void Save(PauseInfo p) => SafeFile.Write(_path, JsonObject.Write(new Dictionary<string, object?>
         { ["format"] = 1, ["inf"] = p.Inf, ["version"] = p.Version, ["time"] = p.Time.ToUniversalTime().ToString("o") }));
-    public void Delete() => File.Delete(_path);
+    public void Delete() => SafeFile.Delete(_path);
 }
