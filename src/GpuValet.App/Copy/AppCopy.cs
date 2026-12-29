@@ -316,11 +316,19 @@ public static class AppCopy
                 "Both apps cannot control the GPU at the same time.",
                 "Bring the GPU back in BladeEco first.",
                 badge),
-            ReadinessCode.RestartPending => new CopyMessage(
-                "Windows has a restart pending.",
-                "Driver switches are paused until Windows restarts. Choose Restart, not Shut down: with Fast Startup, a shutdown is not enough.",
-                "Save your work and choose Restart in the Start menu.",
-                badge),
+            ReadinessCode.RestartPending => item.Severity == Severity.Notice
+                ? new CopyMessage(
+                    subject != null
+                        ? $"Windows suggests a restart ({subject})."
+                        : "Windows suggests a restart.",
+                    "The right driver is running, so you can go on with parking or the trial.",
+                    "Choose Restart in the Start menu when it is convenient to clear this notice.",
+                    StatusBadgeKind.Normal)
+                : new CopyMessage(
+                    "Windows has a restart pending.",
+                    "Driver switches are paused until Windows restarts. Choose Restart, not Shut down: with Fast Startup, a shutdown is not enough.",
+                    "Save your work and choose Restart in the Start menu.",
+                    badge),
             ReadinessCode.JustStarted => new CopyMessage(
                 "Windows just started.",
                 "In the first few minutes after startup, Windows keeps the GPU awake longer than normal.",

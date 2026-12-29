@@ -39,6 +39,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private readonly IServiceClient _client;
     private readonly IScreenAwakeController _screenAwake;
     private readonly Action<Action> _dispatch;
+    private readonly Func<DateTime> _utcNow;
     private readonly PowerAverageTracker _powerTracker = new();
 
     private AppPage _activePage = AppPage.Overview;
@@ -48,6 +49,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private CopyMessage? _alertBanner;
     private bool _isSendingCommand;
     private bool _hasReceivedInitialStatus;
+    private bool _hasConnectedBefore;
+    private DateTime? _disconnectedAtUtc;
     private ServiceState? _previousState;
     private bool? _previousTrialPassed;
     private string? _lastSeenOutcomeKey;
@@ -59,11 +62,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         IProcessCloser processCloser,
         IExternalLauncher launcher,
         Action<Action>? dispatch = null,
-        string appVersion = "0.1.0")
+        string appVersion = "0.1.0",
+        Func<DateTime>? utcNow = null)
     {
         _client = client ?? throw new ArgumentNullException(nameof(client));
         _screenAwake = screenAwake ?? throw new ArgumentNullException(nameof(screenAwake));
         _dispatch = dispatch ?? (action => action());
+        _utcNow = utcNow ?? (() => DateTime.UtcNow);
 
         Blockers = new ObservableCollection<ReadinessItemViewModel>();
         Trial = new TrialWizardViewModel(
@@ -555,9 +560,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _connectionState = state;
         _status = null;
         _hasReceivedInitialStatus = false;
+        if (_hasConnectedBefore && !_disconnectedAtUtc.HasValue)
+        {
+            _disconnectedAtUtc = _utcNow().ToUniversalTime();
+        }
         _previousState = null;
         _previousTrialPassed = null;
-        _lastSeenOutcomeKey = null;
         _powerTracker.Reset();
         Blockers.Clear();
         _screenAwake.SetKeepScreenOn(false);
@@ -571,12 +579,15 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private void ApplyStatus(Status status)
     {
         var isFirstStatus = !_hasReceivedInitialStatus;
+        var disconnectedAtUtc = _disconnectedAtUtc;
         var prevState = _previousState;
         var prevTrialPassed = _previousTrialPassed;
 
         _connectionState = ServiceConnectionState.Connected;
         _status = status;
         _hasReceivedInitialStatus = true;
+        _hasConnectedBefore = true;
+        _disconnectedAtUtc = null;
         _previousState = status.State;
         _previousTrialPassed = status.TrialPassed;
 
@@ -593,28 +604,32 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             }
         }
 
-        // Show each non-Succeeded LastOutcome once, and never show an old failure from before this connection.
-        // Also never duplicate RestartNeeded/NeedsAttention which are already shown on the main status card.
+        // Show each non-Succeeded LastOutcome once. On initial startup, hide older failures.
+        // On reconnect after the service restarted while the app was open, show an operation that finished
+        // at or after the moment the connection was lost once.
         var outcomeKey = BuildOutcomeKey(status);
         if (isFirstStatus)
         {
-            _lastSeenOutcomeKey = outcomeKey;
+            var finishedAfterDisconnect = disconnectedAtUtc.HasValue &&
+                status.LastFinished.HasValue &&
+                status.LastFinished.Value.ToUniversalTime() >= disconnectedAtUtc.Value;
+
+            if (finishedAfterDisconnect &&
+                outcomeKey != null &&
+                !string.Equals(outcomeKey, _lastSeenOutcomeKey, StringComparison.Ordinal))
+            {
+                _lastSeenOutcomeKey = outcomeKey;
+                TryShowOutcomeAlert(status);
+            }
+            else
+            {
+                _lastSeenOutcomeKey = outcomeKey;
+            }
         }
         else if (outcomeKey != null && !string.Equals(outcomeKey, _lastSeenOutcomeKey, StringComparison.Ordinal))
         {
             _lastSeenOutcomeKey = outcomeKey;
-            var alreadyShownInStatusCard =
-                (status.State == ServiceState.RestartNeeded && (status.LastOutcome == Outcome.RestartNeeded || status.LastRefusal == Refusal.RestartNeeded)) ||
-                (status.State == ServiceState.NeedsAttention && status.LastOutcome == Outcome.Failed);
-
-            if (!alreadyShownInStatusCard && status.Operation == OperationKind.None && status.State != ServiceState.Trial)
-            {
-                var outcomeBanner = AppCopy.ForLastOutcome(status.LastOperation, status.LastOutcome, status.LastRefusal);
-                if (outcomeBanner != null)
-                {
-                    AlertBanner = outcomeBanner;
-                }
-            }
+            TryShowOutcomeAlert(status);
         }
 
         Trial.ApplyConnectionState(ServiceConnectionState.Connected);
@@ -630,6 +645,22 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             (isFirstStatus || prevState != ServiceState.Normal || prevTrialPassed != status.TrialPassed))
         {
             _ = CheckReadinessAsync();
+        }
+    }
+
+    private void TryShowOutcomeAlert(Status status)
+    {
+        var alreadyShownInStatusCard =
+            (status.State == ServiceState.RestartNeeded && (status.LastOutcome == Outcome.RestartNeeded || status.LastRefusal == Refusal.RestartNeeded)) ||
+            (status.State == ServiceState.NeedsAttention && status.LastOutcome == Outcome.Failed);
+
+        if (!alreadyShownInStatusCard && status.Operation == OperationKind.None && status.State != ServiceState.Trial)
+        {
+            var outcomeBanner = AppCopy.ForLastOutcome(status.LastOperation, status.LastOutcome, status.LastRefusal);
+            if (outcomeBanner != null)
+            {
+                AlertBanner = outcomeBanner;
+            }
         }
     }
 
