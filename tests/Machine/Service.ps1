@@ -119,7 +119,7 @@ function Test-Altered($Extension) {
     try {
         [IO.File]::AppendAllText($path,'x')
         Start-Sleep 6
-        $r = Invoke-Cli @('trial','--accept','1') @(1,3)
+        $r = Invoke-Cli @('trial','--accept','2') @(1,3)
         Assert-True ($r.refusal -eq 'SignatureProblem') "reject altered $Extension"
         Assert-True (!(Test-Path "$hooks\reached-$point")) "rejected before $point"
         Assert-Normal
@@ -134,7 +134,7 @@ function Test-Altered($Extension) {
 }
 function Invoke-Trial {
     Start-Sleep 6
-    $r = Invoke-Cli @('trial','--accept','1')
+    $r = Invoke-Cli @('trial','--accept','2')
     Assert-True ($r.data.trialPassed) 'accelerated trial passed'
     Assert-Normal
 }
@@ -163,7 +163,7 @@ function Stop-At($Point, $Command, $Expected) {
     $null = New-Item $pause -ItemType File
     try {
         $arguments = @($Command,'--no-wait')
-        if ($Command -eq 'trial') { $arguments += '--accept','1' }
+        if ($Command -eq 'trial') { $arguments += '--accept','2' }
         $null = Invoke-Cli $arguments
         Wait-Until "reached $Point" { Test-Path $reached }
         if ($Command -eq 'trial') {
@@ -284,7 +284,7 @@ try {
     $null = New-Item "$hooks\slot-stays-awake" -ItemType File
     try {
         Start-Sleep 6
-        $bad = Invoke-Cli @('trial','--accept','1') @(8)
+        $bad = Invoke-Cli @('trial','--accept','2') @(8)
         Assert-True ($bad.data.verdict -eq 'DoesNotWork') 'awake slot fails trial'
         Assert-Normal
     } finally { Remove-Item "$hooks\slot-stays-awake" }

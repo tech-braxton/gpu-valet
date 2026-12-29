@@ -111,7 +111,7 @@ public class CliTests
         Assert.AreEqual("TrialNeeded", Json.Text("refusal"));
         Assert.AreEqual(3, Run(With(w => w.Screens.Add("x")), "park --json"));
         Assert.AreEqual(("DisplayAttached", "Failed"), (Json.Text("refusal"), Json.Text("outcome")));
-        Assert.AreEqual(3, Run(With(w => w.FilesOk = false), "trial --accept 1 --json"));
+        Assert.AreEqual(3, Run(With(w => w.FilesOk = false), $"trial --accept {Consent.Version} --json"));
         Assert.AreEqual("SignatureProblem", Json.Text("refusal"));
         Assert.AreEqual(1, Run(With(w => w.SlotDead = true), "park"));
         Assert.AreEqual(4, Run(With(w => w.OnCall = c => c == "install" ? new CallResult(CallOutcome.Stuck) : null), "park --json"));
@@ -156,14 +156,14 @@ public class CliTests
             server.Start();
             int Cli(string arguments) => new App(() => PipeClient.ConnectUncheckedAsync(name, 3000), () => 1, () => true, false, TextReader.Null, TextWriter.Null, TextWriter.Null).Run(arguments.Split(' '));
 
-            Assert.AreEqual(8, Cli("trial --accept 1 --json"));
+            Assert.AreEqual(8, Cli($"trial --accept {Consent.Version} --json"));
             w.SlotDead = false;
             for (var round = 0; round < 10; round++)
             {
                 w.Events.Clear();
                 w.Now += 6;
                 w.OnSleep = _ => Thread.Yield();
-                Assert.AreEqual(0, Cli("trial --no-wait --accept 1 --json"));
+                Assert.AreEqual(0, Cli($"trial --no-wait --accept {Consent.Version} --json"));
                 while (valet.GetStatus().Operation != OperationKind.None) Cli("status --json");
                 Assert.IsTrue(w.Events.Contains("point " + Points.TrustAdded), $"round {round}\n" + string.Join("\n", w.Lines));
                 Assert.AreEqual((Outcome.Succeeded, TrialVerdict.Works), (valet.GetStatus().LastOutcome, valet.GetStatus().Verdict), string.Join("\n", w.Lines));
@@ -184,7 +184,7 @@ public class CliTests
         Assert.AreEqual(0, w.Events.Count);
         Assert.AreEqual(0, Run(w, "trial", answer: "AGREE"));
         StringAssert.Contains(_out, "parking works");
-        Assert.AreEqual(8, Run(new FakeWindows { ParkedWatts = 25 }, "trial --accept 1 --json"));
+        Assert.AreEqual(8, Run(new FakeWindows { ParkedWatts = 25 }, $"trial --accept {Consent.Version} --json"));
         Assert.AreEqual("DoesNotWork", Json.OptionalObject("data")!.Text("verdict"));
         Assert.AreEqual("Succeeded", Json.Text("outcome"));
     }

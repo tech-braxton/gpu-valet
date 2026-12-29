@@ -69,7 +69,7 @@ public static class AppCopy
                 {
                     return new CopyMessage(
                         "Your NVIDIA GPU is active and ready for a quick trial.",
-                        "Run the 6-minute trial on battery first so GPU Valet can confirm parking works on this laptop.",
+                        "Run the 8-minute trial on battery first so GPU Valet can confirm parking works on this laptop.",
                         "Select Start trial to check readiness and begin.",
                         StatusBadgeKind.Normal);
                 }
@@ -81,7 +81,7 @@ public static class AppCopy
 
             case ServiceState.Trial:
                 return new CopyMessage(
-                    "The 6-minute trial is running.",
+                    "The 8-minute trial is running.",
                     "GPU Valet is testing battery use and will always bring the GPU back when finished.",
                     "Leave the laptop on battery and avoid opening heavy apps until the trial finishes.",
                     StatusBadgeKind.Busy);
@@ -205,7 +205,7 @@ public static class AppCopy
         Refusal.TrialNeeded => new CopyMessage(
             "Run the trial before parking.",
             "GPU Valet needs a passing trial on this GPU and BIOS version first.",
-            "Select Start trial to run the 6-minute check on battery.",
+            "Select Start trial to run the 8-minute check on battery.",
             StatusBadgeKind.Warning),
         Refusal.ConsentNeeded => new CopyMessage(
             "Please review and accept the current consent notice.",
@@ -341,7 +341,7 @@ public static class AppCopy
                 badge),
             ReadinessCode.BatteryLow => new CopyMessage(
                 "Battery charge is too low for the trial.",
-                "The trial needs enough charge to run safely for about 6 minutes.",
+                "The trial needs enough charge to run safely for about 8 minutes.",
                 "Charge the battery to at least 40%, unplug, and try again.",
                 badge),
             ReadinessCode.BatteryUnreadable => new CopyMessage(
@@ -370,7 +370,7 @@ public static class AppCopy
                 "Reinstall GPU Valet from a verified download.",
                 StatusBadgeKind.Error),
             ReadinessCode.TrialNeeded => new CopyMessage(
-                "The 6-minute trial has not passed yet.",
+                "The 8-minute trial has not passed yet.",
                 "GPU Valet requires a passing trial on this GPU and BIOS version before parking.",
                 "Run the trial on battery to test whether parking works on this laptop.",
                 StatusBadgeKind.Normal),
@@ -387,17 +387,17 @@ public static class AppCopy
         FirmwareHint.LooksSupported => new CopyMessage(
             "Firmware pre-check: Looks supported",
             "This laptop's firmware information looks compatible with parking.",
-            "This is advice only. The 6-minute trial decides.",
+            "This is advice only. The 8-minute trial decides.",
             StatusBadgeKind.ParkedOff),
         FirmwareHint.LooksUnsupported => new CopyMessage(
             "Firmware pre-check: Looks unsupported",
             "This laptop's firmware information suggests the GPU slot may not power down.",
-            "This is advice only. You can still run the 6-minute trial to find out.",
+            "This is advice only. You can still run the 8-minute trial to find out.",
             StatusBadgeKind.Warning),
         _ => new CopyMessage(
             "Firmware pre-check: Unknown",
             "Windows did not give enough firmware detail to guess ahead of time.",
-            "This is advice only. The 6-minute trial decides.",
+            "This is advice only. The 8-minute trial decides.",
             StatusBadgeKind.Normal),
     };
 
@@ -489,7 +489,7 @@ public static class AppCopy
                 currentState == ServiceState.Normal ? StatusBadgeKind.Normal : StatusBadgeKind.Warning),
             _ => new CopyMessage(
                 "No trial result yet.",
-                "Run the 6-minute trial on battery to check whether parking works on this laptop.",
+                "Run the 8-minute trial on battery to check whether parking works on this laptop.",
                 "Select Start trial to begin.",
                 StatusBadgeKind.Normal),
         };

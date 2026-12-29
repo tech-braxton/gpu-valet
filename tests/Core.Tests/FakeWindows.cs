@@ -47,7 +47,7 @@ internal sealed class FakeWindows : IDevices, IDrivers, IPc, IClock, IStateFile,
         NoWake, SmiHangs, GpuBusyAwake, LockTaken, StateWriteFails;
     public int Percent = 70;
     public string Bios = "1.0";
-    public double NormalWatts = 6, ParkedWatts = 5;
+    public double NormalWatts = 6, ParkedWatts = 5, ReportEvery = 15;
     public SigningRoute TheRoute = SigningRoute.LocalCertificate;
     public List<GpuUser> Users = new();
     public List<string> Screens = new();
@@ -249,8 +249,8 @@ internal sealed class FakeWindows : IDevices, IDrivers, IPc, IClock, IStateFile,
     {
         Alive();
         if (!HasBattery) return null;
-        // Reports every 15 seconds.
-        if (Math.Floor(Now / 15) != _reported) { _reported = Math.Floor(Now / 15); _shown = Math.Round(60000 - _used); }
+        // As on a Blade 16: the energy comes in steps of 15.6 mWh (1 mAh).
+        if (Math.Floor(Now / ReportEvery) != _reported) { _reported = Math.Floor(Now / ReportEvery); _shown = Math.Round((60000 - _used) / 15.6) * 15.6; }
         return new BatteryReading { OnCharger = OnCharger, Percent = Percent, Energy = _shown, Watts = 6.04 };
     }
     private double _reported = -1;

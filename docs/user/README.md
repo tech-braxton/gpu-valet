@@ -9,7 +9,7 @@ It is built for **Windows 11 (64-bit) laptops with one NVIDIA GPU** and an integ
 ## Guides
 
 1. [Install GPU Valet](install.md)
-2. [Run the 6-minute trial](trial.md)
+2. [Run the 8-minute trial](trial.md)
 3. [Daily use: Park, Bring back, and updates](daily-use.md)
 4. [Recovery (phone-friendly steps)](recovery.md)
 5. [Uninstall GPU Valet](uninstall.md)

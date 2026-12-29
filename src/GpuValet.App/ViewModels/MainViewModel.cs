@@ -250,7 +250,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             if (!IsConnected) return "Reconnecting...";
             return _status!.State switch
             {
-                ServiceState.Normal when !_status.TrialPassed => "Start 6-minute trial",
+                ServiceState.Normal when !_status.TrialPassed => "Start 8-minute trial",
                 ServiceState.Normal => "Park GPU",
                 ServiceState.Parked => "Bring back GPU",
                 ServiceState.Replaced => "Park GPU again",
@@ -333,7 +333,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         ExitPromptKind.ConfirmWhileReplaced =>
             "Exiting GPU Valet does not change your GPU. Something replaced the parked driver, so your GPU may be using power until you open GPU Valet again to park it or bring it back.\n\nExit GPU Valet anyway?",
         ExitPromptKind.ConfirmWhileTrialRunning =>
-            "The 6-minute trial runs in the background service, so exiting this window will not stop it. The service will still bring your GPU back when it finishes.\n\nKeep the window open (or hidden in the tray) to keep the screen awake while measuring. Exit anyway?",
+            "The 8-minute trial runs in the background service, so exiting this window will not stop it. The service will still bring your GPU back when it finishes.\n\nKeep the window open (or hidden in the tray) to keep the screen awake while measuring. Exit anyway?",
         ExitPromptKind.ConfirmWhileBusy =>
             "A GPU switch is currently running in the background service. Exiting the window will not stop it.\n\nExit GPU Valet anyway?",
         _ => string.Empty,

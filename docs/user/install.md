@@ -38,4 +38,4 @@ Windows only loads drivers it trusts.
 
 ## Next step
 
-Continue to [Run the 6-minute trial](trial.md).
+Continue to [Run the 8-minute trial](trial.md).

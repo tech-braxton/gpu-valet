@@ -10,7 +10,7 @@ namespace GpuValet.Core;
 /// <summary>How long the trial measures. Only the machine-test build uses other values.</summary>
 internal sealed class TrialTimes
 {
-    public double WaitForSleep = 45, Settle = 10, Sample = 60, Quiet = 150, Max = 240;
+    public double WaitForSleep = 45, Settle = 10, Sample = 120, Quiet = 200, Max = 330;
 }
 
 internal sealed class Reading
@@ -27,14 +27,17 @@ internal sealed class Reading
 }
 
 /// <summary>
-/// Measures on battery. The battery reports only every 12 to 20 seconds, and its watts are of that moment. Its remaining
-/// energy is exact, so take the average between two reports that are far enough apart.
+/// Measures on battery. The battery reports every 12 to 64 seconds, less often if little power is used, and its watts are of
+/// that moment. Its remaining energy is better, but one step can be 16 mWh, or 0.5 W over two minutes. So take the average
+/// between two reports that are at least that far apart.
 /// Best is a stretch in which nothing wakes the GPU. On a real laptop there may be none, so after a while take the quietest
-/// one. The verdict looks at how much of that time the slot slept.
+/// one, and preferably one with even power use. The verdict looks at how much of that time the slot slept.
 /// </summary>
 internal sealed class Measurement
 {
-    private const int MaxStartsAfterSleep = 3, MinReports = 4;
+    private const int MaxStartsAfterSleep = 3, MinReports = 3;
+    /// <summary>Watts. If the two halves differ by more, it keeps measuring for a calmer stretch while there is time.</summary>
+    private const double Calm = 2;
     private readonly World _w;
     public Measurement(World world) => _w = world;
 
@@ -81,7 +84,7 @@ internal sealed class Measurement
 
             reading = Best(points, slot, quietFrom + _w.Times.Settle);
             if (reading == null && (!waitForQuiet || now - begin >= _w.Times.Quiet)) reading = Best(points, slot, begin);
-            if (reading != null) break;
+            if (reading != null && (reading.Noise <= Calm || now - begin >= _w.Times.Max)) break;
             if (now - begin > _w.Times.Max) throw new Refused(Refusal.Failed, "The battery did not report often enough");
             _w.Clock.Sleep(1);
         }
@@ -93,10 +96,11 @@ internal sealed class Measurement
         return reading;
     }
 
-    /// <summary>The stretch between two battery reports in which the slot slept most. Null: none is long enough yet.</summary>
+    /// <summary>The best stretch between two battery reports: the slot slept, power use was even, the slot slept most. Null: none is long enough yet.</summary>
     private Reading? Best(List<(double Time, double Energy)> points, List<(double Time, int State)> slot, double from)
     {
         Reading? best = null;
+        var bestRank = -1.0;
         for (var i = 0; i < points.Count; i++)
         {
             if (points[i].Time < from) continue;
@@ -106,10 +110,13 @@ internal sealed class Measurement
                 var (first, middle, end) = (points[i], points[(i + j + 1) / 2], points[j]);
                 var states = slot.Where(s => s.Time >= first.Time && s.Time <= end.Time).Select(s => s.State).ToList();
                 var share = (double)states.Count(s => s > 0) / states.Count;
-                if (best != null && share <= best.SlotShare) continue;
+                var noise = Math.Abs(Average(first, middle) - Average(middle, end));
+                var rank = (share >= 0.9 ? 4 : 0) + (noise <= Calm ? 2 : 0) + share;
+                if (rank <= bestRank) continue;
+                bestRank = rank;
                 best = new Reading
                 {
-                    Watts = Average(first, end), Noise = Math.Abs(Average(first, middle) - Average(middle, end)), Seconds = end.Time - first.Time,
+                    Watts = Average(first, end), Noise = noise, Seconds = end.Time - first.Time,
                     SlotSlept = share > 0 ? true : states.Contains(0) ? false : null, SlotShare = share,
                 };
             }

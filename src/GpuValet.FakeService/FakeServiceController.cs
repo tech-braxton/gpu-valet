@@ -382,7 +382,7 @@ public sealed class FakeServiceController
         _status.Parked = ParkedDetail.None;
         _status.Operation = OperationKind.Trial;
         _status.Step = OperationStep.Checking;
-        _status.SecondsLeft = 360;
+        _status.SecondsLeft = 480;
         _status.PausedForUpdate = false;
         _status.UpdateFinished = false;
         changedStatus = CloneStatus(_status);

@@ -486,13 +486,13 @@ internal sealed class Valet
         var trial = _running.InTrial;
         int? atStart = _running.Step switch
         {
-            OperationStep.Checking => trial ? 370 : _running.Kind == OperationKind.Park ? 60 : null,
-            OperationStep.MeasuringNormal => 360,
-            OperationStep.WakingGpu => trial ? 230 : 50,
-            OperationStep.Preparing => trial ? 220 : 45,
-            OperationStep.SwappingDriver => trial ? 210 : 35,
-            OperationStep.WaitingForPowerOff => trial ? 190 : 20,
-            OperationStep.MeasuringParked => 160,
+            OperationStep.Checking => trial ? 465 : _running.Kind == OperationKind.Park ? 60 : null,
+            OperationStep.MeasuringNormal => 455,
+            OperationStep.WakingGpu => trial ? 285 : 50,
+            OperationStep.Preparing => trial ? 275 : 45,
+            OperationStep.SwappingDriver => trial ? 265 : 35,
+            OperationStep.WaitingForPowerOff => trial ? 245 : 20,
+            OperationStep.MeasuringParked => 220,
             OperationStep.RestoringDriver => 50,
             OperationStep.Confirming => 20,
             _ => null,

@@ -369,7 +369,7 @@ public class BehaviorAndSafetyTests
 
         Assert.IsFalse(vm.CanPark);
         Assert.IsFalse(vm.ParkCommand.CanExecute(null));
-        Assert.AreEqual("Start 6-minute trial", vm.PrimaryActionLabel);
+        Assert.AreEqual("Start 8-minute trial", vm.PrimaryActionLabel);
 
         await vm.ParkAsync();
         Assert.IsFalse(client.SentCommands.Any(c => c.Command == Command.Park), "Park must never be sent without a passed trial.");

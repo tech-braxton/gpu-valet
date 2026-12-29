@@ -17,7 +17,7 @@ internal sealed class App
 
   valetctl status        what is going on
   valetctl check         is anything in the way? Changes nothing
-  valetctl trial         find out in about 6 minutes whether parking works on this laptop
+  valetctl trial         find out in about 8 minutes whether parking works on this laptop
   valetctl park          park the GPU
   valetctl back          bring the GPU back
   valetctl pause         bring the GPU back for an NVIDIA update

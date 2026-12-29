@@ -69,9 +69,9 @@ public class TrialTests
         var w = new FakeWindows();
         var s = Trial(w);
         Assert.AreEqual((Outcome.Succeeded, TrialVerdict.Works, true), (s.LastOutcome, s.Verdict, s.TrialPassed));
-        Assert.AreEqual(6, s.TrialNormalWatts!.Value, 0.3);
-        Assert.AreEqual(5, s.TrialParkedWatts!.Value, 0.3);
-        Assert.IsTrue(w.Now - 1000 < 420, $"took {w.Now - 1000} s");
+        Assert.AreEqual(6, s.TrialNormalWatts!.Value, 0.5);
+        Assert.AreEqual(5, s.TrialParkedWatts!.Value, 0.5);
+        Assert.IsTrue(w.Now - 1000 < 540, $"took {w.Now - 1000} s");
         w.IsClean();
         w.Service().Must(Command.Park, ServiceState.Parked);
     }
@@ -127,11 +127,43 @@ public class TrialTests
             var log = string.Join("\n", w.Lines);
             Assert.AreEqual((Outcome.Succeeded, want), (s.LastOutcome, s.Verdict), log);
             Assert.IsTrue(w.Lines.Any(l => l.StartsWith("Parked:") && l.Contains("the GPU woke up")), log);
-            Assert.IsTrue(w.Now - 1000 < 420, $"took {w.Now - 1000} s");
+            Assert.IsTrue(w.Now - 1000 < 540, $"took {w.Now - 1000} s");
             w.IsClean();
         }
         Woken(90, TrialVerdict.Works);
         Woken(20, TrialVerdict.Unclear);
+    }
+
+    /// <summary>A Blade 16 that uses little power reports its battery only every 64 seconds.</summary>
+    [TestMethod]
+    public void ABatteryThatReportsSeldomIsEnough()
+    {
+        foreach (var every in new[] { 20, 64, 90 })
+            for (var start = 1000; start < 1000 + every; start += 7)      // the trial can begin anywhere between two reports
+            {
+                var w = new FakeWindows { Now = start, NormalWatts = 4.5, ParkedWatts = 4.2, ReportEvery = every };
+                var s = Trial(w);
+                Assert.AreEqual((Outcome.Succeeded, TrialVerdict.Works), (s.LastOutcome, s.Verdict), $"every {every} s, start {start}\n" + string.Join("\n", w.Lines));
+                Assert.IsTrue(w.Now - start < (every > 64 ? 660 : 540), $"every {every} s took {w.Now - start} s");
+            }
+    }
+
+    /// <summary>Somebody still uses the laptop at first. That makes the reading uneven, so it waits for a calmer stretch.</summary>
+    [TestMethod]
+    public void AnUnevenReadingWaitsForACalmerStretch()
+    {
+        var w = new FakeWindows { NormalWatts = 14, ParkedWatts = 4.2, ReportEvery = 64 };
+        w.OnSleep = x => x.NormalWatts = x.Now < 1100 ? 14 : 4.5;
+        var s = Trial(w);
+        Assert.AreEqual((Outcome.Succeeded, TrialVerdict.Works), (s.LastOutcome, s.Verdict), string.Join("\n", w.Lines));
+        Assert.AreEqual(4.5, s.TrialNormalWatts!.Value, 1, "a stretch with halves up to 2 W apart may hold a little of the busy time, but not most of it");
+
+        // Power use that keeps rising never gets calm. It ends in time, and the reading says how uneven it was.
+        w = new FakeWindows { ReportEvery = 64 };
+        w.OnSleep = x => x.NormalWatts = 4 + (x.Now - 1000) * 0.08;
+        var r = new Measurement(w.World()).Run("test", Card.Find(w)!, true, CancellationToken.None);
+        Assert.IsTrue(r.Noise > 3, $"{r.Noise} W: too much to pass");
+        Assert.IsTrue(w.Now - 1000 < 340, $"took {w.Now - 1000} s");
     }
 
     [TestMethod]
@@ -252,7 +284,7 @@ public class TrialTests
         var card = Card.Find(w)!;
         var r = new Measurement(w.World()).Run("test", card, true, CancellationToken.None);
         Assert.IsTrue(slept);
-        Assert.AreEqual(6, r.Watts, 0.3, "the hours asleep do not count");
+        Assert.AreEqual(6, r.Watts, 0.5, "the hours asleep do not count");
     }
 
     [TestMethod]
@@ -260,6 +292,6 @@ public class TrialTests
     {
         var w = new FakeWindows { NormalWatts = 0 };      // the battery never moves
         Assert.ThrowsException<Refused>(() => new Measurement(w.World()).Run("test", Card.Find(w)!, false, CancellationToken.None));
-        Assert.IsTrue(w.Now - 1000 < 250);
+        Assert.IsTrue(w.Now - 1000 < 340);
     }
 }

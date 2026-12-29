@@ -1,4 +1,4 @@
-# Run the 6-minute trial
+# Run the 8-minute trial
 
 Before you can park your GPU for the first time, GPU Valet requires a short trial on battery. It also requires a new trial if you change your BIOS version or GPU.
 

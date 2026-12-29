@@ -30,7 +30,7 @@ Not planned: AMD GPUs, desktops, external GPUs, Arm, overclocking, fan control, 
 
 1. Readiness check: says in plain words what is in the way. Changes nothing.
 2. Firmware pre-check: *looks supported*, *unknown* or *looks unsupported*. Advice only; the trial decides.
-3. Guided trial: about 6 minutes on battery. Always brings the GPU back.
+3. Guided trial: about 8 minutes on battery. Always brings the GPU back.
 4. Park and Bring back, from the window, the tray and the command line.
 5. The apps that are using the GPU, with an offer to close the ones the user picks.
 6. Pause for NVIDIA update: brings the GPU back, and offers to park again once the update is finished.
@@ -136,8 +136,8 @@ These come from faults already found in BladeEco. Each one needs a test.
 
 ### Trial result
 
-Limits from `Get-ParkVerdict`. Each reading is a stretch of at least 60 seconds in which nothing woke the GPU. If there is none
-within 150 seconds, it is the one in which the slot slept most. *Extra* is parked minus normal; *saved* is the
+Limits from `Get-ParkVerdict`. Each reading is a stretch of at least 120 seconds in which nothing woke the GPU. If there is none
+within 200 seconds, it is the one in which the slot slept most. If power use was uneven, it goes on for up to 330 seconds to find a calmer one. *Extra* is parked minus normal; *saved* is the
 opposite. The first line that fits counts.
 
 | Situation | Condition | Result |
