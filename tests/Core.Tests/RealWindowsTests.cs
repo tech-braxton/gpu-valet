@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using GpuValet.Core.Windows;
+using GpuValet.Contracts;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace GpuValet.Core.Tests;
@@ -77,7 +78,8 @@ public class RealWindowsTests
         pc.Battery();
         Assert.IsTrue(pc.IsSupportedWindows());
         Assert.AreNotEqual("", pc.BiosVersion());
-        Assert.IsFalse(pc.RecoveryArmed(), "the service is not installed where tests run");
+        using (var service = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\" + Names.ServiceName))
+            Assert.AreEqual(service != null, pc.RecoveryArmed(), "armed if GPU Valet is installed on this PC, as setup lets it start with Windows");
         var clock = new WindowsClock();
         var before = clock.Seconds;
         clock.Sleep(0.05);

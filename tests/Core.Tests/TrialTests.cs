@@ -9,8 +9,8 @@ namespace GpuValet.Core.Tests;
 [TestClass]
 public class TrialTests
 {
-    private static Reading R(double watts, bool asleep = true, bool? slot = true, double noise = 1, double? share = null) =>
-        new() { Watts = watts, Asleep = asleep, SlotSlept = slot, Noise = noise, SlotShare = share ?? (slot == true ? 1 : 0) };
+    private static Reading R(double watts, bool? slot = true, double noise = 1, double? share = null) =>
+        new() { Watts = watts, SlotSlept = slot, Noise = noise, SlotShare = share ?? (slot == true ? 1 : 0) };
 
     /// <summary>Each line of the table in SPEC.md, section 6, on both sides of each limit.</summary>
     [TestMethod]
@@ -32,6 +32,7 @@ public class TrialTests
         Is(works, "noise exactly 3", R(6, noise: 3), R(6));
         Is(unclear, "noise 3.1", R(6), R(6, noise: 3.1));
         Is(works, "uses less", R(6), R(4));
+        Is(works, "measured on a Blade 16", R(4.5), R(4.2, noise: 0.9));
         // extra above 6 W and above 2 x noise
         Is(unclear, "extra exactly 6", R(6), R(12));
         Is(no, "extra 6.25", R(6), R(12.25));
@@ -39,18 +40,18 @@ public class TrialTests
         Is(no, "extra just above 2 x noise", R(6, noise: 4), R(14.25));
         Is(no, "still the first kind with the normal slot at exactly 90%", R(6, share: 0.9), R(20));
         // Normal driver did not sleep like that: saved at least 5 W and above 2 x noise
-        Is(works, "saved exactly 5", R(25, asleep: false, slot: false), R(20));
-        Is(unclear, "saved 4.75", R(25, asleep: false, slot: false), R(20.25));
-        Is(unclear, "saved exactly 2 x noise", R(25, asleep: false, slot: false, noise: 5), R(15));
-        Is(works, "saved just above 2 x noise", R(25, asleep: false, slot: false, noise: 5), R(14.75));
+        Is(works, "saved exactly 5", R(25, slot: false), R(20));
+        Is(unclear, "saved 4.75", R(25, slot: false), R(20.25));
+        Is(unclear, "saved exactly 2 x noise", R(25, slot: false, noise: 5), R(15));
+        Is(works, "saved just above 2 x noise", R(25, slot: false, noise: 5), R(14.75));
         Is(works, "the GPU slept, but its slot only 89%", R(20, share: 0.89), R(8));
         // saved below 2 W, noise at most 2 W
-        Is(no, "saved 1.75, noise exactly 2", R(25, asleep: false, slot: false, noise: 2), R(23.25));
-        Is(unclear, "saved exactly 2", R(25, asleep: false, slot: false), R(23));
-        Is(unclear, "saved nothing, noise 2.1", R(25, asleep: false, slot: false, noise: 2.1), R(25));
-        Is(no, "uses more", R(25, asleep: false, slot: false), R(30));
+        Is(no, "saved 1.75, noise exactly 2", R(25, slot: false, noise: 2), R(23.25));
+        Is(unclear, "saved exactly 2", R(25, slot: false), R(23));
+        Is(unclear, "saved nothing, noise 2.1", R(25, slot: false, noise: 2.1), R(25));
+        Is(no, "uses more", R(25, slot: false), R(30));
         // Anything else
-        Is(unclear, "saved 3", R(12, asleep: false), R(9));
+        Is(unclear, "saved 3", R(12, slot: false), R(9));
     }
 
     private static Status Trial(FakeWindows w, ServiceState end = ServiceState.Normal)
@@ -101,6 +102,17 @@ public class TrialTests
         var s = Trial(w);
         Assert.AreEqual(TrialVerdict.Works, s.Verdict);
         Assert.IsTrue(w.Lines.Any(l => l.Contains("measuring it as it is")));
+    }
+
+    /// <summary>A Blade 16: something woke the GPU now and then, yet it slept nearly all the time. Parking cannot save 5 W there.</summary>
+    [TestMethod]
+    public void AGpuThatWakesNowAndThenIsStillAFairComparison()
+    {
+        var w = new FakeWindows { NormalWatts = 4.5, ParkedWatts = 4.2 };
+        w.OnSleep = x => x.GpuBusyAwake = !x.IsParked && (int)x.Now % 20 == 0;
+        var s = Trial(w);
+        Assert.IsTrue(w.Lines.Any(l => l.Contains("measuring it as it is")));
+        Assert.AreEqual((TrialVerdict.Works, true), (s.Verdict, s.TrialPassed), string.Join("\n", w.Lines));
     }
 
     [TestMethod]

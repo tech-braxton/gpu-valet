@@ -143,9 +143,9 @@ opposite. The first line that fits counts.
 |---|---|---|
 | Any | Slot never slept | Does not work |
 | Any | Slot slept less than 90% of the time | Unclear |
-| Normal driver slept, slot at least 90% | Extra at most 1.5 W, noise at most 3 W | Works |
+| Slot slept at least 90% of the time with the normal driver, even if the GPU woke now and then | Extra at most 1.5 W, noise at most 3 W | Works |
 | | Extra above 6 W and above 2 x noise | Does not work |
-| Normal driver did not sleep like that | Saved at least 5 W and above 2 x noise | Works |
+| It slept less than that | Saved at least 5 W and above 2 x noise | Works |
 | | Saved below 2 W, noise at most 2 W | Does not work |
 | | Anything else | Unclear |
 

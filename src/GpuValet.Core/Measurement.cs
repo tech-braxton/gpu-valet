@@ -17,8 +17,6 @@ internal sealed class Reading
     public double Watts;
     /// <summary>How much the two halves differ.</summary>
     public double Noise;
-    /// <summary>The GPU slept all the time.</summary>
-    public bool Asleep;
     /// <summary>False: the slot never left full power. Null: Windows does not say. True does not prove that the power was cut.</summary>
     public bool? SlotSlept;
     /// <summary>How much of the time the slot slept, 0..1.</summary>
@@ -78,7 +76,7 @@ internal sealed class Measurement
         var (first, middle, end) = (points[0], points[points.Count / 2], points[points.Count - 1]);
         var reading = new Reading
         {
-            Watts = Average(first, end), Noise = Math.Abs(Average(first, middle) - Average(middle, end)), Asleep = asleep, SlotSlept = slept,
+            Watts = Average(first, end), Noise = Math.Abs(Average(first, middle) - Average(middle, end)), SlotSlept = slept,
             SlotShare = (double)slotOff / Math.Max(1, slotOn + slotOff),
         };
         _w.Log.Write(FormattableString.Invariant(
@@ -102,7 +100,7 @@ internal sealed class Measurement
             }
             _w.Clock.Sleep(1);
         }
-        return Run("Normal driver, GPU not asleep", card, false, cancel);
+        return Run("Normal driver, as it is", card, false, cancel);
     }
 
     private static double Average((double Time, double Energy) from, (double Time, double Energy) to) =>
@@ -117,7 +115,7 @@ internal static class Verdicts
         var noise = Math.Max(normal.Noise, parked.Noise);
         if (parked.SlotSlept == false) return TrialVerdict.DoesNotWork;
         if (parked.SlotShare < 0.9) return TrialVerdict.Unclear;      // it kept waking up, or Windows does not say
-        if (normal.Asleep && normal.SlotShare >= 0.9)
+        if (normal.SlotShare >= 0.9)      // also if the GPU woke now and then: the slot can only sleep while the GPU does
         {
             var extra = parked.Watts - normal.Watts;
             if (extra <= 1.5 && noise <= 3) return TrialVerdict.Works;
