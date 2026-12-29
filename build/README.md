@@ -22,6 +22,7 @@ certificate provider and Inno Setup 6 for the installer.
 
 **Test build** is started by hand on main and works only while this repository is private. It gives
 the owner a route B installer with the real driver for their own laptop. It is never published.
+**Local.ps1** makes the same kind of installer on a PC, from the driver files of an earlier GitHub build.
 
 ## One-time release configuration
 
