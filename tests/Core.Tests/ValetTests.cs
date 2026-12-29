@@ -249,6 +249,9 @@ public class ValetTests
         w.SlotDead = false;
         v.Poll();
         Assert.AreEqual(ParkedDetail.Off, v.GetStatus().Parked);
+        v.Poll();
+        Assert.IsTrue(w.Lines.Last().Contains("the parked GPU and its slot asleep"), "the log says when, once");
+        Assert.AreEqual(1, w.Lines.SkipWhile(l => l != "The PC woke up").Count(l => l.Contains("the parked GPU and its slot asleep")));
         w.SlotUnknown = true;
         w.Now += 100;
         v.Poll();

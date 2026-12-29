@@ -232,6 +232,7 @@ public class RuleTests
         w.SlotDead = false;
         v.Poll();
         Assert.AreEqual(ParkedDetail.Off, v.GetStatus().Parked);
+        Assert.AreEqual(1, w.Lines.Count(l => l.Contains("the parked GPU and its slot asleep")), "the log says when");
 
         // Later the same thing is a failure.
         w = new FakeWindows { Now = 331, SlotDead = true };

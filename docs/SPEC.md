@@ -183,7 +183,8 @@ signature that Windows trusts.
 So for both routes, **the certificate is trusted only during a swap**: added right before, removed right after, and also removed
 when the service starts, in case it was cut off.
 
-Not shown yet: a real Artifact Signing certificate, a restart of Windows while parked with no trust left, and Windows 11 itself.
+Shown since, on a Blade 16 with Windows 11 (29 December 2026, route B): the parked driver also starts after a restart, a shutdown
+and Fast Startup with no trust left. Not shown yet: a real Artifact Signing certificate.
 
 **Route A, public certificate (for releases).** The catalog is signed and timestamped in CI. Nothing is added to the PC's
 trusted roots. The service takes the certificate from the catalog, after the catalog's hash has been checked.
@@ -233,7 +234,8 @@ A change to the contracts goes through the coordinator, who tells all three work
 left, see section 7); forced power-off while parked; NVIDIA update while parked and with Pause; upgrade; uninstall while parked.
 
 **Stable release:** the same list on at least five laptop models from three brands, one of them with an AMD processor, and
-no open report of a GPU that did not come back. Until then it is called a beta. So far Park has passed on one model only.
+no open report of a GPU that did not come back. Until then it is called a beta. So far the whole list has passed on one model, a
+Razer Blade 16 (2026) with an RTX 5080, at commit `c909403`.
 
 ## 10. Rules for all workers
 

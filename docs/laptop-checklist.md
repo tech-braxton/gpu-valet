@@ -30,7 +30,7 @@ fails**, use [Recovery](user/recovery.md), and write down what you saw. You can 
 | 5 | Park, wait for **Parked (off)**, bring back. Five times. | Works each time, without a restart. |
 | 6 | Park. Exit from the tray icon, then open the app again. | Still parked. |
 | 7 | While parked, let it sleep for 2 minutes and wake it. | Still parked, and off again after a moment. Bring back works. |
-| 8 | Park, hibernate, start again. | The same. |
+| 8 | Park, hibernate (`shutdown /h`), start again. | The same. |
 
 ## Part 3: restarts (15 minutes)
 

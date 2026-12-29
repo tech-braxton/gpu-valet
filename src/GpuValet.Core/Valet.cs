@@ -39,6 +39,8 @@ internal sealed class Valet
     private double _missingChecked = double.NegativeInfinity, _graceEnds, _updateSince = -1;
     private string _updateSeen = "";
     private ParkedDetail _detail;
+    /// <summary>Parked, but not seen off yet since Windows started or woke up. The log then says when it is.</summary>
+    private bool _noteOff;
     private BatteryReading? _battery;
     private string? _gpuName;
     private string _sent = "";
@@ -220,6 +222,7 @@ internal sealed class Valet
             }
             if (result?.Trial != null) _verdictNow = result.Trial.Verdict;
             if (_state == ServiceState.Parked) _graceEnds = GraceFromNow();
+            if (running.Kind == OperationKind.Park) _noteOff = _w.Clock.Seconds < Limits.JustStartedSeconds;      // otherwise it was seen off
             _missingChecked = _lastEnd = double.NegativeInfinity;
             if (running.Kind != OperationKind.Recovery) _lastEnd = _w.Clock.Seconds;
             _running = null;
@@ -249,6 +252,7 @@ internal sealed class Valet
             _state = StateFromFile();
             _started = true;
             _graceEnds = GraceFromNow();
+            _noteOff = true;
             Begin(OperationKind.Recovery, Recover, LockSecondsAtStart);
         }
     }
@@ -288,6 +292,7 @@ internal sealed class Valet
         lock (_gate)
         {
             _graceEnds = GraceFromNow();
+            _noteOff = true;
             _missingChecked = double.NegativeInfinity;
             if (!_started || _running != null || _stopping) return;
         }
@@ -383,6 +388,11 @@ internal sealed class Valet
             }
             if (_state is not (ServiceState.Parked or ServiceState.Replaced)) _missing = false;
             _detail = _state == ServiceState.Parked && loaded.State != null ? Detail(loaded.State) : ParkedDetail.None;
+            if (_noteOff && _detail == ParkedDetail.Off)
+            {
+                _w.Log.Write("Windows reports the parked GPU and its slot asleep");
+                _noteOff = false;
+            }
             LookForUpdate();
         }
     }
