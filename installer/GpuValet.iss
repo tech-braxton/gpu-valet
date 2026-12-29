@@ -59,7 +59,7 @@ begin
     4: Result := 'Restart Windows and try again.';
     5: Result := 'The GPU Valet recovery tool is missing or damaged. Run the installer again to repair it, then try uninstalling again.';
   else
-    Result := 'Setup could not confirm that the GPU is back. Run valetctl recover as administrator and try again.';
+    Result := 'Setup could not confirm that the GPU is back. Copy the recovery command from Help in GPU Valet, run it in Terminal (Admin), and try again.';
   end;
   if (Code <> 0) and WasOpen and not CheckForMutexes('Local\GpuValet.App.v1') then
     { Ask the desktop shell to reopen the app as the signed-in user. }

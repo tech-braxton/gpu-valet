@@ -20,6 +20,9 @@ certificate provider and Inno Setup 6 for the installer.
   root. It compiles synthetic hashes and tests file changes and forbidden markers without
   touching any drivers, keys, stores or services.
 
+**Test build** is started by hand on main and works only while this repository is private. It gives
+the owner a route B installer with the real driver for their own laptop. It is never published.
+
 ## One-time release configuration
 
 1. Wait until this repository is public to enable releases. GitHub's
