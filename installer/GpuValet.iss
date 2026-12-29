@@ -15,6 +15,7 @@ CloseApplications=no
 RestartApplications=no
 SetupMutex=Global\GpuValet.Setup.v1
 UninstallDisplayIcon={app}\GpuValet.exe
+SetupIconFile=..\src\GpuValet.App\Assets\GpuValet.ico
 ChangesEnvironment=no
 #ifdef SignBuild
 SignTool=GpuValetSign
