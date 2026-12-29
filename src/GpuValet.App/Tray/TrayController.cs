@@ -1,13 +1,17 @@
 using System;
+using System.ComponentModel;
 using System.Drawing;
+using System.Windows;
 using System.Windows.Forms;
 using GpuValet.App.Copy;
 using GpuValet.App.ViewModels;
+using Microsoft.Win32;
 
 namespace GpuValet.App.Tray;
 
 /// <summary>
 /// Notification-area tray icon and menu: State label, Park, Bring back, Open, Exit.
+/// Automatically tracks Windows taskbar theme (Light/Dark/High Contrast) and system DPI icon size.
 /// </summary>
 internal sealed class TrayController : IDisposable
 {
@@ -24,6 +28,8 @@ internal sealed class TrayController : IDisposable
     private readonly ToolStripMenuItem _exitItem;
 
     private StatusBadgeKind? _lastBadge;
+    private TaskbarTheme? _lastTaskbarTheme;
+    private int _lastIconSize;
     private Icon? _currentIcon;
     private bool _disposed;
 
@@ -61,6 +67,8 @@ internal sealed class TrayController : IDisposable
         };
 
         _viewModel.StateRefreshed += Refresh;
+        SystemEvents.UserPreferenceChanged += OnSystemPreferenceChanged;
+        SystemParameters.StaticPropertyChanged += OnSystemParametersChanged;
         Refresh();
     }
 
@@ -74,14 +82,31 @@ internal sealed class TrayController : IDisposable
         _notifyIcon.Text = _viewModel.TrayTooltip;
 
         var badge = _viewModel.StatusBadge;
-        if (_lastBadge != badge)
+        var theme = TrayIconFactory.DetectTaskbarTheme();
+        var iconSize = TrayIconFactory.GetRecommendedIconSize();
+
+        if (_lastBadge != badge || _lastTaskbarTheme != theme || _lastIconSize != iconSize)
         {
             _lastBadge = badge;
-            var nextIcon = TrayIconFactory.CreateIcon(badge);
+            _lastTaskbarTheme = theme;
+            _lastIconSize = iconSize;
+            var nextIcon = TrayIconFactory.CreateIcon(badge, iconSize, theme);
             _notifyIcon.Icon = nextIcon;
             _currentIcon?.Dispose();
             _currentIcon = nextIcon;
         }
+    }
+
+    private void OnSystemPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
+    {
+        if (_disposed) return;
+        try { Refresh(); } catch { }
+    }
+
+    private void OnSystemParametersChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (_disposed || e.PropertyName != nameof(SystemParameters.HighContrast)) return;
+        try { Refresh(); } catch { }
     }
 
     public void Dispose()
@@ -89,6 +114,8 @@ internal sealed class TrayController : IDisposable
         if (_disposed) return;
         _disposed = true;
         _viewModel.StateRefreshed -= Refresh;
+        SystemEvents.UserPreferenceChanged -= OnSystemPreferenceChanged;
+        SystemParameters.StaticPropertyChanged -= OnSystemParametersChanged;
         try
         {
             _notifyIcon.Visible = false;

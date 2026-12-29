@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">  <!-- Brass key ring back & front with clean silhouette gap -->
+  <path d="M 103,40 A 25,25 0 1 1 153,40" fill="none" stroke="#111827" stroke-width="10" stroke-linecap="round"/>
+  <path fill="#111827" fill-rule="evenodd" d="
+    M 84,46 L 172,46 Q 180,46 186,52 L 208,74 Q 214,80 214,88 L 214,220 A 24,24 0 0 1 190,244 L 66,244 A 24,24 0 0 1 42,220 L 42,88 Q 42,80 48,74 L 70,52 Q 76,46 84,46 Z
+    M 128,63 A 13,13 0 1 0 128.01,63 Z
+    M 86,118 L 143,118 A 29,29 0 0 1 143,176 L 110,176 L 110,204 L 86,204 Z
+    M 110,136 L 110,158 L 140,158 A 11,11 0 0 0 140,136 Z
+    M 74,215 L 182,215 A 5,5 0 0 1 182,225 L 74,225 A 5,5 0 0 1 74,215 Z
+  "/></svg>

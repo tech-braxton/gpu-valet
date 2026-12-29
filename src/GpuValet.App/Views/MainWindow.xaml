@@ -36,9 +36,10 @@
                     </Grid.ColumnDefinitions>
 
                     <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                        <views:BrandMark Width="28"
-                                         Height="28"
-                                         Margin="0,0,11,0"
+                        <views:BrandMark Width="30"
+                                         Height="30"
+                                         ShowKeyRing="False"
+                                         Margin="0,0,10,0"
                                          VerticalAlignment="Center" />
                         <TextBlock Text="GPU Valet"
                                    FontSize="16.5"

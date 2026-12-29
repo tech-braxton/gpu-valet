@@ -5,7 +5,11 @@
     <RootNamespace>GpuValet.App</RootNamespace>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationIcon>Assets\GpuValet.ico</ApplicationIcon>
   </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\GpuValet.ico" LogicalName="GpuValet.App.Assets.GpuValet.ico" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\GpuValet.Contracts\GpuValet.Contracts.csproj" />
   </ItemGroup>

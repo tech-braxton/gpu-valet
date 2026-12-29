@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">  <!-- Redrawn 16x16: exact pixel grid, crisp #7098E0 rim so it pops on dark, 8px giant white P, clean 1px brass bar -->
+  <path d="M 4.5,0.5 L 11.5,0.5 L 14.5,3.5 L 14.5,14 A 1.5,1.5 0 0 1 13,15.5 L 3,15.5 A 1.5,1.5 0 0 1 1.5,14 L 1.5,3.5 Z"
+        fill="#24488D" stroke="#7098E0" stroke-width="1" stroke-linejoin="round"/>
+  <!-- Simple crisp brass eyelet dot (2x1 full pixels at row 2) -->
+  <rect x="7" y="2" width="2" height="1" rx="0.5" fill="#F2C872"/>
+  <!-- Largest crisp white P that fits: 8 full pixels tall (rows 4..12), 2px stem, optically centered -->
+  <path fill="#FFFFFF" fill-rule="evenodd" d="
+    M 4.5,4 L 9.5,4 A 2.5,2.5 0 0 1 9.5,9 L 6.5,9 L 6.5,12 L 4.5,12 Z
+    M 6.5,5.5 L 6.5,7.5 L 9.0,7.5 A 1,1 0 0 0 9.0,5.5 Z
+  "/>
+  <!-- Clean 1 full-pixel brass stall bar (row 13) -->
+  <rect x="4" y="13" width="8" height="1" rx="0.5" fill="#F2C872"/></svg>

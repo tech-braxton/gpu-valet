@@ -1,9 +1,12 @@
 using System;
 using System.ComponentModel;
+using System.Linq;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Media.Imaging;
 using GpuValet.App.Copy;
 using GpuValet.App.SystemIntegration;
 using GpuValet.App.Theming;
@@ -37,6 +40,7 @@ public partial class MainWindow : Window
         ThemeManager.Apply(Resources, _currentThemeMode);
 
         InitializeComponent();
+        TryLoadEmbeddedWindowIcon();
         DataContext = _viewModel;
 
         SourceInitialized += OnSourceInitialized;
@@ -173,6 +177,25 @@ public partial class MainWindow : Window
         _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
         SystemEvents.UserPreferenceChanged -= OnSystemThemeChanged;
         SystemParameters.StaticPropertyChanged -= OnSystemParametersChanged;
+    }
+
+    private void TryLoadEmbeddedWindowIcon()
+    {
+        try
+        {
+            using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("GpuValet.App.Assets.GpuValet.ico");
+            if (stream == null) return;
+            var decoder = new IconBitmapDecoder(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+            var best = decoder.Frames.FirstOrDefault(f => f.PixelWidth == 32) ?? decoder.Frames.FirstOrDefault();
+            if (best != null)
+            {
+                Icon = best;
+            }
+        }
+        catch
+        {
+            // Keep running cleanly even if icon decoding fails in a headless test host.
+        }
     }
 
     private void ApplyDwmTitleBarTheme(AppThemeMode mode)

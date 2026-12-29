@@ -258,7 +258,7 @@
                         </Trigger>
                         <Trigger Property="Tag" Value="Active">
                             <Setter Property="Foreground" Value="{DynamicResource InkPrimaryBrush}" />
-                            <Setter TargetName="ActiveBar" Property="Background" Value="{DynamicResource AccentBrush}" />
+                            <Setter TargetName="ActiveBar" Property="Background" Value="{DynamicResource BrandTrimBrush}" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Foreground" Value="{DynamicResource DisabledButtonFgBrush}" />

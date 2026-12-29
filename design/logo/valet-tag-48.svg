@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">  <defs>
+    <linearGradient id="vt48_mtag" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#274B91"/>
+      <stop offset="100%" stop-color="#162B57"/>
+    </linearGradient>
+    <linearGradient id="vt48_mbrass" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#F2CA79"/>
+      <stop offset="100%" stop-color="#C48F33"/>
+    </linearGradient>
+    <mask id="vt48_mmask">
+      <rect width="48" height="48" fill="white"/>
+      <circle cx="24" cy="14.5" r="2.2" fill="black"/>
+    </mask>
+  </defs>
+
+  <!-- Simple bold brass key ring (back) -->
+  <path d="M 24,2.8 A 4.8,4.8 0 1 0 24,12.4"
+        fill="none" stroke="#BA872D" stroke-width="2.2" stroke-linecap="round"/>
+  <path d="M 24,2.8 A 4.8,4.8 0 0 1 28.8,7.6"
+        fill="none" stroke="url(#vt48_mbrass)" stroke-width="2.2" stroke-linecap="round"/>
+
+  <!-- Tag body with clear rim for dark backgrounds -->
+  <g mask="url(#vt48_mmask)">
+    <path d="M 15.5,8.8 L 32.5,8.8 L 40.5,16.5 L 40.5,41.5 A 4.5,4.5 0 0 1 36,46 L 12,46 A 4.5,4.5 0 0 1 7.5,41.5 L 7.5,16.5 Z"
+          fill="url(#vt48_mtag)" stroke="#5E85CF" stroke-width="1.2"/>
+    <!-- Big crisp white P -->
+    <path fill="#FFFFFF" fill-rule="evenodd" d="
+      M 15.5,20.5 L 27.2,20.5 A 5.8,5.8 0 0 1 27.2,32.1 L 20.5,32.1 L 20.5,37.8 L 15.5,37.8 Z
+      M 20.5,24.1 L 20.5,28.5 L 26.6,28.5 A 2.2,2.2 0 0 0 26.6,24.1 Z
+    "/>
+    <!-- Clean brass stall bar -->
+    <rect x="13.5" y="40.2" width="21" height="2.4" rx="1.2" fill="url(#vt48_mbrass)"/>
+  </g>
+  <circle cx="24" cy="14.5" r="2.7" fill="none" stroke="url(#vt48_mbrass)" stroke-width="1.1"/>
+  <!-- Front arc of brass key ring -->
+  <path d="M 28.8,7.6 A 4.8,4.8 0 0 1 24.3,12.4"
+        fill="none" stroke="url(#vt48_mbrass)" stroke-width="2.2" stroke-linecap="round"/></svg>

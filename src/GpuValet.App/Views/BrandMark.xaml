@@ -3,14 +3,61 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              Focusable="False"
              IsTabStop="False">
-    <!-- Neutral geometric placeholder until the chosen vector logo is installed in Part 3 -->
-    <Border CornerRadius="7"
-            Background="{DynamicResource AccentBrush}">
-        <TextBlock Text="P"
-                   Foreground="{DynamicResource AccentTextBrush}"
-                   FontSize="15"
-                   FontWeight="Bold"
-                   HorizontalAlignment="Center"
-                   VerticalAlignment="Center" />
-    </Border>
+    <Grid>
+        <!-- Compact Valet Tag (Header size: no key ring so the big white P maximizes legibility) -->
+        <Viewbox x:Name="CompactMark" Stretch="Uniform">
+            <Canvas Width="32" Height="32">
+                <Path Data="M 10,1.5 L 22,1.5 L 28.5,8 L 28.5,27.5 A 3,3 0 0 1 25.5,30.5 L 6.5,30.5 A 3,3 0 0 1 3.5,27.5 L 3.5,8 Z"
+                      Fill="{DynamicResource BrandTagFillBrush}"
+                      Stroke="{DynamicResource BrandTagRimBrush}"
+                      StrokeThickness="1.35"
+                      StrokeLineJoin="Round" />
+                <Ellipse Canvas.Left="14.2" Canvas.Top="3.7" Width="3.6" Height="3.6"
+                         Fill="{DynamicResource BrandTrimBrush}" />
+                <Path Data="F0 M 9.2,10 L 18.5,10 A 4.8,4.8 0 0 1 18.5,19.6 L 13.2,19.6 L 13.2,24 L 9.2,24 Z M 13.2,13 L 13.2,16.6 L 17.9,16.6 A 1.8,1.8 0 0 0 17.9,13 Z"
+                      Fill="{DynamicResource BrandMonogramBrush}" />
+                <Rectangle Canvas.Left="8" Canvas.Top="26" Width="16" Height="2" RadiusX="1" RadiusY="1"
+                           Fill="{DynamicResource BrandTrimBrush}" />
+            </Canvas>
+        </Viewbox>
+
+        <!-- Larger Valet Key Tag with simple brushed-brass key ring (Help About lockup) -->
+        <Viewbox x:Name="KeyRingMark" Stretch="Uniform" Visibility="Collapsed">
+            <Canvas Width="48" Height="48">
+                <!-- Back half of brass key ring -->
+                <Path Data="M 24,2.8 A 4.8,4.8 0 1 0 24,12.4"
+                      Stroke="{DynamicResource BrandTrimBackBrush}"
+                      StrokeThickness="2.2"
+                      StrokeStartLineCap="Round"
+                      StrokeEndLineCap="Round" />
+                <Path Data="M 24,2.8 A 4.8,4.8 0 0 1 28.8,7.6"
+                      Stroke="{DynamicResource BrandTrimBrush}"
+                      StrokeThickness="2.2"
+                      StrokeStartLineCap="Round"
+                      StrokeEndLineCap="Round" />
+                <!-- Tag body with knockout eyelet -->
+                <Path Data="F0 M 15.5,8.8 L 32.5,8.8 L 40.5,16.5 L 40.5,41.5 A 4.5,4.5 0 0 1 36,46 L 12,46 A 4.5,4.5 0 0 1 7.5,41.5 L 7.5,16.5 Z M 24,12.3 A 2.2,2.2 0 1 0 24.01,12.3 Z"
+                      Fill="{DynamicResource BrandTagFillBrush}" />
+                <Path Data="M 15.5,8.8 L 32.5,8.8 L 40.5,16.5 L 40.5,41.5 A 4.5,4.5 0 0 1 36,46 L 12,46 A 4.5,4.5 0 0 1 7.5,41.5 L 7.5,16.5 Z"
+                      Stroke="{DynamicResource BrandTagRimBrush}"
+                      StrokeThickness="1.25"
+                      StrokeLineJoin="Round" />
+                <!-- Big bold white P -->
+                <Path Data="F0 M 15.5,20.5 L 27.2,20.5 A 5.8,5.8 0 0 1 27.2,32.1 L 20.5,32.1 L 20.5,37.8 L 15.5,37.8 Z M 20.5,24.1 L 20.5,28.5 L 26.6,28.5 A 2.2,2.2 0 0 0 26.6,24.1 Z"
+                      Fill="{DynamicResource BrandMonogramBrush}" />
+                <!-- Brass stall bar & eyelet grommet -->
+                <Rectangle Canvas.Left="13.5" Canvas.Top="40.2" Width="21" Height="2.4" RadiusX="1.2" RadiusY="1.2"
+                           Fill="{DynamicResource BrandTrimBrush}" />
+                <Ellipse Canvas.Left="21.3" Canvas.Top="11.8" Width="5.4" Height="5.4"
+                         Stroke="{DynamicResource BrandTrimBrush}"
+                         StrokeThickness="1.1" />
+                <!-- Front arc of brass key ring passing over top edge into eyelet -->
+                <Path Data="M 28.8,7.6 A 4.8,4.8 0 0 1 24.2,13.0"
+                      Stroke="{DynamicResource BrandTrimBrush}"
+                      StrokeThickness="2.2"
+                      StrokeStartLineCap="Round"
+                      StrokeEndLineCap="Round" />
+            </Canvas>
+        </Viewbox>
+    </Grid>
 </UserControl>

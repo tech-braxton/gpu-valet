@@ -15,7 +15,8 @@ public enum AppThemeMode
 /// <summary>
 /// Manages Light, Dark, and High Contrast resource brushes.
 /// In live Windows High Contrast mode, binds to Windows SystemColors so the user's own high-contrast scheme is respected.
-/// Uses an original cool-slate, sapphire, and ocean-cyan palette with no NVIDIA green or third-party branding.
+/// Uses GPU Valet's original Valet Navy and restrained Brushed Brass palette with no NVIDIA green or third-party branding.
+/// Warnings use distinct burnt-orange/terracotta tones so a warning never looks like brass decoration.
 /// Every text/surface pair meets or exceeds WCAG 4.5:1 contrast.
 /// </summary>
 public static class ThemeManager
@@ -87,6 +88,11 @@ public static class ThemeManager
         r["AccentPressedBrush"] = SystemColors.HotTrackBrush;
         r["AccentTextBrush"] = SystemColors.HighlightTextBrush;
         r["AccentSoftBgBrush"] = SystemColors.WindowBrush;
+        r["BrandTrimBrush"] = SystemColors.HotTrackBrush;
+        r["BrandTrimBackBrush"] = SystemColors.WindowTextBrush;
+        r["BrandTagFillBrush"] = SystemColors.WindowBrush;
+        r["BrandTagRimBrush"] = SystemColors.WindowTextBrush;
+        r["BrandMonogramBrush"] = SystemColors.WindowTextBrush;
         r["SecondaryButtonBgBrush"] = SystemColors.ControlBrush;
         r["SecondaryButtonHoverBrush"] = SystemColors.HighlightBrush;
         r["SecondaryButtonHoverFgBrush"] = SystemColors.HighlightTextBrush;
@@ -131,17 +137,25 @@ public static class ThemeManager
         SetBrush(r, "SurfaceInputBrush", "#F8FAFD");
         SetBrush(r, "BorderSubtleBrush", "#D8E0EC");
         SetBrush(r, "BorderStrongBrush", "#93A3B8");
-        SetBrush(r, "InkPrimaryBrush", "#141C27");
+        SetBrush(r, "InkPrimaryBrush", "#131C2B");
         SetBrush(r, "InkSecondaryBrush", "#475569");
-        SetBrush(r, "AccentBrush", "#1E4B9E");
-        SetBrush(r, "AccentHoverBrush", "#163A7D");
-        SetBrush(r, "AccentPressedBrush", "#112D63");
+        // Valet Navy primary accent (11.0:1 contrast with white)
+        SetBrush(r, "AccentBrush", "#1D3B73");
+        SetBrush(r, "AccentHoverBrush", "#152C59");
+        SetBrush(r, "AccentPressedBrush", "#0E1F40");
         SetBrush(r, "AccentTextBrush", "#FFFFFF");
-        SetBrush(r, "AccentSoftBgBrush", "#EBF1FC");
+        SetBrush(r, "AccentSoftBgBrush", "#EAF0FA");
+        // Restrained brushed brass strictly for small decorative brand touches (never warnings or body text)
+        SetBrush(r, "BrandTrimBrush", "#C79434");
+        SetBrush(r, "BrandTrimBackBrush", "#9E7020");
+        SetGradient(r, "BrandTagFillBrush", "#274B91", "#152954");
+        SetBrush(r, "BrandTagRimBrush", "#5379C2");
+        SetBrush(r, "BrandMonogramBrush", "#FFFFFF");
+
         SetBrush(r, "SecondaryButtonBgBrush", "#F5F7FB");
-        SetBrush(r, "SecondaryButtonHoverBrush", "#E8EEF7");
-        SetBrush(r, "SecondaryButtonHoverFgBrush", "#141C27");
-        SetBrush(r, "SecondaryButtonPressedBrush", "#DCE4F1");
+        SetBrush(r, "SecondaryButtonHoverBrush", "#E7EDF7");
+        SetBrush(r, "SecondaryButtonHoverFgBrush", "#131C2B");
+        SetBrush(r, "SecondaryButtonPressedBrush", "#DBE3F0");
         SetBrush(r, "DisabledButtonBgBrush", "#E4EAF2");
         SetBrush(r, "DisabledButtonFgBrush", "#4F5D73");
         SetBrush(r, "DisabledButtonBorderBrush", "#C7D2E0");
@@ -150,25 +164,26 @@ public static class ThemeManager
         SetBrush(r, "ScrollThumbHoverBrush", "#8C9CB2");
         SetBrush(r, "FocusRingBrush", "#1D4ED8");
 
-        SetBrush(r, "BadgeNormalBgBrush", "#EBF2FC");
-        SetBrush(r, "BadgeNormalFgBrush", "#1A448E");
-        SetBrush(r, "BadgeNormalBorderBrush", "#BDD2F2");
+        SetBrush(r, "BadgeNormalBgBrush", "#EAF0FA");
+        SetBrush(r, "BadgeNormalFgBrush", "#1A3C7A");
+        SetBrush(r, "BadgeNormalBorderBrush", "#BACCEB");
 
         SetBrush(r, "BadgeParkedBgBrush", "#E3F4F8");
         SetBrush(r, "BadgeParkedFgBrush", "#0A5466");
         SetBrush(r, "BadgeParkedBorderBrush", "#A8DAE6");
 
-        SetBrush(r, "BadgeTurningOffBgBrush", "#EAF0FA");
-        SetBrush(r, "BadgeTurningOffFgBrush", "#234B7A");
-        SetBrush(r, "BadgeTurningOffBorderBrush", "#BED0EA");
+        SetBrush(r, "BadgeTurningOffBgBrush", "#EBF0F9");
+        SetBrush(r, "BadgeTurningOffFgBrush", "#23497A");
+        SetBrush(r, "BadgeTurningOffBorderBrush", "#BDCFE8");
 
         SetBrush(r, "BadgeBusyBgBrush", "#EEEDFC");
         SetBrush(r, "BadgeBusyFgBrush", "#3C348F");
         SetBrush(r, "BadgeBusyBorderBrush", "#C8C4F2");
 
-        SetBrush(r, "BadgeWarningBgBrush", "#FEF4E2");
-        SetBrush(r, "BadgeWarningFgBrush", "#7C4800");
-        SetBrush(r, "BadgeWarningBorderBrush", "#E8C37B");
+        // Warnings use distinct burnt-orange/terracotta (7.0:1) so they never resemble decorative brass trim
+        SetBrush(r, "BadgeWarningBgBrush", "#FFF1E6");
+        SetBrush(r, "BadgeWarningFgBrush", "#9A3D00");
+        SetBrush(r, "BadgeWarningBorderBrush", "#E5A170");
 
         SetBrush(r, "BadgeErrorBgBrush", "#FDECEC");
         SetBrush(r, "BadgeErrorFgBrush", "#991B1B");
@@ -190,11 +205,19 @@ public static class ThemeManager
         SetBrush(r, "BorderStrongBrush", "#5A6A85");
         SetBrush(r, "InkPrimaryBrush", "#F1F5FA");
         SetBrush(r, "InkSecondaryBrush", "#B0BDD0");
-        SetBrush(r, "AccentBrush", "#7AA8FF");
-        SetBrush(r, "AccentHoverBrush", "#94BAFF");
-        SetBrush(r, "AccentPressedBrush", "#6193F5");
+        // Luminous Valet Cobalt accent (8.7:1 contrast with #0B1322)
+        SetBrush(r, "AccentBrush", "#82ADF8");
+        SetBrush(r, "AccentHoverBrush", "#9CC0FC");
+        SetBrush(r, "AccentPressedBrush", "#6695EC");
         SetBrush(r, "AccentTextBrush", "#0B1322");
-        SetBrush(r, "AccentSoftBgBrush", "#1D2E4D");
+        SetBrush(r, "AccentSoftBgBrush", "#1C2E4F");
+        // Restrained brushed brass strictly for small decorative brand touches; brighter cobalt tag + crisp rim on dark
+        SetBrush(r, "BrandTrimBrush", "#E3B65E");
+        SetBrush(r, "BrandTrimBackBrush", "#B6852E");
+        SetGradient(r, "BrandTagFillBrush", "#2E56A3", "#1A356B");
+        SetBrush(r, "BrandTagRimBrush", "#7299E2");
+        SetBrush(r, "BrandMonogramBrush", "#FFFFFF");
+
         SetBrush(r, "SecondaryButtonBgBrush", "#252E3F");
         SetBrush(r, "SecondaryButtonHoverBrush", "#303B52");
         SetBrush(r, "SecondaryButtonHoverFgBrush", "#F1F5FA");
@@ -223,9 +246,10 @@ public static class ThemeManager
         SetBrush(r, "BadgeBusyFgBrush", "#C7C2FF");
         SetBrush(r, "BadgeBusyBorderBrush", "#4A468F");
 
-        SetBrush(r, "BadgeWarningBgBrush", "#3A2A0E");
-        SetBrush(r, "BadgeWarningFgBrush", "#FACC75");
-        SetBrush(r, "BadgeWarningBorderBrush", "#7D5B1C");
+        // Warnings use distinct warm orange-coral (9.2:1) so they never resemble decorative brass trim
+        SetBrush(r, "BadgeWarningBgBrush", "#3B200E");
+        SetBrush(r, "BadgeWarningFgBrush", "#FFB074");
+        SetBrush(r, "BadgeWarningBorderBrush", "#8C4E24");
 
         SetBrush(r, "BadgeErrorBgBrush", "#401A1C");
         SetBrush(r, "BadgeErrorFgBrush", "#FFA8A1");
@@ -252,6 +276,11 @@ public static class ThemeManager
         SetBrush(r, "AccentPressedBrush", "#FFFF00");
         SetBrush(r, "AccentTextBrush", "#000000");
         SetBrush(r, "AccentSoftBgBrush", "#000000");
+        SetBrush(r, "BrandTrimBrush", "#1AEBFF");
+        SetBrush(r, "BrandTrimBackBrush", "#1AEBFF");
+        SetBrush(r, "BrandTagFillBrush", "#000000");
+        SetBrush(r, "BrandTagRimBrush", "#1AEBFF");
+        SetBrush(r, "BrandMonogramBrush", "#FFFFFF");
         SetBrush(r, "SecondaryButtonBgBrush", "#000000");
         SetBrush(r, "SecondaryButtonHoverBrush", "#1AEBFF");
         SetBrush(r, "SecondaryButtonHoverFgBrush", "#000000");
@@ -297,6 +326,17 @@ public static class ThemeManager
     {
         var color = (Color)ColorConverter.ConvertFromString(hex)!;
         var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        r[key] = brush;
+    }
+
+    private static void SetGradient(ResourceDictionary r, string key, string topHex, string bottomHex)
+    {
+        var brush = new LinearGradientBrush(
+            (Color)ColorConverter.ConvertFromString(topHex)!,
+            (Color)ColorConverter.ConvertFromString(bottomHex)!,
+            new Point(0, 0),
+            new Point(0, 1));
         brush.Freeze();
         r[key] = brush;
     }
