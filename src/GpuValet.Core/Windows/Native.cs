@@ -30,6 +30,9 @@ internal static class Native
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool GetSystemPowerStatus(out PowerStatus status);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool DeviceIoControl(Microsoft.Win32.SafeHandles.SafeFileHandle device, uint code, byte[] input, int inputSize, byte[] output, int outputSize, out int returned, IntPtr overlapped);
 
     // ---- files by handle
     public const uint Delete = 0x10000, ReadControl = 0x20000, WriteDac = 0x40000, ReadAttributes = 0x80;
@@ -87,6 +90,10 @@ internal static class Native
     public static extern uint CM_Get_Device_ID_List_SizeW(out uint length, string filter, uint flags);
     [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     public static extern uint CM_Get_Device_ID_ListW(string filter, byte[] ids, uint length, uint flags);
+    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    public static extern uint CM_Get_Device_Interface_List_SizeW(out uint length, ref Guid kind, string? device, uint flags);
+    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    public static extern uint CM_Get_Device_Interface_ListW(ref Guid kind, string? device, [Out] char[] list, uint length, uint flags);
 
     // ---- newdev, setupapi
     [DllImport("newdev.dll", CharSet = CharSet.Unicode, SetLastError = true, ExactSpelling = true)]

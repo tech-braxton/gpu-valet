@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Diagnostics.Eventing.Reader;
 using System.IO;
@@ -187,18 +188,16 @@ internal class WindowsPc : IPc
     {
         try
         {
-            var all = Wmi(@"root\wmi", "SELECT PowerOnline, RemainingCapacity, DischargeRate FROM BatteryStatus WHERE Active = TRUE",
-                o => (OnAc: (bool)o["PowerOnline"], Energy: Convert.ToDouble(o["RemainingCapacity"]), Rate: Convert.ToDouble(o["DischargeRate"]))).ToList();
-            if (all.Count == 0 || !Native.GetSystemPowerStatus(out var power) || power.BatteryPercent > 100) return null;
-            var rate = all.Sum(b => b.Rate);
+            var all = Batteries.Read();
+            if (all.Count == 0 || all.Any(b => b.Energy == null) || !Native.GetSystemPowerStatus(out var power) || power.BatteryPercent > 100) return null;
+            var rate = all.Sum(b => b.Rate ?? 0);
             return new BatteryReading
             {
-                OnCharger = all.Any(b => b.OnAc), Energy = all.Sum(b => b.Energy), Percent = power.BatteryPercent,
+                OnCharger = all.Any(b => b.OnCharger), Energy = all.Sum(b => b.Energy!.Value), Percent = power.BatteryPercent,
                 Watts = rate is > 0 and < 1_000_000 ? rate / 1000 : null,
             };
         }
-        catch (ManagementException e) when (e.ErrorCode is ManagementStatus.InvalidClass or ManagementStatus.NotSupported) { return null; }      // no battery
-        catch (Exception e) when (e is ManagementException or COMException or UnauthorizedAccessException or InvalidCastException or NullReferenceException)
+        catch (Exception e) when (e is Win32Exception or IOException)
         {
             if (!_batteryFailed) _log.Write("The battery cannot be read: " + e.Message);      // once: this is asked every few seconds
             _batteryFailed = true;

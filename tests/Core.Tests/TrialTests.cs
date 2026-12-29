@@ -134,7 +134,7 @@ public class TrialTests
         Woken(20, TrialVerdict.Unclear);
     }
 
-    /// <summary>A Blade 16 that uses little power reports its battery only every 64 seconds.</summary>
+    /// <summary>Some batteries give a new value only once a minute.</summary>
     [TestMethod]
     public void ABatteryThatReportsSeldomIsEnough()
     {

@@ -104,7 +104,7 @@ internal interface IDrivers
 internal sealed class BatteryReading
 {
     public bool OnCharger;
-    /// <summary>What is left, in mWh. This is exact, but Windows gets a new value only every 12 to 20 seconds.</summary>
+    /// <summary>What is left, in mWh. One step can be 16 mWh.</summary>
     public double Energy;
     public int Percent;
     /// <summary>Momentary, for the display only.</summary>

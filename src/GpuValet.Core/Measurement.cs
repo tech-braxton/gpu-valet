@@ -27,8 +27,8 @@ internal sealed class Reading
 }
 
 /// <summary>
-/// Measures on battery. The battery reports every 12 to 64 seconds, less often if little power is used, and its watts are of
-/// that moment. Its remaining energy is better, but one step can be 16 mWh, or 0.5 W over two minutes. So take the average
+/// Measures on battery. Its watts are of the moment, and some batteries report only once a minute. The energy that is left
+/// is better, but one step can be 16 mWh, or 0.5 W over two minutes. So take the average
 /// between two reports that are at least that far apart.
 /// Best is a stretch in which nothing wakes the GPU. On a real laptop there may be none, so after a while take the quietest
 /// one, and preferably one with even power use. The verdict looks at how much of that time the slot slept.
@@ -85,7 +85,7 @@ internal sealed class Measurement
             reading = Best(points, slot, quietFrom + _w.Times.Settle);
             if (reading == null && (!waitForQuiet || now - begin >= _w.Times.Quiet)) reading = Best(points, slot, begin);
             if (reading != null && (reading.Noise <= Calm || now - begin >= _w.Times.Max)) break;
-            if (now - begin > _w.Times.Max) throw new Refused(Refusal.Failed, "The battery did not report often enough");
+            if (now - begin > _w.Times.Max) throw new Refused(Refusal.Failed, $"The battery did not report often enough: {points.Count} times in {now - begin:0} s");
             _w.Clock.Sleep(1);
         }
 
