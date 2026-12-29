@@ -100,6 +100,90 @@ public class AccessibilityAndScreenshotsTests
     }
 
     [TestMethod]
+    public void AllThemeTextContrastPairsMeetAtLeastFourPointFiveToOne()
+    {
+        var pairs = new (string Fg, string Bg)[]
+        {
+            ("InkPrimaryBrush", "SurfaceCanvasBrush"),
+            ("InkPrimaryBrush", "SurfaceCardBrush"),
+            ("InkPrimaryBrush", "SurfaceSubtleBrush"),
+            ("InkPrimaryBrush", "SurfaceInputBrush"),
+            ("InkPrimaryBrush", "SecondaryButtonBgBrush"),
+            ("InkSecondaryBrush", "SurfaceCanvasBrush"),
+            ("InkSecondaryBrush", "SurfaceCardBrush"),
+            ("InkSecondaryBrush", "SurfaceSubtleBrush"),
+            ("InkSecondaryBrush", "SurfaceFooterBrush"),
+            ("AccentTextBrush", "AccentBrush"),
+            ("AccentTextBrush", "AccentHoverBrush"),
+            ("DisabledButtonFgBrush", "DisabledButtonBgBrush"),
+            ("BadgeNormalFgBrush", "BadgeNormalBgBrush"),
+            ("BadgeParkedFgBrush", "BadgeParkedBgBrush"),
+            ("BadgeTurningOffFgBrush", "BadgeTurningOffBgBrush"),
+            ("BadgeBusyFgBrush", "BadgeBusyBgBrush"),
+            ("BadgeWarningFgBrush", "BadgeWarningBgBrush"),
+            ("BadgeErrorFgBrush", "BadgeErrorBgBrush"),
+            ("BadgeDisconnectedFgBrush", "BadgeDisconnectedBgBrush"),
+        };
+
+        StaRunner.Run(() =>
+        {
+            foreach (var mode in new[] { AppThemeMode.Light, AppThemeMode.Dark, AppThemeMode.HighContrast })
+            {
+                var dict = new ResourceDictionary();
+                ThemeManager.Apply(dict, mode, useSystemHighContrastColors: false);
+                foreach (var (fgKey, bgKey) in pairs)
+                {
+                    var fg = ((SolidColorBrush)dict[fgKey]).Color;
+                    var bg = ((SolidColorBrush)dict[bgKey]).Color;
+                    var ratio = ContrastRatio(fg, bg);
+                    Assert.IsTrue(
+                        ratio >= 4.5,
+                        $"Theme {mode}: {fgKey} ({fg}) on {bgKey} ({bg}) has contrast {ratio:0.00}:1 (< 4.5:1).");
+                }
+            }
+        });
+    }
+
+    [TestMethod]
+    public void MotionStopsDuringTrialMeasurementAndWhenWindowsAnimationsAreOff()
+    {
+        try
+        {
+            MotionHelper.SystemAnimationsOverride = () => true;
+            Assert.IsTrue(MotionHelper.ShouldAnimate(animationsAllowedByState: true));
+            Assert.IsFalse(MotionHelper.ShouldAnimate(animationsAllowedByState: false));
+
+            MotionHelper.SystemAnimationsOverride = () => false;
+            Assert.IsFalse(MotionHelper.ShouldAnimate(animationsAllowedByState: true));
+            Assert.IsFalse(MotionHelper.ShouldAnimate(animationsAllowedByState: false));
+        }
+        finally
+        {
+            MotionHelper.SystemAnimationsOverride = null;
+        }
+    }
+
+    private static double ContrastRatio(Color a, Color b)
+    {
+        var l1 = RelativeLuminance(a);
+        var l2 = RelativeLuminance(b);
+        var lighter = Math.Max(l1, l2);
+        var darker = Math.Min(l1, l2);
+        return (lighter + 0.05) / (darker + 0.05);
+    }
+
+    private static double RelativeLuminance(Color c)
+    {
+        static double Linear(byte channel)
+        {
+            var s = channel / 255.0;
+            return s <= 0.03928 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4);
+        }
+
+        return (0.2126 * Linear(c.R)) + (0.7152 * Linear(c.G)) + (0.0722 * Linear(c.B));
+    }
+
+    [TestMethod]
     public void RendersEveryScreenInLightDarkAndHighContrastAt100And200Percent()
     {
         var outDir = ResolveScreenshotOutputDirectory();
@@ -107,21 +191,21 @@ public class AccessibilityAndScreenshotsTests
 
         var screens = new (string Name, Action<MainViewModel> Configure, int Height)[]
         {
-            ("main-first-run", ConfigureOverviewFirstRun, 760),
-            ("main-normal", ConfigureOverviewReady, 700),
-            ("main-parked-off", ConfigureOverviewParkedOff, 680),
-            ("main-parked-turning-off", ConfigureOverviewParkedTurningOff, 680),
-            ("main-driver-missing", ConfigureOverviewOriginalDriverMissing, 700),
-            ("main-replaced", ConfigureOverviewReplaced, 700),
-            ("main-update-finished", ConfigureOverviewUpdateFinished, 780),
-            ("main-restart-needed", ConfigureOverviewRestartNeeded, 680),
-            ("main-disconnected", ConfigureOverviewDisconnected, 660),
-            ("trial-readiness", ConfigureTrialReadiness, 780),
-            ("trial-consent-local", vm => ConfigureTrialConsent(vm, SigningRoute.LocalCertificate), 840),
-            ("trial-progress", ConfigureTrialProgress, 680),
-            ("trial-result", ConfigureTrialResult, 660),
-            ("gpu-users", ConfigureGpuUsers, 780),
-            ("help-recovery", ConfigureHelp, 1080),
+            ("main-first-run", ConfigureOverviewFirstRun, 960),
+            ("main-normal", ConfigureOverviewReady, 590),
+            ("main-parked-off", ConfigureOverviewParkedOff, 590),
+            ("main-parked-turning-off", ConfigureOverviewParkedTurningOff, 590),
+            ("main-driver-missing", ConfigureOverviewOriginalDriverMissing, 660),
+            ("main-replaced", ConfigureOverviewReplaced, 660),
+            ("main-update-finished", ConfigureOverviewUpdateFinished, 590),
+            ("main-restart-needed", ConfigureOverviewRestartNeeded, 660),
+            ("main-disconnected", ConfigureOverviewDisconnected, 560),
+            ("trial-readiness", ConfigureTrialReadiness, 820),
+            ("trial-consent-local", vm => ConfigureTrialConsent(vm, SigningRoute.LocalCertificate), 880),
+            ("trial-progress", ConfigureTrialProgress, 580),
+            ("trial-result", ConfigureTrialResult, 540),
+            ("gpu-users", ConfigureGpuUsers, 760),
+            ("help-recovery", ConfigureHelp, 1340),
         };
 
         var themes = new (string Label, AppThemeMode Mode)[]
@@ -151,10 +235,10 @@ public class AccessibilityAndScreenshotsTests
                     var window = new MainWindow(vm, hasTrayIcon: false);
                     try
                     {
-                        var root = PrepareForRender(window, theme.Mode, 560, screen.Height);
+                        var root = PrepareForRender(window, theme.Mode, 580, screen.Height);
                         foreach (var scale in scales)
                         {
-                            var pixelWidth = 560 * scale.Multiplier;
+                            var pixelWidth = 580 * scale.Multiplier;
                             var pixelHeight = screen.Height * scale.Multiplier;
                             var rtb = new RenderTargetBitmap(pixelWidth, pixelHeight, scale.Dpi, scale.Dpi, PixelFormats.Pbgra32);
                             rtb.Render(root);

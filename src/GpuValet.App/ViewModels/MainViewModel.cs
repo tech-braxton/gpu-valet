@@ -69,6 +69,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _screenAwake = screenAwake ?? throw new ArgumentNullException(nameof(screenAwake));
         _dispatch = dispatch ?? (action => action());
         _utcNow = utcNow ?? (() => DateTime.UtcNow);
+        AppVersion = string.IsNullOrWhiteSpace(appVersion) ? "0.1.0" : appVersion;
 
         Blockers = new ObservableCollection<ReadinessItemViewModel>();
         Trial = new TrialWizardViewModel(
@@ -98,6 +99,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public GpuUsersViewModel GpuUsers { get; }
     public HelpViewModel Help { get; }
     public ObservableCollection<ReadinessItemViewModel> Blockers { get; }
+    public string AppVersion { get; }
 
     public AsyncRelayCommand PrimaryActionCommand { get; }
     public AsyncRelayCommand ParkCommand { get; }
