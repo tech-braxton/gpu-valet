@@ -48,25 +48,57 @@ public class FileTests
             StringAssert.Contains(json, $"\"{name}\":");
     }
 
-    /// <summary>The app asks for the status while an operation saves, and support tools read the file as well.</summary>
+    /// <summary>
+    /// Many readers and writers at once. A reader gets the old or the new content, never "none" or "lost": none would mean that
+    /// nothing is parked. Half of the readers behave like another process: they do not take turns with our writers.
+    /// </summary>
     [TestMethod]
-    public void SavingWorksWhileOthersRead()
+    [DataRow("state")]
+    [DataRow("trial")]
+    [DataRow("pause")]
+    public void ReadersSeeTheOldOrTheNewContent(string which)
     {
-        var file = new StateFile(_folder, _log);
-        file.Save(Example());
-        var path = Path.Combine(_folder, "state.json");
+        var state = new StateFile(_folder, _log);
+        var trial = new TrialFile(_folder, _log);
+        var pause = new PauseFile(_folder, _log);
+        void Save(int n)
+        {
+            if (which == "state") { var s = Example(); s.BootId = "n" + n; state.Save(s); }
+            else if (which == "trial") trial.Save(new TrialResult { HardwareId = "n" + n, Bios = "1", Verdict = TrialVerdict.Works });
+            else pause.Save(new PauseInfo { Inf = "oem7.inf", Version = "n" + n, Time = DateTime.UtcNow });
+        }
+        string? Load() => which == "state" ? state.Load().State?.BootId : which == "trial" ? trial.Load()?.HardwareId : pause.Load()?.Version;
+
+        Save(0);
+        var path = Path.Combine(_folder, which + ".json");
         var stop = false;
-        var bad = 0;
-        var readers = Enumerable.Range(0, 3).Select(n => new System.Threading.Thread(() =>
+        int reads = 0;
+        var bad = new System.Collections.Concurrent.ConcurrentBag<string>();
+        void Reader(bool asAnotherProcess)
         {
             while (!System.Threading.Volatile.Read(ref stop))
-                if (n < 2) { if (file.Load().Kind != StateKind.Good) System.Threading.Interlocked.Increment(ref bad); }
-                else try { File.ReadAllText(path); } catch (IOException) { } catch (UnauthorizedAccessException) { }      // another program, which does not share as we do
+            {
+                var got = asAnotherProcess ? SafeFile.Read(path, takeTurns: false) : Load();
+                if (got == null || got.Length == 0) bad.Add("nothing" + (asAnotherProcess ? ", from outside" : ""));
+                else if (asAnotherProcess) try { JsonObject.Parse(got); } catch (InvalidDataException) { bad.Add("half: " + got); }
+                System.Threading.Interlocked.Increment(ref reads);
+                System.Threading.Thread.Sleep(1);
+            }
+        }
+        var readers = Enumerable.Range(0, 6).Select(n => new System.Threading.Thread(() => Reader(n % 2 == 1))).ToList();
+        var failures = new System.Collections.Concurrent.ConcurrentBag<string>();
+        var writers = Enumerable.Range(0, 3).Select(n => new System.Threading.Thread(() =>
+        {
+            try { for (var i = 0; i < 40; i++) Save(n * 1000 + i); }
+            catch (Exception e) { failures.Add(e.Message); }
         })).ToList();
         readers.ForEach(r => r.Start());
-        try { for (var i = 0; i < 300; i++) file.Save(Example()); }
-        finally { System.Threading.Volatile.Write(ref stop, true); readers.ForEach(r => r.Join()); }
-        Assert.AreEqual(0, bad, string.Join("\n", _log.Lines.Take(3)));
+        writers.ForEach(t => t.Start());
+        writers.ForEach(t => t.Join());
+        System.Threading.Volatile.Write(ref stop, true);
+        readers.ForEach(r => r.Join());
+        Assert.AreEqual("", string.Join("\n", failures.Concat(bad.Take(5)).Concat(_log.Lines.Take(3))), $"{bad.Count} of {reads} reads");
+        Assert.IsTrue(reads > 100, $"{reads} reads");
     }
 
     /// <summary>One wrong value, and no part of the file is used.</summary>

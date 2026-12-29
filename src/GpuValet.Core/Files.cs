@@ -108,12 +108,12 @@ internal static class SafeFile
     private static readonly object Turn = new();
 
     /// <summary>Other programs may look at our files too, for a moment.</summary>
-    private static T Patiently<T>(Func<T> work)
+    private static T Patiently<T>(Func<T> work, bool takeTurns = true)
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
         while (true)
         {
-            lock (Turn)
+            lock (takeTurns ? Turn : new object())
                 try { return work(); }
                 catch (Exception e) when (IsInUse(e) && clock.ElapsedMilliseconds < 5000) { }
             System.Threading.Thread.Sleep(20);
@@ -121,7 +121,9 @@ internal static class SafeFile
     }
     private static bool IsInUse(Exception e) => e is UnauthorizedAccessException || e is IOException && (e.HResult & 0xFFFF) is 5 or 32 or 33;
 
-    public static string? Read(string path) => Patiently(() => ReadNow(path));
+    /// <summary>Null only if there is no such file.</summary>
+    /// <param name="takeTurns">False only in tests, to read as another process would.</param>
+    public static string? Read(string path, bool takeTurns = true) => Patiently(() => ReadNow(path), takeTurns);
     public static void Write(string path, string text) => Patiently(() => { WriteNow(path, text); return true; });
     public static void Delete(string path) => Patiently(() => { File.Delete(path); return true; });
 

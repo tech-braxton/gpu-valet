@@ -134,6 +134,44 @@ public class CliTests
         Assert.IsTrue(SpinWait.SpinUntil(() => w.StateText?.Contains("\"Parked\"") == true, 10000));
     }
 
+    /// <summary>
+    /// A trial with an answer, then a second one whose client leaves at once. Trial, state and pause are real files, one
+    /// service lives through all of it, and somebody keeps asking for the status.
+    /// </summary>
+    [TestMethod]
+    public void ASecondTrialRunsAfterItsClientHasLeft()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "GpuValetTest-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var w = new FakeWindows { SlotDead = true };
+            var world = new World(w, w, w, w, new StateFile(folder, w), new TrialFile(folder, w), new PauseFile(folder, w), w, w, w, w);
+            var valet = new Valet(world, w, "", _ => throw new NotSupportedException(), work => new Thread(() => work()).Start());
+            valet.Start();
+            Assert.IsTrue(SpinWait.SpinUntil(() => valet.GetStatus().Operation == OperationKind.None, 10000));
+            var name = "GpuValet.Test." + Guid.NewGuid().ToString("N");
+            using var server = new PipeServer(name, valet.Handle, w, new PipeLimits { PerProcess = 16 }, PipeTests.RulesForMe);
+            valet.StatusChanged += server.Publish;
+            server.Start();
+            int Cli(string arguments) => new App(() => PipeClient.ConnectUncheckedAsync(name, 3000), () => 1, () => true, false, TextReader.Null, TextWriter.Null, TextWriter.Null).Run(arguments.Split(' '));
+
+            Assert.AreEqual(8, Cli("trial --accept 1 --json"));
+            w.SlotDead = false;
+            for (var round = 0; round < 10; round++)
+            {
+                w.Events.Clear();
+                w.Now += 6;
+                w.OnSleep = _ => Thread.Yield();
+                Assert.AreEqual(0, Cli("trial --no-wait --accept 1 --json"));
+                while (valet.GetStatus().Operation != OperationKind.None) Cli("status --json");
+                Assert.IsTrue(w.Events.Contains("point " + Points.TrustAdded), $"round {round}\n" + string.Join("\n", w.Lines));
+                Assert.AreEqual((Outcome.Succeeded, TrialVerdict.Works), (valet.GetStatus().LastOutcome, valet.GetStatus().Verdict), string.Join("\n", w.Lines));
+            }
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+
     [TestMethod]
     public void TheTrialNeedsConsent()
     {
