@@ -268,6 +268,7 @@ internal sealed class Engine
             if (ParkedDriverLingers())
             {
                 _w.Log.Write("The parked driver is removed, but it still runs until Windows restarts");
+                NoteLost(loaded);
                 return BackResult.Restart;
             }
             if (loaded.Kind == StateKind.None) return BackResult.Nothing;
@@ -282,6 +283,7 @@ internal sealed class Engine
             _w.State.Delete();
             return BackResult.Nothing;
         }
+        NoteLost(loaded);       // once the package is gone, nothing else tells the next try that something was parked
         var firstTry = state != null && (state.Phase != Phase.BringingBack || state.BootId != _w.Pc.BootId);
         if (state != null && (state.Phase != Phase.BringingBack || state.Stuck))
         {
@@ -295,7 +297,8 @@ internal sealed class Engine
         // Audio and the like, not the GPU: what somebody else did to them while parked. Not after a try in this start of Windows,
         // as that may have removed a device itself.
         var changed = firstTry ? devices.Where(d => d.Kind != DeviceKind.Gpu && IsChangedByOthers(d, packages)).Select(d => d.Id).ToList() : new List<string>();
-        bool Settled() => devices.All(d => IsBack(d) || changed.Contains(d.Id, StringComparer.OrdinalIgnoreCase) && IsAbsentOrWorks(d));
+        bool Settled() => devices.All(d => IsBack(d) || changed.Contains(d.Id, StringComparer.OrdinalIgnoreCase) && IsAbsentOrWorks(d))
+            && (state != null || GpuIsBackWithoutState());      // an earlier try may have taken our driver off the GPU already
 
         var restart = false;
         ResetD3cold(devices);                       // rule 4. If it fails, the GPU still has to come back; it is tried again below
@@ -354,6 +357,14 @@ internal sealed class Engine
         return Checked(state, "Installing the original driver", _w.Drivers.InstallStored(gpu.HardwareId, gpu.Inf)).Outcome == CallOutcome.Restart;
     }
 
+    /// <summary>Before the first change without a saved state. If it cannot be written, bringing the GPU back is still right.</summary>
+    private void NoteLost(LoadedState loaded)
+    {
+        if (loaded.Kind != StateKind.None) return;
+        try { _w.State.NoteLost(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _w.Log.Write("The saved state could not be written: " + e.Message); }
+    }
+
     /// <summary>Saved state lost: the devices that use our package, and what a laptop normally uses there.</summary>
     private IReadOnlyList<ParkDevice> WithoutState(IReadOnlyList<string> packages)
     {
@@ -371,8 +382,11 @@ internal sealed class Engine
     /// <summary>Only good if our package is gone: the original driver is configured, and Windows could not restart the device to use it.</summary>
     private bool ParkedDriverLingers() => NotParkedByOthers().Any(d => d.RunsParkedDriver);
 
-    private bool GpuIsBackWithoutState() => NotParkedByOthers().Where(d => Card.KindOf(d) == DeviceKind.Gpu)
-        .All(d => IsBack(new ParkDevice { Id = d.Id, Kind = DeviceKind.Gpu, Service = UsualService(DeviceKind.Gpu) }));
+    /// <summary>No GPU at all is not "back", unless BladeEco has it off.</summary>
+    private bool GpuIsBackWithoutState() =>
+        (_w.Devices.NvidiaDevices().Select(_w.Devices.Read).Any(d => d != null && Card.KindOf(d) == DeviceKind.Gpu) || _w.Pc.BladeEcoActive())
+        && NotParkedByOthers().Where(d => Card.KindOf(d) == DeviceKind.Gpu)
+            .All(d => IsBack(new ParkDevice { Id = d.Id, Kind = DeviceKind.Gpu, Service = UsualService(DeviceKind.Gpu) }));
 
     private string UsualService(DeviceKind kind) => !_w.Pc.NeedsNvidiaDriver ? "" : kind switch { DeviceKind.Gpu => "nvlddmkm", _ => "" };
 

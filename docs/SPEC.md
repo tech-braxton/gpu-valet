@@ -133,7 +133,8 @@ These come from faults already found in BladeEco. Each one needs a test.
 18. Park needs a trial that passed on this GPU and BIOS version.
 19. Refuse if a screen runs on the GPU, if there is not exactly one NVIDIA GPU, or if Smart App Control would block us. Look for
     a screen again right before each swap.
-20. Refuse while BladeEco has the GPU off. Take BladeEco's lock (`Global\BladeEcoEngineLock`) as well as our own.
+20. Refuse while BladeEco has the GPU off. Take BladeEco's lock (`Global\BladeEcoEngineLock`) as well as our own, whoever made
+    it. Only bringing the GPU back may go on without one that an ordinary user made, after 2 minutes.
 
 ### Trial result
 
