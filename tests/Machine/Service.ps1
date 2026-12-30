@@ -18,6 +18,15 @@ function Wait-Until([string]$Description, [scriptblock]$Check, [int]$Seconds = 9
     } while ($timer.Elapsed.TotalSeconds -lt $Seconds)
     throw "Timeout: $Description"
 }
+function Get-PowerKey($Hardware) {
+    "HKLM:\SYSTEM\CurrentControlSet\Enum\$($pair[$Hardware])\Device Parameters\e5b3b5ac-9725-4f78-963f-03dfb1d828c7"
+}
+function Assert-PowerSetting($Gpu, $Audio) {
+    foreach ($want in @('ROOT\GpuValetDummy0300',$Gpu),@('ROOT\GpuValetDummy0403',$Audio)) {
+        $now = (Get-ItemProperty (Get-PowerKey $want[0]) -ErrorAction SilentlyContinue).D3ColdSupported
+        Assert-True ($now -eq $want[1]) "D3ColdSupported of $($want[0]) is '$($want[1])'"
+    }
+}
 function Get-Keys {
     foreach ($dir in 'Keys','RSA\MachineKeys') {
         Get-ChildItem "$env:ProgramData\Microsoft\Crypto\$dir" -Force -File | ForEach-Object FullName
@@ -82,6 +91,7 @@ function Wait-State($State) {
 function Assert-Normal {
     Wait-State Normal
     Assert-Drivers
+    Assert-PowerSetting 0 $null
     Assert-True (!(Test-Path "$data\state.json")) 'journal removed'
 }
 function Install-TestBuild {
@@ -143,6 +153,7 @@ function Invoke-Park {
     $null = Invoke-Cli park
     Wait-State Parked
     Assert-Drivers -Parked
+    Assert-PowerSetting 1 1
     $state = Get-Content "$data\state.json" -Raw | ConvertFrom-Json
     Assert-True (($state.devices.kind -join ',') -eq 'Audio,Gpu' -and $state.keepParked) 'journal order'
     if ($local) {
@@ -170,6 +181,7 @@ function Stop-At($Point, $Command, $Expected) {
             $journal = Get-Content "$data\state.json" -Raw | ConvertFrom-Json
             Assert-True ($journal.keepParked -eq $false) 'trial recovery is armed'
         }
+        if ($Point -eq 'key-made') { Assert-True ([bool](Compare-Object $initialKeys @(Get-Keys))) 'the signing key is there now' }
         if ($Point -eq 'trust-added') {
             $trust = @(Get-Trust)
             Assert-True ($trust -match 'TrustedPublisher$') 'trusted during swap'
@@ -291,6 +303,9 @@ Add-Type -Name TrayProbe -Namespace GpuValetProbe -MemberDefinition '
 $env:GPUVALET_MACHINE_TEST = '1'
 try {
     New-Pair
+    # Somebody turned the deepest sleep off for the GPU. Our INF turns it on, and afterwards it has to be off again.
+    $null = New-Item (Get-PowerKey 'ROOT\GpuValetDummy0300') -Force
+    $null = New-ItemProperty (Get-PowerKey 'ROOT\GpuValetDummy0300') D3ColdSupported -Value 0 -PropertyType DWord
     $baseline = @(Get-Inventory | Sort-Object)
     Test-ServiceThatCannotStart
     Install-TestBuild
@@ -302,6 +317,11 @@ try {
     Write-Host "Windows has been on for $([int]$up) s. Waiting $wait s"
     Start-Sleep -Seconds $wait
     $initialKeys = @(Get-Keys)
+    if ($local) {
+        # Before anything else is signed: later switches use the signed package again, and make no key.
+        Stop-At key-made trial Normal
+        Assert-True (!(Compare-Object $initialKeys @(Get-Keys))) 'a crash leaves no signing key'
+    }
     $null = New-Item "$hooks\slot-stays-awake" -ItemType File
     try {
         Start-Sleep 6

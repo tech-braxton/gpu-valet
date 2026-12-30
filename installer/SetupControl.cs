@@ -67,6 +67,9 @@ internal static class SetupControl
     {
         using (var service = new ServiceController(Name))
         {
+            // It may still be stopping, if it had to bring the GPU back first. Until it has stopped it cannot be started.
+            if (service.Status == ServiceControllerStatus.StopPending) service.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromMinutes(5));
+            service.Refresh();
             if (service.Status == ServiceControllerStatus.Stopped) service.Start();
             service.WaitForStatus(ServiceControllerStatus.Running, TimeSpan.FromSeconds(30));
         }
@@ -94,9 +97,9 @@ internal static class SetupControl
         {
             try { result = Run(cli, "recover"); }
             catch (System.ComponentModel.Win32Exception) { } // Windows could not launch it
-            // Do not retry documented refusals, especially RestartNeeded (4).
+            // Do not retry documented refusals, especially RestartNeeded (4) and Busy (6).
             // A CLR startup failure can also surface as an HRESULT.
-            if (result == 0 || result == 4) return result;
+            if (result == 0 || result == 4 || result == 6) return result;
             if (result > 1 || (removing && result == 1)) return 1;
         }
         if (removing) return 5; // the uninstaller has no embedded recovery payload
@@ -106,7 +109,7 @@ internal static class SetupControl
         if (fallback.Equals(cli, StringComparison.OrdinalIgnoreCase)) return 1;
         Verify(new DirectoryInfo(temp));
         result = Run(fallback, "recover");
-        return result == 0 || result == 4 ? result : 1;
+        return result == 0 || result == 4 || result == 6 ? result : 1;
     }
 
     static int Prepare(bool removing, bool keepLog)
@@ -134,7 +137,7 @@ internal static class SetupControl
                     {
                         if (service.Status != ServiceControllerStatus.StopPending) service.Stop();
                         stopped = true;
-                        service.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(30));
+                        service.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromMinutes(2)); // time to bring the GPU back
                     }
                 }
                 // Close the race with another client starting Park before SCM stopped us.

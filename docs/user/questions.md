@@ -6,7 +6,7 @@ No. Battery life depends on screen brightness, CPU load, Wi-Fi, background apps,
 
 ## Why does it say "Parked (turning off)" instead of "Parked (off)"?
 
-GPU Valet only says **Parked (off)** when Windows confirms that the GPU and its slot are asleep. Right after a switch — or in the first 5 to 6 minutes after Windows starts — the GPU can stay awake for a bit longer.
+GPU Valet only says **Parked (off)** when Windows confirms that the GPU and its slot are asleep. Right after a switch — or in the first 6 to 8 minutes after Windows starts — the GPU can stay awake for a bit longer.
 
 ## Why did my USB-C port stop working while parked?
 
@@ -22,7 +22,7 @@ Both apps can be installed on the same PC, but they cannot turn the GPU off at t
 
 ## What if Smart App Control blocks GPU Valet?
 
-Windows Smart App Control blocks locally signed driver packages. Use an official publicly signed GPU Valet release. Do not turn off Smart App Control for this.
+No version of GPU Valet works with Windows Smart App Control yet, so GPU Valet does not park while it is on. Do not turn off Smart App Control for this. Wait for a version that supports it.
 
 ## Does GPU Valet connect to the internet or collect data?
 

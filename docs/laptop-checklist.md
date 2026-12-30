@@ -39,7 +39,7 @@ fails**, use [Recovery](user/recovery.md), and write down what you saw. You can 
 | 9 | Park, then **Restart**. After sign-in wait 6 minutes. | Still parked and off. Bring back works. |
 | 10 | Park, then **Shut down** and start. | The same. |
 | 11 | Park, then hold **Shift** while you choose **Shut down**, and start. This skips Fast Startup. | The same. |
-| 12 | Park. With nothing open, hold the power button for 10 seconds. Start, sign in, wait 2 minutes. | The GPU comes back by itself, and the app says why. |
+| 12 | Park. With nothing open, hold the power button for 10 seconds. Start, sign in, wait 2 minutes. | The GPU comes back by itself. |
 
 Steps 9 to 11 also show that the parked driver starts when its certificate is no longer trusted.
 
@@ -48,13 +48,13 @@ Steps 9 to 11 also show that the parked driver starts when its certificate is no
 | # | Do | Expect |
 |---|---|---|
 | 13 | Park, then run `GpuValetSetup.exe` again. | The GPU comes back first. Then it installs, and parking still works. |
-| 14 | Select **Pause for NVIDIA update** and install an NVIDIA driver (the same version is fine). | The app notices the driver and offers to park again. |
+| 14 | Select **Pause for NVIDIA update** and install another version of the NVIDIA driver. With the same version there is nothing to notice. | The app notices the driver and offers to park again. |
 | 15 | Park, then install the NVIDIA driver again. | **Driver replaced**, or still parked. Bring back works. |
 | 16 | Park, then uninstall GPU Valet. | The GPU comes back first. No parked device is left in Device Manager. |
 
 ## Optional
 
-- [ ] Narrator (`Ctrl+Win+Enter`) reads the buttons and the parked state.
+- [ ] Narrator (`Ctrl+Win+Enter`) reads the buttons, the battery values and the parked state, and says by itself how parking goes.
 - [ ] A Windows contrast theme (`Left Alt+Left Shift+Print Screen`) keeps everything readable.
 - [ ] The tray icon is easy to see on a light and on a dark taskbar.
 

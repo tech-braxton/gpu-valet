@@ -447,7 +447,7 @@ internal sealed class Engine
         foreach (var d in devices)
         {
             foreach (var key in _w.Drivers.D3coldKeys(d.Id).Where(k => !d.D3cold.Contains(k, StringComparer.OrdinalIgnoreCase))) Try(() => _w.Drivers.RemoveD3cold(key));
-            foreach (var key in d.D3coldOff.Where(k => !_w.Drivers.IsD3coldOff(k))) Try(() => _w.Drivers.TurnD3coldOff(key));
+            foreach (var key in d.D3coldOff) Try(() => { if (!_w.Drivers.IsD3coldOff(key)) _w.Drivers.TurnD3coldOff(key); });
         }
         return all;
     }

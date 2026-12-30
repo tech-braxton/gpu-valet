@@ -58,6 +58,7 @@ begin
     2: Result := 'Close GPU Valet in all Windows sessions and try again.';
     4: Result := 'Restart Windows and try again.';
     5: Result := 'The GPU Valet recovery tool is missing or damaged. Run the installer again to repair it, then try uninstalling again.';
+    6: Result := 'The GPU is being switched right now. Wait a minute and try again.';
   else
     Result := 'Setup could not confirm that the GPU is back. Copy the recovery command from Help in GPU Valet, run it in Terminal (Admin), and try again.';
   end;

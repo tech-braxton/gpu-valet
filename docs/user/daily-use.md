@@ -26,6 +26,8 @@ If apps are still using the NVIDIA GPU, GPU Valet will refuse to park.
 3. Select **Ask selected apps to close**. GPU Valet asks each app to close normally and waits up to 20 seconds so it can ask you to save your work.
 4. If an app does not close normally, GPU Valet warns you that **unsaved work can be lost** before offering to force-close it, with **Keep apps open** highlighted.
 
+Some apps you have to close yourself: those that run as administrator or under another account, and those without a window, such as an app that only shows an icon in the notification area. GPU Valet tells you which.
+
 Windows system processes are shown for information only and cannot be closed from GPU Valet.
 
 ![Apps using GPU screen showing selectable apps, non-closable system processes, and the Keep apps open warning](images/gpu-users.png)
