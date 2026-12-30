@@ -12,7 +12,7 @@ internal static class Recovery
     /// </summary>
     public static int Run(World world, IEngineLock engineLock)
     {
-        using var held = engineLock.TryTake(20);
+        using var held = engineLock.TryTake(20, toBringBack: true);
         if (held == null) return ExitCodes.Busy;
         world.Log.Write("Recover, by hand");
         try

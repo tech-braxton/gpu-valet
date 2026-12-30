@@ -23,6 +23,8 @@ internal sealed class ParkDevice
 internal sealed class SavedState
 {
     public const int Format = 1;
+    /// <summary>In place of a state that was gone: something was parked, and nobody has seen the GPU back yet. Reads as lost.</summary>
+    public const string LostNote = "{\"format\":1,\"lost\":true}";
     private const int MaxDevices = 16;
 
     public Phase Phase;
@@ -56,6 +58,7 @@ internal sealed class SavedState
         var format = o.Int("format");
         if (format > Format) return null;
         if (format != Format) throw JsonObject.Bad("format");
+        if (o.Has("lost")) throw new System.IO.InvalidDataException("it was gone before, and the GPU has not been confirmed back since");
         var devices = o.Objects("devices");
         if (devices.Count is 0 or > MaxDevices) throw JsonObject.Bad("devices");
         var state = new SavedState

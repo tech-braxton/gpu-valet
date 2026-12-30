@@ -22,7 +22,8 @@ code; this page is the contract, because the machine tests and support read the 
 
 1. Written to a temporary file in the same folder, flushed to disk, and then swapped in.
 2. Exists from before the first change until every device is confirmed back. No file means that nothing is parked, but recovery
-   still looks for our driver package.
+   still looks for our driver package. If it finds something of ours, it writes `{"format":1,"lost":true}` before its first
+   change. That counts as lost, so a later try knows that something was parked.
 3. Unreadable, or with values that are not valid, is the same as lost. Never use a part of it. While another program holds the
    file open, the service waits and does not start a recovery because of it.
 4. Every value is checked before use: IDs must be NVIDIA PCI devices, `inf` must match `oem<number>.inf` or a plain file name
@@ -30,7 +31,7 @@ code; this page is the contract, because the machine tests and support read the 
 5. Every device means the GPU, and each other function as long as it is there. A function that the firmware hid, or that somebody
    else gave another driver while it was parked, only has to be absent or work. This is decided at the first try in a Windows start.
    Back means that the configured driver really runs, and that none of our power settings and certificates is left.
-6. If it was lost, it is only deleted once the GPU runs the NVIDIA driver again. If our package is gone but the parked driver
+6. If it was lost, it is only deleted once the GPU is there and runs the NVIDIA driver again, or BladeEco has it off. If our package is gone but the parked driver
    still runs, the answer is `RestartNeeded`, also without a file.
 
 If bringing back fails, the state is `RestartNeeded`. If it fails again after a new Windows start, it is `NeedsAttention`. With the

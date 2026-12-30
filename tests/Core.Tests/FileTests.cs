@@ -129,6 +129,17 @@ public class FileTests
     }
 
     [TestMethod]
+    public void TheNoteThatTheStateWasLostSurvivesTheDisk()
+    {
+        new StateFile(_folder, _log).NoteLost();
+        var file = new StateFile(_folder, _log);
+        Assert.AreEqual(StateKind.Lost, file.Load().Kind);
+        Assert.IsFalse(file.Load().InUse);
+        file.Delete();
+        Assert.AreEqual(StateKind.None, file.Load().Kind);
+    }
+
+    [TestMethod]
     public void TheNoteAboutAStuckStepSurvivesTheDisk()
     {
         var file = new StateFile(_folder, _log);

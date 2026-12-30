@@ -296,6 +296,13 @@ internal sealed class FakeWindows : IDevices, IDrivers, IPc, IClock, IStateFile,
         Events.Add($"state {s.Phase}{(s.Stuck ? " stuck" : "")}{(s.Trust.Count > 0 ? " trust" : "")}");
     }
     void IStateFile.Delete() { Step("state deleted"); (StateText, StuckIn) = (null, null); Events.Add("state deleted"); }
+    public void NoteLost()
+    {
+        Step("lost noted");
+        if (StateWriteFails) throw new System.IO.IOException("the disk is full");
+        StateText = SavedState.LostNote;
+        Events.Add("lost noted");
+    }
     public void NoteStuck(string bootId) { Step("stuck noted"); StuckIn = bootId; }
     public bool IsStuckIn(string bootId) { Alive(); return StuckIn == bootId; }
     TrialResult? ITrialFile.Load()
@@ -339,7 +346,9 @@ internal sealed class FakeWindows : IDevices, IDrivers, IPc, IClock, IStateFile,
         Events.Add("point " + point);
         if (FailAt == point) throw new Refused(Refusal.Failed, "made to fail at " + point);
     }
-    public IHeldLock? TryTake(double seconds) { Alive(); return LockTaken ? null : new Held(this); }
+    /// <summary>An ordinary user made BladeEco's lock and holds it.</summary>
+    public bool LockPlanted;
+    public IHeldLock? TryTake(double seconds, bool toBringBack) { Alive(); return LockTaken || LockPlanted && !toBringBack ? null : new Held(this); }
     private sealed class Held : IHeldLock
     {
         private readonly FakeWindows _w;

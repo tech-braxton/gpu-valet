@@ -33,6 +33,8 @@ internal interface IStateFile
     LoadedState Load();
     void Save(SavedState state);
     void Delete();
+    /// <summary>There is no saved state, but something is parked. From now on it counts as lost instead, until Delete.</summary>
+    void NoteLost();
     /// <summary>For a step that ran out of time while there was no saved state to note it in.</summary>
     void NoteStuck(string bootId);
     bool IsStuckIn(string bootId);
@@ -89,6 +91,7 @@ internal sealed class NoFiles : IStateFile, ITrialFile, IPauseFile
     public void Save(TrialResult result) => throw new IOException("the data folder is not safe");
     public void Save(PauseInfo info) => throw new IOException("the data folder is not safe");
     public void Delete() { }
+    public void NoteLost() => throw new IOException("the data folder is not safe");
     public void NoteStuck(string bootId) => throw new IOException("the data folder is not safe");
     public bool IsStuckIn(string bootId) => false;
 }
@@ -221,6 +224,8 @@ internal sealed class StateFile : IStateFile
         SafeFile.Delete(_path);
         SafeFile.Delete(_stuck);
     }
+
+    public void NoteLost() => SafeFile.Write(_path, SavedState.LostNote, onlyForUs: true);
 
     public void NoteStuck(string bootId) =>
         SafeFile.Write(_stuck, JsonObject.Write(new Dictionary<string, object?> { ["format"] = 1, ["bootId"] = bootId }), onlyForUs: true);

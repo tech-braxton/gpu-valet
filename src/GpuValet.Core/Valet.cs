@@ -185,7 +185,7 @@ internal sealed class Valet
             Announce();
             if (running.Kind != OperationKind.Recovery)
                 while (_w.Clock.Seconds - _lastEnd < PauseBetween && !running.Cancel.IsCancellationRequested) _w.Clock.Sleep(0.25);
-            using var held = _lock.TryTake(lockSeconds);
+            using var held = _lock.TryTake(lockSeconds, toBringBack: running.Kind is OperationKind.BringBack or OperationKind.Recovery);
             if (held == null)
             {
                 _w.Log.Write($"{running.Kind}: another program is switching the GPU");
@@ -349,7 +349,7 @@ internal sealed class Valet
             if (_running != null) { if (withBattery) ReadBattery(); }
             else if (_recoverLater || SomebodyElseLeftWork())
             {
-                using (var free = _lock.TryTake(0)) if (free == null) return;      // it is still at work
+                using (var free = _lock.TryTake(0, toBringBack: true)) if (free == null) return;      // it is still at work
                 _recoverLater = false;
                 Begin(OperationKind.Recovery, Recover, 0);
                 return;

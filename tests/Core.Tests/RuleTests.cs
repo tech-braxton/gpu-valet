@@ -534,7 +534,7 @@ public class RuleTests
         {
             Assert.AreEqual(ExitCodes.RestartNeeded, Recovery.Run(w.World(), w));
             Assert.IsTrue(w.IsParked);
-            Assert.AreEqual(text, w.StateText);
+            Assert.AreEqual(text ?? SavedState.LostNote, w.StateText);
         }
         Assert.AreEqual(ServiceState.RestartNeeded, w.Service().GetStatus().State, "the service says so too");
 
@@ -546,10 +546,12 @@ public class RuleTests
     }
 
     [TestMethod]
-    public void Rule14_WithTheSavedStateLostTheNvidiaDriverHasToRunBeforeItIsForgotten()
+    [DataRow("{ broken")]
+    [DataRow(null)]
+    public void Rule14_WithTheSavedStateLostTheNvidiaDriverHasToRunBeforeItIsForgotten(string? text)
     {
         var w = Helpers.Parked();
-        w.StateText = "{ broken";
+        w.StateText = text;
         w.Store.Remove(FakeWindows.NvInf);
         Assert.AreEqual(ExitCodes.Failed, Recovery.Run(w.World(), w));
         Assert.AreEqual(ExitCodes.Failed, Recovery.Run(w.World(), w), "still the basic driver");
@@ -564,6 +566,80 @@ public class RuleTests
         w.Store.Add(FakeWindows.NvInf);
         (gpu.Inf, gpu.Service, gpu.Running) = (FakeWindows.NvInf, "nvlddmkm", "nvlddmkm");
         v.Must(Command.BringBack, ServiceState.Normal);
+        Assert.IsNull(w.StateText);
+    }
+
+    /// <summary>No saved state at all, and the first try is cut anywhere. Whatever it got done, the next one must not call the GPU back.</summary>
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void Rule14_ARecoveryWithoutAStateFileThatWasCutIsNotForgotten(bool driverGone)
+    {
+        var cuts = 0;
+        for (var cut = 0; ; cut++)
+        {
+            var w = Helpers.Parked();
+            w.StateText = null;
+            if (driverGone) w.Store.Remove(FakeWindows.NvInf);
+            (w.Steps, w.CutAt) = (0, cut);
+            Recovery.Run(w.World(), w);
+            if (!w.Dead) break;
+            if (w.Events.Last() == "CUT at wait" && cut % 25 != 0) continue;      // hundreds of equal looks at the clock
+            cuts++;
+            w.Restart(newWindows: true);
+            var code = Recovery.Run(w.World(), w);
+            var back = w.Devs[FakeWindows.Gpu].Running == "nvlddmkm";
+            Assert.AreEqual(!driverGone, back, $"cut {cut}");
+            Assert.AreEqual(back ? ExitCodes.Done : ExitCodes.Failed, code, $"cut {cut}");
+            Assert.AreEqual(back, w.StateText == null, $"cut {cut}");
+        }
+        Assert.IsTrue(cuts > 10, $"{cuts} cuts");
+    }
+
+    /// <summary>The first try already sees it: our package is still there, but the GPU no longer uses it.</summary>
+    [TestMethod]
+    public void Rule14_WithoutAStateFileOurPackageAloneDoesNotMeanTheGpuIsBack()
+    {
+        var w = Helpers.Parked();
+        w.StateText = null;
+        w.Store.Remove(FakeWindows.NvInf);
+        var gpu = w.Devs[FakeWindows.Gpu];
+        (gpu.Inf, gpu.Service, gpu.Running) = ("display.inf", "BasicDisplay", "BasicDisplay");
+        Assert.AreEqual(ExitCodes.Failed, Recovery.Run(w.World(), w));
+        Assert.AreEqual(SavedState.LostNote, w.StateText);
+    }
+
+    /// <summary>A GPU that is not there is not back, unless BladeEco has it off.</summary>
+    [TestMethod]
+    public void Rule14_WithTheSavedStateLostAMissingGpuIsNotBack()
+    {
+        var w = new FakeWindows { StateText = SavedState.LostNote };
+        w.Devs.Remove(FakeWindows.Gpu);
+        Assert.AreEqual(ExitCodes.Failed, Recovery.Run(w.World(), w));
+        Assert.IsNotNull(w.StateText);
+        w.BladeEco = true;
+        Assert.AreEqual(ExitCodes.Done, Recovery.Run(w.World(), w));
+        Assert.IsNull(w.StateText);
+    }
+
+    [TestMethod]
+    public void Rule14_AFullDiskDoesNotStopARecoveryWithoutAStateFile()
+    {
+        var w = Helpers.Parked();
+        (w.StateText, w.StateWriteFails) = (null, true);
+        Assert.AreEqual(ExitCodes.Done, Recovery.Run(w.World(), w));
+        Assert.IsFalse(w.IsParked);
+    }
+
+    /// <summary>A PC that never parked, and whose GPU has no NVIDIA driver, is not our business.</summary>
+    [TestMethod]
+    public void Rule14_NothingIsNotedIfNothingWasParked()
+    {
+        var w = new FakeWindows();
+        var gpu = w.Devs[FakeWindows.Gpu];
+        (gpu.Inf, gpu.Service, gpu.Running) = ("display.inf", "BasicDisplay", "BasicDisplay");
+        Assert.AreEqual(ExitCodes.Done, Recovery.Run(w.World(), w));
+        Assert.AreEqual(ServiceState.Normal, w.Service().GetStatus().State);
         Assert.IsNull(w.StateText);
     }
 
@@ -760,6 +836,30 @@ public class RuleTests
         Assert.AreEqual(0, w.Events.Count);
     }
 
+    /// <summary>Nobody can keep the GPU off with a lock, but nothing new is started without it.</summary>
+    [TestMethod]
+    public void Rule20_APlantedLockStopsParkingButNotTheWayBack()
+    {
+        var w = new FakeWindows { LockPlanted = true };
+        Assert.AreEqual(Refusal.Busy, w.Service().Must(Command.Park, ServiceState.Normal).LastRefusal);
+        Assert.AreEqual(0, w.Events.Count);
+
+        w = Helpers.Parked();
+        w.LockPlanted = true;
+        w.Service().Must(Command.BringBack, ServiceState.Normal);
+        w.IsClean();
+
+        w = Helpers.Parked();
+        w.LockPlanted = true;
+        Assert.AreEqual(ExitCodes.Done, Recovery.Run(w.World(), w));
+
+        w = Helpers.Parked();
+        w.Restart(newWindows: true, crashed: true);
+        w.LockPlanted = true;
+        Assert.AreEqual(ServiceState.Normal, w.Service().GetStatus().State);
+        w.IsClean();
+    }
+
     [TestMethod]
     public void Rule20_TakesBothLocks()
     {
@@ -822,6 +922,93 @@ public class LockFileTests
             Assert.IsNull(recover.TryTake(0.2), "the file still keeps them apart");
         }
         using (var held = recover.TryTake(1)) Assert.IsNotNull(held, "free again");
+    }
+
+    /// <summary>As an ordinary user would make BladeEco's lock: usable for all, but not made by Windows or an administrator.</summary>
+    private static System.Threading.Mutex Plant(string name, System.Security.AccessControl.MutexRights rights = System.Security.AccessControl.MutexRights.Synchronize | System.Security.AccessControl.MutexRights.Modify)
+    {
+        var rules = new System.Security.AccessControl.MutexSecurity();
+        using var me = System.Security.Principal.WindowsIdentity.GetCurrent();
+        rules.AddAccessRule(new System.Security.AccessControl.MutexAccessRule(me.User!, rights, System.Security.AccessControl.AccessControlType.Allow));
+        return new System.Threading.Mutex(false, name, out _, rules);
+    }
+    /// <summary>On a thread of its own, as a mutex belongs to one. Ends when told to.</summary>
+    private static Action HoldElsewhere(System.Threading.Mutex mutex)
+    {
+        using var taken = new System.Threading.ManualResetEventSlim();
+        var end = new System.Threading.ManualResetEventSlim();
+        var thread = new System.Threading.Thread(() => { mutex.WaitOne(); taken.Set(); end.Wait(); mutex.ReleaseMutex(); });
+        thread.Start();
+        taken.Wait();
+        return () => { end.Set(); thread.Join(); };
+    }
+
+    /// <summary>BladeEco uses its lock whoever made it. Ignoring it would let both switch the GPU at once.</summary>
+    [TestMethod]
+    public void BladeEcosLockCountsWhoeverMadeIt()
+    {
+        var names = new[] { Name()[0], Name()[0] };
+        using var planted = Plant(names[1]);
+        using var locks = new EngineLock(_log, _folder, names, patience: 0.6);
+        using (var held = locks.TryTake(1))
+        {
+            Assert.IsNotNull(held, "nobody uses it");
+            Assert.IsFalse(System.Threading.Tasks.Task.Run(() => planted.WaitOne(0)).Result, "BladeEco has to wait for us");
+        }
+        var letGo = HoldElsewhere(planted);
+        Assert.IsNull(locks.TryTake(0.2), "BladeEco may be at work");
+        Assert.IsNull(locks.TryTake(1), "nothing is parked, however long it takes");
+        letGo();
+        using (var held = locks.TryTake(1)) Assert.IsNotNull(held, "free again");
+
+        letGo = HoldElsewhere(planted);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        using (var held = locks.TryTake(0.1, toBringBack: true)) Assert.IsNotNull(held, "nobody can keep the GPU off");
+        Assert.IsTrue(clock.Elapsed.TotalSeconds >= 0.55, $"waited only {clock.Elapsed.TotalSeconds:0.00} s");
+        letGo();
+        Assert.IsTrue(_log.Lines.Any(l => l.StartsWith("Bringing the GPU back without BladeEco's lock")));
+    }
+
+    /// <summary>The service only looks for a moment, while other commands wait. It still gets through in the end.</summary>
+    [TestMethod]
+    public void ShortLooksAddUp()
+    {
+        var names = new[] { Name()[0], Name()[0] };
+        using var planted = Plant(names[1]);
+        using var locks = new EngineLock(_log, _folder, names, patience: 0.5);
+        var letGo = HoldElsewhere(planted);
+        Assert.IsNull(locks.TryTake(0, toBringBack: true));
+        System.Threading.Thread.Sleep(600);
+        using (var held = locks.TryTake(0, toBringBack: true)) Assert.IsNotNull(held);
+        letGo();
+    }
+
+    /// <summary>One that BladeEco or Windows itself could have made is never passed over, also not for bringing back.</summary>
+    [TestMethod]
+    public void AProperLockIsAlwaysWaitedFor()
+    {
+        var names = new[] { Name()[0], Name()[0] };
+        using var bladeEco = new System.Threading.Mutex(false, names[1]);
+        using var locks = new EngineLock(_log, _folder, names, patience: 0);
+        var letGo = HoldElsewhere(bladeEco);
+        Assert.IsNull(locks.TryTake(0.3, toBringBack: true));
+        letGo();
+        using var held = locks.TryTake(1);
+        Assert.IsNotNull(held);
+    }
+
+    /// <summary>One that lets nobody in. When its maker is gone, we make a proper one.</summary>
+    [TestMethod]
+    public void ALockThatNobodyMayUseStopsParkingUntilItIsGone()
+    {
+        var names = new[] { Name()[0], Name()[0] };
+        var planted = Plant(names[1], System.Security.AccessControl.MutexRights.ReadPermissions);
+        using var locks = new EngineLock(_log, _folder, names, patience: 0.3);
+        Assert.IsNull(locks.TryTake(0.2));
+        using (var held = locks.TryTake(0.1, toBringBack: true)) Assert.IsNotNull(held);
+        planted.Dispose();
+        using (var held = locks.TryTake(0.2)) Assert.IsNotNull(held);
+        Assert.AreEqual(1, _log.Lines.Count(l => l.Contains("ordinary user. ")), "said once");
     }
 
     [TestMethod]
