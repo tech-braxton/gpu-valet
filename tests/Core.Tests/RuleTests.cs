@@ -80,6 +80,19 @@ public class RuleTests
     }
 
     [TestMethod]
+    public void Rule04_ItIsNotCalledRestoredWhileOurPowerSettingIsLeft()
+    {
+        var w = Helpers.Parked();
+        w.PowerSettingStays = true;
+        Assert.AreEqual(ExitCodes.Failed, Recovery.Run(w.World(), w));
+        Assert.IsFalse(w.IsParked, "the GPU comes back all the same");
+        Assert.IsNotNull(w.StateText);
+        w.PowerSettingStays = false;
+        Assert.AreEqual(ExitCodes.Done, Recovery.Run(w.World(), w));
+        w.IsClean();
+    }
+
+    [TestMethod]
     public void Rule04_ASettingThatWasThereBeforeStays()
     {
         var w = new FakeWindows();
@@ -128,6 +141,23 @@ public class RuleTests
         Assert.AreEqual(ServiceState.Replaced, v.GetStatus().State);
     }
 
+    /// <summary>Not our driver, and not the one that is configured either.</summary>
+    [TestMethod]
+    [DataRow("BasicDisplay")]
+    [DataRow("")]
+    public void Rule06_BackMeansThatTheConfiguredDriverRuns(string running)
+    {
+        var w = Helpers.Parked();
+        var gpu = w.Devs[FakeWindows.Gpu];
+        (gpu.CannotRestart, gpu.Running) = (true, running);
+        w.Service().Must(Command.BringBack, ServiceState.RestartNeeded);
+        Assert.AreEqual("nvlddmkm", gpu.Service, "configured it is");
+        Assert.IsNotNull(w.StateText);
+        w.Restart(newWindows: true);
+        Assert.AreEqual(ServiceState.Normal, w.Service().GetStatus().State);
+        w.IsClean();
+    }
+
     [TestMethod]
     public void Rule07_ADeviceThatDidNotTakeOurPackageEndsInBringBack()
     {
@@ -167,6 +197,24 @@ public class RuleTests
             Assert.AreEqual(ServiceState.Normal, w.Service().GetStatus().State, call);
             w.IsClean(call);
         }
+    }
+
+    [TestMethod]
+    [DataRow(null)]
+    [DataRow("{ broken")]
+    public void Rule08_AlsoWithoutTheSavedState(string? text)
+    {
+        var w = Helpers.Parked();
+        w.StateText = text;
+        w.OnCall = c => c == "remove package" ? new CallResult(CallOutcome.Stuck) : null;
+        for (var again = 0; again < 2; again++) Assert.AreEqual(ExitCodes.RestartNeeded, Recovery.Run(w.World(), w));
+        Assert.AreEqual(ServiceState.RestartNeeded, w.Service().GetStatus().State);
+        Assert.AreEqual(1, w.Seen.Count(c => c == "remove package"), "it is not tried again in this start of Windows");
+
+        w.OnCall = null;
+        w.Restart(newWindows: true);
+        Assert.AreEqual(ServiceState.Normal, w.Service().GetStatus().State);
+        Assert.IsFalse(w.IsParked);
     }
 
     [TestMethod]
@@ -315,6 +363,66 @@ public class RuleTests
         }
     }
 
+    /// <summary>An audio function that the firmware hides, or that an update gave another driver, does not hold up everything for good.</summary>
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void Rule13_AFunctionThatSomebodyElseChangedDoesNotKeepTheGpuFromBeingBack(bool hidden)
+    {
+        var w = Helpers.Parked();
+        var audio = w.Devs[FakeWindows.Audio];
+        w.OnCall = c => c == "rescan" ? new CallResult(CallOutcome.Done) : null;
+        if (hidden) audio.Present = false;
+        else
+        {
+            w.Store.Add("oem50.inf");
+            (audio.OwnInf, audio.OwnService, audio.Inf, audio.Service, audio.Running) = ("oem50.inf", "NewNvAudio", "oem50.inf", "NewNvAudio", "NewNvAudio");
+        }
+        w.Service().Must(Command.BringBack, ServiceState.Normal);
+        Assert.IsNull(w.StateText);
+        Assert.IsFalse(w.IsParked || w.Seen.Contains("remove device"));
+        Assert.AreEqual(ExitCodes.Done, Recovery.Run(w.World(), w), "upgrade and uninstall can go on");
+    }
+
+    [TestMethod]
+    public void Rule13_AChangedFunctionStillHasToWork()
+    {
+        var w = Helpers.Parked();
+        w.Store.Add("oem50.inf");
+        var audio = w.Devs[FakeWindows.Audio];
+        (audio.Inf, audio.Service, audio.Running, audio.Works) = ("oem50.inf", "NewNvAudio", "NewNvAudio", false);
+        w.Service().Must(Command.BringBack, ServiceState.RestartNeeded);
+        Assert.IsNotNull(w.StateText);
+    }
+
+    /// <summary>A device that our own try removed, and that Windows does not find again, is not "hidden by the firmware".</summary>
+    [TestMethod]
+    public void Rule14_ADeviceThatWeRemovedIsNotGivenUpInTheSameStart()
+    {
+        var w = Helpers.Parked();
+        w.Devs[FakeWindows.Audio].Works = false;
+        w.OnCall = c => c == "rescan" ? new CallResult(CallOutcome.Done) : null;
+        for (var again = 0; again < 2; again++) Assert.AreEqual(ExitCodes.Failed, Recovery.Run(w.World(), w));
+        Assert.IsFalse(w.Devs[FakeWindows.Audio].Present);
+        Assert.IsNotNull(w.StateText);
+    }
+
+    [TestMethod]
+    [DataRow(SigningRoute.LocalCertificate)]
+    [DataRow(SigningRoute.PublicCertificate)]
+    public void Rule14_ACertificateThatCannotBeRemovedIsNotForgotten(SigningRoute route)
+    {
+        var w = new FakeWindows { TheRoute = route, TrustStays = true };
+        w.Service().Must(Command.Park, ServiceState.RestartNeeded);
+        Assert.IsFalse(w.IsParked);
+        Assert.IsTrue(w.State().Trust.Count > 0);
+        Assert.AreEqual(ExitCodes.Failed, Recovery.Run(w.World(), w));
+
+        w.TrustStays = false;
+        Assert.AreEqual(ExitCodes.Done, Recovery.Run(w.World(), w));
+        w.IsClean();
+    }
+
     [TestMethod]
     public void Rule13_ANewerSavedStateIsLeftAloneUntilTheUserAsks()
     {
@@ -409,6 +517,21 @@ public class RuleTests
         Assert.AreEqual(ExitCodes.Done, Recovery.Run(w.World(), w));
         Assert.AreEqual(ServiceState.Normal, w.Service().GetStatus().State);
         Assert.AreEqual(0, w.Seen.Count, "no driver is touched");
+    }
+
+    /// <summary>The status asks for the BIOS version. That may fail right after a freeze, and must not stop what comes first.</summary>
+    [TestMethod]
+    public void Rule15_TheGpuComesBackAfterACrashAlsoIfWindowsCannotSayMuch()
+    {
+        var w = Helpers.Parked();
+        w.Restart(newWindows: true, crashed: true);
+        w.WmiFails = true;
+        var v = new Valet(w.World(), w, "", _ => throw new NotSupportedException(), work => work());
+        v.Start();
+        Assert.IsFalse(w.IsParked);
+        w.WmiFails = false;
+        Assert.AreEqual((ServiceState.Normal, true), (v.GetStatus().State, v.GetStatus().TrialPassed));
+        w.IsClean();
     }
 
     [TestMethod]

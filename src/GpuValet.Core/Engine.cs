@@ -92,6 +92,7 @@ internal sealed class Engine
             _w.Points.Reached(Points.AllSwapped);
         }
         finally { RemoveTrust(state); }
+        if (state.Trust.Count > 0) throw new Refused(Refusal.Failed, "A certificate of ours could not be removed again");
         _w.Points.Reached(Points.TrustRemoved);
         return state;
     }
@@ -211,27 +212,38 @@ internal sealed class Engine
             _w.Log.Write("Windows does not trust the driver's signature yet; trying anyway");
     }
 
-    /// <summary>Safe at any time. Removes only what the saved state lists.</summary>
+    /// <summary>Safe at any time. Removes only what the saved state lists. What cannot be removed stays on that list.</summary>
     private void RemoveTrust(SavedState state)
     {
         if (state.Trust.Count == 0) return;
-        foreach (var entry in state.Trust) _w.Trust.Remove(entry);
-        state.Trust.Clear();
-        _w.State.Save(state);
+        var gone = state.Trust.ToList().Where(entry => Cleaned(() => _w.Trust.Remove(entry))).ToList();
+        foreach (var entry in gone) state.Trust.Remove(entry);
+        if (gone.Count > 0) _w.State.Save(state);
     }
 
-    /// <summary>For the start of the service, and after bringing back: what an earlier crash may have left.</summary>
-    public void RemoveLeftoverTrust(LoadedState loaded)
+    /// <summary>
+    /// For the start of the service, and after bringing back: what an earlier crash may have left. False if something is still
+    /// there. Bringing the GPU back matters more, but it is not called restored until this is true.
+    /// </summary>
+    public bool RemoveLeftoverTrust(LoadedState loaded)
     {
-        try
-        {
-            if (loaded.State != null) RemoveTrust(loaded.State);
-            foreach (var entry in _w.Trust.FindOurs(loaded.Kind == StateKind.Lost)) _w.Trust.Remove(entry);
-            _w.Package.RemoveLeftoverKey();
-        }
-        // Bringing the GPU back matters more. It is not called restored while a certificate of ours is left.
+        // Each by itself, so that one that fails does not keep the others.
+        var noted = loaded.State == null || Cleaned(() => RemoveTrust(loaded.State)) && loaded.State.Trust.Count == 0;
+        IReadOnlyList<TrustEntry> others = Array.Empty<TrustEntry>();
+        var found = Cleaned(() => others = _w.Trust.FindOurs(loaded.Kind == StateKind.Lost));
+        foreach (var entry in others) found &= Cleaned(() => _w.Trust.Remove(entry));
+        var key = Cleaned(_w.Package.RemoveLeftoverKey);
+        return noted && found && key;
+    }
+
+    private bool Cleaned(Action remove)
+    {
+        try { remove(); return true; }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or CryptographicException)
-        { _w.Log.Write("A certificate or key could not be removed: " + e.Message); }
+        {
+            _w.Log.Write("A certificate or key could not be removed: " + e.Message);
+            return false;
+        }
     }
 
     // ---------------------------------------------------------------- bring back
@@ -244,9 +256,9 @@ internal sealed class Engine
     {
         var loaded = _w.State.Load();
         var state = loaded.State;
-        if (state is { Stuck: true } && state.BootId == _w.Pc.BootId) throw new StuckException("An earlier step");
+        if (IsStuck(loaded)) throw new StuckException("An earlier step");
         progress.At(shown, OperationStep.RestoringDriver);
-        RemoveLeftoverTrust(loaded);                // nothing below needs it
+        var clean = RemoveLeftoverTrust(loaded);    // nothing below needs it
 
         var packages = _w.Drivers.OurPackages();
         _restartIsNoHelp = false;
@@ -270,6 +282,7 @@ internal sealed class Engine
             _w.State.Delete();
             return BackResult.Nothing;
         }
+        var firstTry = state != null && (state.Phase != Phase.BringingBack || state.BootId != _w.Pc.BootId);
         if (state != null && (state.Phase != Phase.BringingBack || state.Stuck))
         {
             state.Stuck = false;
@@ -279,9 +292,13 @@ internal sealed class Engine
         }
         _w.Points.Reached(Points.RestoreStarted);
         var devices = state?.Devices ?? WithoutState(packages);
+        // Audio and the like, not the GPU: what somebody else did to them while parked. Not after a try in this start of Windows,
+        // as that may have removed a device itself.
+        var changed = firstTry ? devices.Where(d => d.Kind != DeviceKind.Gpu && IsChangedByOthers(d, packages)).Select(d => d.Id).ToList() : new List<string>();
+        bool Settled() => devices.All(d => IsBack(d) || changed.Contains(d.Id, StringComparer.OrdinalIgnoreCase) && IsAbsentOrWorks(d));
 
         var restart = false;
-        ResetD3cold(devices);                       // rule 4
+        ResetD3cold(devices);                       // rule 4. If it fails, the GPU still has to come back; it is tried again below
         foreach (var gpu in devices.Where(d => d.Kind == DeviceKind.Gpu && d.Inf != ""))      // rule 3
             restart |= RestoreGpu(state, gpu, packages);
         _w.Points.Reached(Points.GpuRestored);
@@ -301,19 +318,21 @@ internal sealed class Engine
 
         progress.At(shown, OperationStep.Confirming);
         if (!AreBack(devices)) Checked(state, "Looking for devices", _w.Drivers.Rescan());
-        var back = Wait.Until(_w.Clock, 120, () => AreBack(devices));      // the NVIDIA driver took about a minute after a restart
+        if (changed.Count > 0) Wait.Until(_w.Clock, 20, () => AreBack(devices));      // it may turn up again, now that the GPU is on
+        var back = Wait.Until(_w.Clock, 120, Settled);      // the NVIDIA driver took about a minute after a restart
         if (!back && !restart)
         {
             _w.Log.Write("Not back yet: removing the devices and letting Windows find them again");
             foreach (var d in devices.Where(d => _w.Devices.Read(d.Id) != null && !IsBack(d)))
                 restart |= Checked(state, "Removing a device", _w.Drivers.RemoveDevice(d.Id)).Outcome == CallOutcome.Restart;
             Checked(state, "Looking for devices", _w.Drivers.Rescan());
-            back = Wait.Until(_w.Clock, 120, () => AreBack(devices));
+            back = Wait.Until(_w.Clock, 120, Settled);
         }
-        ResetD3cold(devices);
+        var powerReset = ResetD3cold(devices);
         foreach (var d in devices) LogDevice(d);
 
-        var gone = _w.Drivers.OurPackages().Count == 0 && _w.Trust.FindOurs(loaded.Kind == StateKind.Lost).Count == 0;
+        if (!clean) clean = RemoveLeftoverTrust(loaded);
+        var gone = clean && powerReset && _w.Drivers.OurPackages().Count == 0 && _w.Trust.FindOurs(loaded.Kind == StateKind.Lost).Count == 0;
         // Rule 14: whatever is not confirmed keeps the saved state, so that it is tried again at the next start.
         if (restart) return BackResult.Restart;
         if (!back || !gone) return BackResult.Failed;
@@ -366,17 +385,38 @@ internal sealed class Engine
         if (now == null || now.Health != DeviceHealth.Ok) return false;
         if (now.RunsParkedDriver || string.Equals(now.Service, "WUDFRd", StringComparison.OrdinalIgnoreCase)) return false;
         if (d.Service != "" && !string.Equals(now.Service, d.Service, StringComparison.OrdinalIgnoreCase)) return false;
-        if (now.Service != "" && now.Starting) return false;
+        if (now.Service != "" && (now.Starting || !now.RunsConfiguredDriver)) return false;
         return now.Service != "" || d.Inf != "";      // some packages have no service. Without saved state, no driver at all is not "back"
     }
 
-    private void ResetD3cold(IReadOnlyList<ParkDevice> devices)
+    /// <summary>Hidden by the firmware, or given another driver by an NVIDIA update. The one it had before does not come back then.</summary>
+    private bool IsChangedByOthers(ParkDevice d, IReadOnlyList<string> packages)
     {
+        var now = _w.Devices.Read(d.Id);
+        return IsAbsent(now) || now!.Inf != "" && !packages.Contains(now.Inf, StringComparer.OrdinalIgnoreCase) && !now.RunsParkedDriver;
+    }
+
+    private static bool IsAbsent(DeviceInfo? now) => now == null || now.Health == DeviceHealth.Unknown;
+
+    private bool IsAbsentOrWorks(ParkDevice d)
+    {
+        var now = _w.Devices.Read(d.Id);
+        return IsAbsent(now) || IsBack(new ParkDevice { Id = d.Id, Kind = d.Kind, Inf = d.Inf, Service = "" });
+    }
+
+    /// <summary>False if a power setting of ours is still there.</summary>
+    private bool ResetD3cold(IReadOnlyList<ParkDevice> devices)
+    {
+        var all = true;
         foreach (var d in devices)
             foreach (var key in _w.Drivers.D3coldKeys(d.Id).Where(k => !d.D3cold.Contains(k, StringComparer.OrdinalIgnoreCase)))
                 try { _w.Drivers.RemoveD3cold(key); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException or SecurityException)
-                { _w.Log.Write("Could not remove a leftover power setting: " + e.Message); }
+                {
+                    _w.Log.Write("Could not remove a leftover power setting: " + e.Message);
+                    all = false;
+                }
+        return all;
     }
 
     private void LogDevice(ParkDevice d)
@@ -392,6 +432,7 @@ internal sealed class Engine
     public StartAction Inspect()
     {
         var loaded = _w.State.Load();
+        if (IsStuck(loaded)) return StartAction.Restart;
         switch (loaded.Kind)
         {
             case StateKind.None: return _w.Drivers.OurPackages().Count > 0 || ParkedDriverLingers() ? StartAction.BringBack : StartAction.Normal;
@@ -400,7 +441,6 @@ internal sealed class Engine
         }
         var s = loaded.State!;
         var sameStart = s.BootId == _w.Pc.BootId;
-        if (s.Stuck && sameStart) return StartAction.Restart;
         if (s.Phase != Phase.Parked || !s.KeepParked) return StartAction.BringBack;
         // Rule 15. Within one Windows start only the service was restarted, so Windows itself did not crash.
         if (sameStart || !_w.Pc.StartedAfterCrash()) return StartAction.StayParked;
@@ -426,15 +466,23 @@ internal sealed class Engine
 
     private StuckException Stuck(SavedState? state, string what)
     {
-        if (state != null)
+        // The note is only good for this Windows start.
+        try
         {
-            // The note is only good for this Windows start.
-            (state.Stuck, state.BootId) = (true, _w.Pc.BootId);
-            try { _w.State.Save(state); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _w.Log.Write("The saved state could not be written: " + e.Message); }
+            if (state == null) _w.State.NoteStuck(_w.Pc.BootId);
+            else
+            {
+                (state.Stuck, state.BootId) = (true, _w.Pc.BootId);
+                _w.State.Save(state);
+            }
         }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _w.Log.Write("The saved state could not be written: " + e.Message); }
         return new StuckException(what);
     }
+
+    /// <summary>Rule 8: a step ran out of time in this start of Windows. Then nothing may be tried again.</summary>
+    public bool IsStuck(LoadedState loaded) =>
+        loaded.State != null ? loaded.State.Stuck && loaded.State.BootId == _w.Pc.BootId : _w.State.IsStuckIn(_w.Pc.BootId);
 }
 
 internal enum StartAction { Normal, StayParked, BringBack, Restart, Attention }

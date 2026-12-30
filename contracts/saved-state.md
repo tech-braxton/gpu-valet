@@ -27,12 +27,15 @@ code; this page is the contract, because the machine tests and support read the 
    file open, the service waits and does not start a recovery because of it.
 4. Every value is checked before use: IDs must be NVIDIA PCI devices, `inf` must match `oem<number>.inf` or a plain file name
    in `%windir%\INF`, and registry keys must be below that device's own key.
-5. If it was lost, it is only deleted once the GPU runs the NVIDIA driver again. If our package is gone but the parked driver
+5. Every device means the GPU, and each other function as long as it is there. A function that the firmware hid, or that somebody
+   else gave another driver while it was parked, only has to be absent or work. This is decided at the first try in a Windows start.
+   Back means that the configured driver really runs, and that none of our power settings and certificates is left.
+6. If it was lost, it is only deleted once the GPU runs the NVIDIA driver again. If our package is gone but the parked driver
    still runs, the answer is `RestartNeeded`, also without a file.
 
 If bringing back fails, the state is `RestartNeeded`. If it fails again after a new Windows start, it is `NeedsAttention`. With the
 saved state lost, it is `NeedsAttention` once nothing of ours is left and the GPU still does not run the NVIDIA driver.
 
-Beside it: `trial.json` (GPU hardware ID, BIOS version, verdict, both readings, time), `pause.json` (the NVIDIA driver from
+Beside it: `stuck.json` (`format` and `bootId`; stands in for `stuck` if a step ran out of time without a readable saved state), `trial.json` (GPU hardware ID, BIOS version, verdict, both readings, time), `pause.json` (the NVIDIA driver from
 before an update, and the time; deleted when parking starts, or after 7 days) and `service.log`. Only SYSTEM and administrators
-may read the three `.json` files: whoever can open one can keep the service from reading or replacing it. Users may read the log.
+may read the `.json` files: whoever can open one can keep the service from reading or replacing it. Users may read the log.

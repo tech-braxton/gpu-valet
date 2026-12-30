@@ -206,7 +206,7 @@ public class DataFolderTests
     {
         Secure();
         bool UsersMayRead(string name) => File.GetAccessControl(InData(name)).GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().Any(r => r.IdentityReference.Value == "S-1-5-32-545");
-        var states = new[] { "state.json", "trial.json", "pause.json" };
+        var states = new[] { "state.json", "stuck.json", "trial.json", "pause.json" };
         foreach (var name in states.Concat(new[] { "service.log" }))
         {
             File.WriteAllText(InData(name), "x");

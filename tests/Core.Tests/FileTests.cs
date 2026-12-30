@@ -129,6 +129,21 @@ public class FileTests
     }
 
     [TestMethod]
+    public void TheNoteAboutAStuckStepSurvivesTheDisk()
+    {
+        var file = new StateFile(_folder, _log);
+        Assert.IsFalse(file.IsStuckIn("a"));
+        file.NoteStuck("a");
+        Assert.IsTrue(new StateFile(_folder, _log).IsStuckIn("a"));
+        Assert.IsFalse(file.IsStuckIn("b"), "only good for that start of Windows");
+        Assert.AreEqual(StateKind.None, file.Load().Kind);
+        File.WriteAllText(Path.Combine(_folder, "stuck.json"), "{");
+        Assert.IsFalse(file.IsStuckIn("a"));
+        file.Delete();
+        Assert.AreEqual(0, Directory.GetFiles(_folder).Length);
+    }
+
+    [TestMethod]
     public void KeysHaveToBelongToTheirDevice()
     {
         Assert.IsTrue(DeviceIds.IsKeyOf(FakeWindows.Gpu, DeviceIds.ParametersKey(FakeWindows.Gpu)));

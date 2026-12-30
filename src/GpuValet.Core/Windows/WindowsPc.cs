@@ -8,6 +8,7 @@ using System.Linq;
 using System.Management;
 using System.Runtime.InteropServices;
 using System.Security;
+using System.Threading;
 using GpuValet.Contracts;
 using Microsoft.Win32;
 
@@ -30,8 +31,9 @@ internal class WindowsPc : IPc
         "System", "Idle", "dwm", "csrss", "winlogon", "wininit", "services", "lsass", "smss", "svchost", "fontdrvhost", "audiodg", "explorer",
     };
     private readonly ILog _log;
-    private readonly Lazy<string> _bios = new(() => Wmi(@"root\cimv2", "SELECT SMBIOSBIOSVersion FROM Win32_BIOS", o => o["SMBIOSBIOSVersion"] as string).FirstOrDefault() ?? "");
-    private readonly Lazy<bool> _laptop = new(ReadIsLaptop);
+    private readonly Lazy<string> _bios = new(() => Wmi(@"root\cimv2", "SELECT SMBIOSBIOSVersion FROM Win32_BIOS", o => o["SMBIOSBIOSVersion"] as string).FirstOrDefault() ?? "", LazyThreadSafetyMode.PublicationOnly);
+    // PublicationOnly: a failure is not remembered, so that it is asked again. WMI may only be starting.
+    private readonly Lazy<bool> _laptop = new(ReadIsLaptop, LazyThreadSafetyMode.PublicationOnly);
     private readonly Lazy<string> _bootId = new(ReadBootId);
 
     public WindowsPc(ILog log) => _log = log;
@@ -121,7 +123,18 @@ internal class WindowsPc : IPc
 
     public virtual bool NeedsNvidiaDriver => true;
     public virtual bool IsLaptop() => _laptop.Value;
-    public string BiosVersion() => _bios.Value;
+    /// <summary>Empty if Windows does not say. No trial counts then, and nothing else depends on it.</summary>
+    public string BiosVersion()
+    {
+        try { return _bios.Value; }
+        catch (Exception e)      // WMI has many
+        {
+            if (!_biosFailed) _log.Write($"The BIOS version cannot be read: {e.GetType().Name}: {e.Message}");
+            _biosFailed = true;
+            return "";
+        }
+    }
+    private bool _biosFailed;
 
     /// <summary>By what the maker says it is. A battery is no proof: a desktop with a UPS has one too.</summary>
     private static bool ReadIsLaptop()

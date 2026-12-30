@@ -33,6 +33,9 @@ internal interface IStateFile
     LoadedState Load();
     void Save(SavedState state);
     void Delete();
+    /// <summary>For a step that ran out of time while there was no saved state to note it in.</summary>
+    void NoteStuck(string bootId);
+    bool IsStuckIn(string bootId);
 }
 
 /// <summary>The answer of the last trial. It counts for this GPU with this BIOS version, as the firmware does the real work.</summary>
@@ -86,6 +89,8 @@ internal sealed class NoFiles : IStateFile, ITrialFile, IPauseFile
     public void Save(TrialResult result) => throw new IOException("the data folder is not safe");
     public void Save(PauseInfo info) => throw new IOException("the data folder is not safe");
     public void Delete() { }
+    public void NoteStuck(string bootId) => throw new IOException("the data folder is not safe");
+    public bool IsStuckIn(string bootId) => false;
 }
 
 /// <summary>Small files that are either the old one or the new one, also after a power cut.</summary>
@@ -179,9 +184,9 @@ internal static class SafeFile
 
 internal sealed class StateFile : IStateFile
 {
-    private readonly string _path;
+    private readonly string _path, _stuck;
     private readonly ILog _log;
-    public StateFile(string folder, ILog log) => (_path, _log) = (Path.Combine(folder, "state.json"), log);
+    public StateFile(string folder, ILog log) => (_path, _stuck, _log) = (Path.Combine(folder, "state.json"), Path.Combine(folder, "stuck.json"), log);
 
     public LoadedState Load()
     {
@@ -200,7 +205,24 @@ internal sealed class StateFile : IStateFile
     }
 
     public void Save(SavedState state) => SafeFile.Write(_path, state.ToJson(), onlyForUs: true);
-    public void Delete() => SafeFile.Delete(_path);
+    public void Delete()
+    {
+        SafeFile.Delete(_path);
+        SafeFile.Delete(_stuck);
+    }
+
+    public void NoteStuck(string bootId) =>
+        SafeFile.Write(_stuck, JsonObject.Write(new Dictionary<string, object?> { ["format"] = 1, ["bootId"] = bootId }), onlyForUs: true);
+
+    public bool IsStuckIn(string bootId)
+    {
+        try { return SafeFile.Read(_stuck) is { } text && JsonObject.Parse(text).Text("bootId") == bootId; }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or DecoderFallbackException)
+        {
+            _log.Write("The note about a stuck step cannot be used: " + e.Message);
+            return false;
+        }
+    }
 }
 
 internal sealed class TrialFile : ITrialFile
