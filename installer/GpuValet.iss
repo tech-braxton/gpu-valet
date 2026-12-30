@@ -38,7 +38,7 @@ Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: 
 
 [Code]
 var
-  Prepared, Finished: Boolean;
+  Prepared, Finished, Failed: Boolean;
 
 function Control(Path, Action: String): Integer;
 begin
@@ -87,10 +87,28 @@ end;
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then begin
-    if Control(ExpandConstant('{app}\SetupControl.exe'), 'install') <> 0 then
-      RaiseException('Could not start GPU Valet or verify its folder permissions.');
-    Finished := True;
+    { An exception here would only be shown: Setup would go on, say that all is well and end with 0. }
+    Failed := Control(ExpandConstant('{app}\SetupControl.exe'), 'install') <> 0;
+    Finished := not Failed;
+    if Failed then begin
+      Log('Could not start GPU Valet or verify its folder permissions.');
+      SuppressibleMsgBox('Setup could not start the GPU Valet service, so GPU Valet does not work yet. Restart Windows and run this installer again.', mbCriticalError, MB_OK, IDOK);
+    end;
   end;
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if (CurPageID = wpFinished) and Failed then begin
+    WizardForm.FinishedHeadingLabel.Caption := 'GPU Valet is not ready';
+    WizardForm.FinishedLabel.Caption := 'The files are in place, but the GPU Valet service could not be started. Your GPU was not changed. Restart Windows and run this installer again.';
+  end;
+end;
+
+{ For silent installations. 1 to 8 are Inno Setup's own. }
+function GetCustomSetupExitCode: Integer;
+begin
+  if Failed then Result := 20 else Result := 0;
 end;
 
 procedure DeinitializeSetup;

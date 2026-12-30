@@ -115,7 +115,11 @@ internal static class SetupControl
         if (!removing && !installed && !Directory.Exists(App) && !Directory.Exists(Data)) return 0;
         if (Directory.Exists(App)) Verify(new DirectoryInfo(App));
         string gui = Path.Combine(App, "GpuValet.exe");
-        if (File.Exists(gui) && Run(gui, "--exit") != 0) return 2;
+        // 1: the app is still open. Anything else means that the file is damaged, which must not keep anybody from repairing or
+        // removing it. Files that are in use are found below in any case.
+        if (File.Exists(gui))
+            try { if (Run(gui, "--exit") == 1) return 2; }
+            catch (System.ComponentModel.Win32Exception) { } // Windows could not launch it
         int result = Recover(removing);
         if (result != 0) return result;
 
