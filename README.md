@@ -6,7 +6,7 @@
 
 ![GPU Valet's main window with the NVIDIA GPU parked and off](docs/user/images/overview-parked.png)
 
-**[Download the 0.1.0 beta](https://github.com/tech-braxton/gpu-valet/releases/tag/v0.1.0)** and read its notes first. Then
+**[Download the newest beta](https://github.com/tech-braxton/gpu-valet/releases)** and read its notes first. Then
 [check that your copy is genuine](#check-your-download) before you run it.
 
 > **This is an early beta.** So far the full test list has passed on one laptop, a Razer Blade 16 (2026). Windows warns about an
