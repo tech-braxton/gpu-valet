@@ -50,6 +50,8 @@ internal enum PowerOff
 internal sealed class Engine
 {
     private readonly World _w;
+    /// <summary>The last BringBack found nothing of ours any more, and yet no NVIDIA driver on the GPU. Without the saved state there is no start of Windows to compare with.</summary>
+    private bool _restartIsNoHelp;
     public Engine(World world) => _w = world;
 
     // ---------------------------------------------------------------- park
@@ -81,6 +83,7 @@ internal sealed class Engine
             for (var i = 0; i < state.Devices.Count; i++)
             {
                 progress.Cancel.ThrowIfCancellationRequested();
+                ReadinessCheck.RefuseIfScreen(_w.Devices, card.Gpu.Id);      // rule 19. Before waking, as the GPU sleeps again soon
                 WakeGpu(card.Gpu.Id);
                 progress.At(shown, OperationStep.SwappingDriver);
                 Swap(state, state.Devices[i], package);
@@ -246,9 +249,25 @@ internal sealed class Engine
         RemoveLeftoverTrust(loaded);                // nothing below needs it
 
         var packages = _w.Drivers.OurPackages();
+        _restartIsNoHelp = false;
         if (state == null && packages.Count == 0)
         {
-            if (loaded.Kind != StateKind.None) _w.State.Delete();
+            // An earlier try may have removed the package, and still not got the original driver to run.
+            if (ParkedDriverLingers())
+            {
+                _w.Log.Write("The parked driver is removed, but it still runs until Windows restarts");
+                return BackResult.Restart;
+            }
+            if (loaded.Kind == StateKind.None) return BackResult.Nothing;
+            // Rule 14. There was a saved state, so something was parked.
+            progress.At(shown, OperationStep.Confirming);
+            if (!Wait.Until(_w.Clock, 120, GpuIsBackWithoutState))
+            {
+                _w.Log.Write("Nothing of ours is left, but the GPU does not run the NVIDIA driver");
+                _restartIsNoHelp = true;
+                return BackResult.Failed;
+            }
+            _w.State.Delete();
             return BackResult.Nothing;
         }
         if (state != null && (state.Phase != Phase.BringingBack || state.Stuck))
@@ -326,6 +345,16 @@ internal sealed class Engine
             .ToList();
     }
 
+    /// <summary>GPU and audio. The parked driver is no one's usual one there. If it is what is configured without our package, it is another program's.</summary>
+    private IEnumerable<DeviceInfo> NotParkedByOthers() => _w.Devices.NvidiaDevices().Select(_w.Devices.Read).Where(d => d != null && Card.KindOf(d) is DeviceKind.Gpu or DeviceKind.Audio)
+        .Select(d => d!).Where(d => !string.Equals(d.Service, "WUDFRd", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Only good if our package is gone: the original driver is configured, and Windows could not restart the device to use it.</summary>
+    private bool ParkedDriverLingers() => NotParkedByOthers().Any(d => d.RunsParkedDriver);
+
+    private bool GpuIsBackWithoutState() => NotParkedByOthers().Where(d => Card.KindOf(d) == DeviceKind.Gpu)
+        .All(d => IsBack(new ParkDevice { Id = d.Id, Kind = DeviceKind.Gpu, Service = UsualService(DeviceKind.Gpu) }));
+
     private string UsualService(DeviceKind kind) => !_w.Pc.NeedsNvidiaDriver ? "" : kind switch { DeviceKind.Gpu => "nvlddmkm", _ => "" };
 
     private bool AreBack(IReadOnlyList<ParkDevice> devices) => devices.All(IsBack);
@@ -365,7 +394,7 @@ internal sealed class Engine
         var loaded = _w.State.Load();
         switch (loaded.Kind)
         {
-            case StateKind.None: return _w.Drivers.OurPackages().Count > 0 ? StartAction.BringBack : StartAction.Normal;
+            case StateKind.None: return _w.Drivers.OurPackages().Count > 0 || ParkedDriverLingers() ? StartAction.BringBack : StartAction.Normal;
             case StateKind.Lost: return StartAction.BringBack;
             case StateKind.Newer: return StartAction.Attention;
         }
@@ -382,6 +411,7 @@ internal sealed class Engine
     /// <summary>After bringing back failed: would a restart help, or has that been tried?</summary>
     public ServiceState AfterFailure()
     {
+        if (_restartIsNoHelp) return ServiceState.NeedsAttention;
         var s = _w.State.Load();
         return s.Kind == StateKind.Newer || s.State != null && s.State.BootId != _w.Pc.BootId ? ServiceState.NeedsAttention : ServiceState.RestartNeeded;
     }

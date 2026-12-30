@@ -24,6 +24,8 @@ internal sealed class LoadedState
     public LoadedState(StateKind kind, SavedState? state = null) => (Kind, State) = (kind, state);
     public StateKind Kind { get; }
     public SavedState? State { get; }
+    /// <summary>Lost only because another program holds the file open. It may be there again in a moment.</summary>
+    public bool InUse { get; set; }
 }
 
 internal interface IStateFile
@@ -97,6 +99,7 @@ internal static class SafeFile
         using var me = WindowsIdentity.GetCurrent();
         return !me.IsSystem && new WindowsPrincipal(me).IsInRole(WindowsBuiltInRole.Administrator);
     });
+    private static readonly Lazy<bool> IsSystem = new(() => { using var me = WindowsIdentity.GetCurrent(); return me.IsSystem; });
     private static FileSecurity OwnedByAdministrators()
     {
         var s = new FileSecurity();
@@ -120,11 +123,14 @@ internal static class SafeFile
         }
     }
     private static bool IsInUse(Exception e) => e is UnauthorizedAccessException || e is IOException && (e.HResult & 0xFFFF) is 5 or 32 or 33;
+    /// <summary>Another program has it open and does not share it: says nothing about what is in it.</summary>
+    public static bool IsHeldByOthers(Exception e) => e is IOException && (e.HResult & 0xFFFF) is 32 or 33;
 
     /// <summary>Null only if there is no such file.</summary>
     /// <param name="takeTurns">False only in tests, to read as another process would.</param>
     public static string? Read(string path, bool takeTurns = true) => Patiently(() => ReadNow(path), takeTurns);
-    public static void Write(string path, string text) => Patiently(() => { WriteNow(path, text); return true; });
+    /// <param name="onlyForUs">Ordinary users may not even read it: whoever has a file open can keep us from replacing it.</param>
+    public static void Write(string path, string text, bool onlyForUs = false) => Patiently(() => { WriteNow(path, text, onlyForUs); return true; });
     public static void Delete(string path) => Patiently(() => { File.Delete(path); return true; });
 
     private static string? ReadNow(string path)
@@ -140,10 +146,21 @@ internal static class SafeFile
         catch (DirectoryNotFoundException) { return null; }
     }
 
-    private static void WriteNow(string path, string text)
+    private static FileStream Create(string temp, bool onlyForUs)
+    {
+        // In tests an ordinary user writes, who would lock itself out.
+        if (!onlyForUs || !(Elevated.Value || IsSystem.Value)) return new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough);
+        // With its permissions from the first moment. An old one would keep those it has.
+        var rules = new FileSecurity();
+        rules.SetSecurityDescriptorSddlForm(Windows.DataFolder.OnlyForUs, AccessControlSections.Access);
+        File.Delete(temp);
+        return new FileStream(temp, FileMode.CreateNew, FileSystemRights.Write, FileShare.None, 4096, FileOptions.WriteThrough, rules);
+    }
+
+    private static void WriteNow(string path, string text, bool onlyForUs)
     {
         var temp = path + ".new";
-        using (var f = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
+        using (var f = Create(temp, onlyForUs))
         {
             var bytes = Utf8.GetBytes(text);
             f.Write(bytes, 0, bytes.Length);
@@ -178,11 +195,11 @@ internal sealed class StateFile : IStateFile
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or DecoderFallbackException)
         {
             _log.Write("The saved state cannot be used: " + e.Message);
-            return new LoadedState(StateKind.Lost);
+            return new LoadedState(StateKind.Lost) { InUse = SafeFile.IsHeldByOthers(e) };
         }
     }
 
-    public void Save(SavedState state) => SafeFile.Write(_path, state.ToJson());
+    public void Save(SavedState state) => SafeFile.Write(_path, state.ToJson(), onlyForUs: true);
     public void Delete() => SafeFile.Delete(_path);
 }
 
@@ -217,7 +234,7 @@ internal sealed class TrialFile : ITrialFile
     {
         ["format"] = 1, ["hardwareId"] = r.HardwareId, ["bios"] = r.Bios, ["gpuName"] = r.GpuName, ["verdict"] = r.Verdict.ToString(), ["noAnswerSince"] = r.NoAnswerSince,
         ["normalWatts"] = r.NormalWatts, ["parkedWatts"] = r.ParkedWatts, ["time"] = r.Time.ToUniversalTime().ToString("o"),
-    }));
+    }), onlyForUs: true);
 }
 
 internal sealed class PauseFile : IPauseFile
@@ -243,6 +260,6 @@ internal sealed class PauseFile : IPauseFile
     }
 
     public void Save(PauseInfo p) => SafeFile.Write(_path, JsonObject.Write(new Dictionary<string, object?>
-        { ["format"] = 1, ["inf"] = p.Inf, ["version"] = p.Version, ["time"] = p.Time.ToUniversalTime().ToString("o") }));
+        { ["format"] = 1, ["inf"] = p.Inf, ["version"] = p.Version, ["time"] = p.Time.ToUniversalTime().ToString("o") }), onlyForUs: true);
     public void Delete() => SafeFile.Delete(_path);
 }
