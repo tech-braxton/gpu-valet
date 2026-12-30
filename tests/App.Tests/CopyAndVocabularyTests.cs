@@ -267,6 +267,8 @@ public class CopyAndVocabularyTests
         AddMessage(texts, AppCopy.ForState(ServiceState.Normal, ParkedDetail.None, true, true, true));
         AddMessage(texts, AppCopy.ForState(ServiceState.Parked, ParkedDetail.Off, true, false, false, true));
         AddMessage(texts, AppCopy.ForState(ServiceState.Replaced, ParkedDetail.None, true, false, false, true));
+        AddMessage(texts, AppCopy.ForState(ServiceState.RestartNeeded, ParkedDetail.None, true, false, false, true));
+        AddMessage(texts, AppCopy.ForState(ServiceState.NeedsAttention, ParkedDetail.None, true, false, false, true));
         AddMessage(texts, AppCopy.ForCommandTimeout("Checking readiness"));
         AddMessage(texts, AppCopy.ForDisconnected(true));
         AddMessage(texts, AppCopy.ForDisconnected(false));

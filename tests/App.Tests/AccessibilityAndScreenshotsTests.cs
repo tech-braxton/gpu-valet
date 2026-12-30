@@ -70,14 +70,155 @@ public class AccessibilityAndScreenshotsTests
                 ConfigureHelp(vm);
                 AssertAccessibilityAndKeyboard(root, "Help");
 
-                // Verify layout handles 300% DPI (compact viewport) without throwing or collapsing.
-                root.Measure(new Size(400, 480));
-                root.Arrange(new Rect(0, 0, 400, 480));
-                root.UpdateLayout();
-                Assert.IsTrue(root.ActualWidth >= 400 && root.ActualHeight >= 480);
             }
             finally
             {
+                window.CloseWithoutQuestions();
+            }
+        });
+    }
+
+    /// <summary>The smallest window, which is also what 300% scaling leaves. Every message has to fit: nothing scrolls sideways.</summary>
+    [TestMethod]
+    public void NoTextIsCutOffInTheSmallestWindow()
+    {
+        StaRunner.Run(() =>
+        {
+            var client = new StubServiceClient();
+            using var vm = new MainViewModel(client, new StubScreenAwakeController(), new StubProcessCloser(), new StubExternalLauncher(), dispatch: a => a());
+            var window = new MainWindow(vm, hasTrayIcon: false);
+            try
+            {
+                var (width, height) = (window.MinWidth, window.MinHeight);
+                var root = PrepareForRender(window, AppThemeMode.Light, width, height);
+                void Look(string what)
+                {
+                    Pump();
+                    root.UpdateLayout();
+                    foreach (var text in FindVisualChildren<TextBlock>(root).Where(t => t.Text.Length > 0 && IsEffectivelyVisible(t, root)))
+                    {
+                        Assert.IsNull(LayoutInformation.GetLayoutClip(text), $"cut off on {what}: {text.Text}");
+                        var right = text.TransformToAncestor(root).Transform(new Point(text.ActualWidth, 0)).X;
+                        Assert.IsTrue(right <= width + 0.5, $"{right - width:0} too far to the right on {what}: {text.Text}");
+                    }
+                }
+
+                foreach (var (name, configure) in new (string, Action<MainViewModel>)[]
+                {
+                    ("first run", ConfigureOverviewFirstRun), ("ready", ConfigureOverviewReady), ("parked", ConfigureOverviewParkedOff), ("driver missing", ConfigureOverviewOriginalDriverMissing),
+                    ("replaced", ConfigureOverviewReplaced), ("update", ConfigureOverviewUpdateFinished), ("restart", ConfigureOverviewRestartNeeded), ("readiness", ConfigureTrialReadiness),
+                    ("consent", m => ConfigureTrialConsent(m, SigningRoute.LocalCertificate)), ("progress", ConfigureTrialProgress), ("result", ConfigureTrialResult), ("apps", ConfigureGpuUsers), ("help", ConfigureHelp),
+                })
+                {
+                    configure(vm);
+                    Look(name);
+                }
+
+                ConfigureOverviewReady(vm);
+                foreach (var refusal in Enum.GetValues(typeof(Refusal)).Cast<Refusal>().Where(r => r != Refusal.None))
+                {
+                    client.EmitStatus(new Status
+                    {
+                        State = ServiceState.Normal, TrialPassed = true, ServiceVersion = "0.1.0-test", LastOperation = OperationKind.Park, LastOutcome = Outcome.Failed, LastRefusal = refusal,
+                        LastFinished = new DateTime(2026, 12, 28, 10, (int)refusal, 0, DateTimeKind.Utc),
+                    });
+                    Assert.IsTrue(vm.HasAlertBanner, refusal.ToString());
+                    Look($"refusal {refusal}");
+                }
+                foreach (OperationStep step in Enum.GetValues(typeof(OperationStep)))
+                {
+                    vm.ApplyStatusDirect(new Status { State = ServiceState.BringingBack, Operation = OperationKind.PauseForUpdate, Step = step, SecondsLeft = 95, ServiceVersion = "0.1.0-test" });
+                    Look($"step {step}");
+                }
+            }
+            finally
+            {
+                window.CloseWithoutQuestions();
+            }
+        });
+    }
+
+    /// <summary>Runs what waits in the queue of the window.</summary>
+    private static void Pump() => System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+
+    [TestMethod]
+    public void FocusMovesToTheHeadingOfEachTrialStep()
+    {
+        StaRunner.Run(() =>
+        {
+            using var vm = new MainViewModel(new StubServiceClient(), new StubScreenAwakeController(), new StubProcessCloser(), new StubExternalLauncher(), dispatch: a => a());
+            // Off the screen, and without taking the focus from whoever works at this PC.
+            var window = new MainWindow(vm, hasTrayIcon: false) { WindowStartupLocation = WindowStartupLocation.Manual, Left = -9000, Top = -9000, ShowActivated = false, ShowInTaskbar = false };
+            try
+            {
+                window.Show();
+                ConfigureTrialReadiness(vm);
+                foreach (var (stage, heading) in new[] { (TrialStage.Consent, "ConsentHeading"), (TrialStage.Progress, "ProgressHeading"), (TrialStage.Result, "ResultHeading"), (TrialStage.Readiness, "ReadinessHeading") })
+                {
+                    vm.Trial.Stage = stage;
+                    Pump();
+                    Assert.AreEqual(heading, (System.Windows.Input.FocusManager.GetFocusedElement(window) as FrameworkElement)?.Name);
+                }
+            }
+            finally
+            {
+                window.CloseWithoutQuestions();
+            }
+        });
+    }
+
+    [TestMethod]
+    public void ScreenReadersHearChangesValuesAndTheOpenPage()
+    {
+        StaRunner.Run(() =>
+        {
+            var client = new StubServiceClient();
+            using var vm = new MainViewModel(client, new StubScreenAwakeController(), new StubProcessCloser(), new StubExternalLauncher(), dispatch: a => a());
+            var window = new MainWindow(vm, hasTrayIcon: false);
+            var said = new List<string>();
+            void Listen(string text) => said.Add(text);
+            Announcer.Announced += Listen;
+            try
+            {
+                var root = PrepareForRender(window, AppThemeMode.Light, 560, 740);
+                List<string> After(Action change)
+                {
+                    Pump();
+                    said.Clear();
+                    change();
+                    Pump();
+                    root.UpdateLayout();
+                    return said.ToList();
+                }
+                Status S(ServiceState state, OperationKind operation = OperationKind.None, OperationStep step = OperationStep.None) =>
+                    new() { State = state, Operation = operation, Step = step, TrialPassed = true, OnCharger = false, Watts = 14.2, ServiceVersion = "0.1.0-test" };
+                client.EmitStatus(S(ServiceState.Normal));
+
+                var parking = After(() => client.EmitStatus(S(ServiceState.Parking, OperationKind.Park, OperationStep.WakingGpu)));
+                CollectionAssert.IsSubsetOf(new[] { "Parking your NVIDIA GPU.", "Parking: Waking the GPU before switching" }, parking);
+                Assert.AreEqual(0, After(() => client.EmitStatus(S(ServiceState.Parking, OperationKind.Park, OperationStep.WakingGpu))).Count, "nothing new");
+
+                client.EmitStatus(S(ServiceState.Normal));
+                client.Responder = (_, _) => new CommandReply(Refusal.DisplayAttached);
+                CollectionAssert.Contains(After(() => vm.ParkCommand.Execute(null)), "A display is connected to the NVIDIA GPU.", "a refusal");
+                client.Responder = null;
+
+                // The value, and not only what it is.
+                var names = FindVisualChildren<TextBlock>(root).Select(AutomationProperties.GetName).ToList();
+                CollectionAssert.IsSubsetOf(new[] { "Battery draw now: 14.2 W", "Average battery draw: 14.2 W" }, names);
+
+                // Only the open page speaks.
+                vm.ActivePage = AppPage.Help;
+                Assert.AreEqual(0, After(() => client.EmitStatus(S(ServiceState.Parking, OperationKind.Park, OperationStep.WakingGpu))).Count);
+
+                var selected = FindVisualChildren<NavButton>(root).Select(b => System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(b))
+                    .Where(p => ((System.Windows.Automation.Provider.ISelectionItemProvider)p.GetPattern(System.Windows.Automation.Peers.PatternInterface.SelectionItem)).IsSelected).ToList();
+                Assert.AreEqual("Help and recovery", selected.Single().GetName());
+                Assert.AreEqual(System.Windows.Automation.Peers.AutomationControlType.TabItem, selected.Single().GetAutomationControlType());
+            }
+            finally
+            {
+                Announcer.Announced -= Listen;
                 window.CloseWithoutQuestions();
             }
         });

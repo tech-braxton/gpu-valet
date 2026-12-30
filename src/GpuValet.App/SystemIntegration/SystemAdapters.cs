@@ -61,6 +61,10 @@ public sealed class ProcessTarget
         CanCloseInCurrentSession = canCloseInCurrentSession;
     }
 
+    /// <summary>It has ended since it was listed, and Windows may have given its number to another program.</summary>
+    public static ProcessTarget Ended(int processId, string displayName) => new(processId, displayName, null, null, false) { HasEnded = true };
+
+    public bool HasEnded { get; private set; }
     public int ProcessId { get; }
     public string DisplayName { get; }
     public string? CapturedProcessName { get; }
@@ -70,14 +74,18 @@ public sealed class ProcessTarget
 
 public sealed class CloseAttemptResult
 {
-    public CloseAttemptResult(IReadOnlyList<int> closedPids, IReadOnlyList<int> stillRunningPids)
+    public CloseAttemptResult(IReadOnlyList<int> closedPids, IReadOnlyList<int> stillRunningPids, IReadOnlyList<int>? withoutWindowPids = null)
     {
         ClosedPids = closedPids;
         StillRunningPids = stillRunningPids;
+        WithoutWindowPids = withoutWindowPids ?? Array.Empty<int>();
     }
 
     public IReadOnlyList<int> ClosedPids { get; }
+    /// <summary>Asked to close, and still there.</summary>
     public IReadOnlyList<int> StillRunningPids { get; }
+    /// <summary>Not even asked, as there is no window to close: often a helper that its app would start again.</summary>
+    public IReadOnlyList<int> WithoutWindowPids { get; }
 }
 
 public interface IProcessCloser
@@ -132,9 +140,10 @@ internal sealed class Win32ProcessCloser : IProcessCloser
         try
         {
             using var proc = Process.GetProcessById(processId);
-            if (proc.HasExited)
+            // The name can be read of any program. The list is a moment old, so this may be another one by now.
+            if (!string.Equals(NormalizeProcessName(proc.ProcessName), NormalizeProcessName(reportedName), StringComparison.OrdinalIgnoreCase) || proc.HasExited)
             {
-                return new ProcessTarget(processId, reportedName, null, null, canCloseInCurrentSession: false);
+                return ProcessTarget.Ended(processId, reportedName);
             }
 
             if (proc.SessionId != _currentSessionId)
@@ -151,9 +160,13 @@ internal sealed class Win32ProcessCloser : IProcessCloser
             var startTimeUtc = proc.StartTime.ToUniversalTime();
             return new ProcessTarget(processId, reportedName, actualName, startTimeUtc, canCloseInCurrentSession: true);
         }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException)
+        {
+            return ProcessTarget.Ended(processId, reportedName);
+        }
         catch
         {
-            // Cannot inspect (other user, elevated, or already exited): do not offer to close it.
+            // Cannot inspect (other user or elevated): do not offer to close it.
             return new ProcessTarget(processId, reportedName, null, null, canCloseInCurrentSession: false);
         }
     }
@@ -162,6 +175,7 @@ internal sealed class Win32ProcessCloser : IProcessCloser
     {
         var eligible = FilterEligible(targets);
         var closed = new List<int>();
+        var withoutWindow = new List<int>();
         var waiting = new List<ProcessTarget>();
 
         foreach (var target in eligible)
@@ -176,8 +190,9 @@ internal sealed class Win32ProcessCloser : IProcessCloser
                     continue;
                 }
 
-                proc.CloseMainWindow();
-                waiting.Add(target);
+                // It also refuses if the window shows a dialog. That may be the question about unsaved work, so wait.
+                if (!proc.CloseMainWindow() && proc.MainWindowHandle == IntPtr.Zero) withoutWindow.Add(target.ProcessId);
+                else waiting.Add(target);
             }
             catch (ArgumentException)
             {
@@ -210,7 +225,7 @@ internal sealed class Win32ProcessCloser : IProcessCloser
             }
         }
 
-        return new CloseAttemptResult(closed, waiting.Select(w => w.ProcessId).ToList());
+        return new CloseAttemptResult(closed, waiting.Select(w => w.ProcessId).ToList(), withoutWindow);
     }
 
     public Task<CloseAttemptResult> ForceCloseAsync(IReadOnlyList<ProcessTarget> targets, CancellationToken cancel = default)

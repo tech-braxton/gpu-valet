@@ -34,7 +34,7 @@ public sealed class GpuUserItemViewModel : ObservableObject
         ? "Windows system process (cannot be closed here)"
         : Target.CanCloseInCurrentSession
             ? "App"
-            : "Running in another session or under another account (cannot be closed here)";
+            : "Runs as administrator or under another account (cannot be closed here)";
 
     public bool IsSelected
     {
@@ -168,11 +168,8 @@ public sealed class GpuUsersViewModel : ObservableObject
         foreach (var u in data.Users)
         {
             var target = _processCloser.InspectProcess(u.ProcessId, u.Name, u.System);
-            // Do not offer programs belonging to other users or sessions for closing.
-            if (!u.System && !target.CanCloseInCurrentSession)
-            {
-                continue;
-            }
+            if (target.HasEnded) continue;
+            // One that cannot be closed here is listed all the same: it is in the way of parking.
             Users.Add(new GpuUserItemViewModel(u, target, OnSelectionChanged));
         }
 
@@ -182,15 +179,20 @@ public sealed class GpuUsersViewModel : ObservableObject
         }
         else if (Users.Count == 0)
         {
-            StatusMessage = "No apps in your session are currently using the NVIDIA GPU.";
+            StatusMessage = "No apps are currently using the NVIDIA GPU.";
         }
-        else if (Users.All(u => !u.CanSelect))
+        else if (Users.All(u => u.IsSystem))
         {
             StatusMessage = "Only Windows system processes are listed. Windows manages these automatically.";
         }
+        else if (Users.All(u => !u.CanSelect))
+        {
+            StatusMessage = "GPU Valet cannot close these apps. Close them yourself, then select Refresh.";
+        }
         else
         {
-            StatusMessage = "Tick the apps you want to ask to close normally. Nothing is selected by default.";
+            StatusMessage = "Tick the apps you want to ask to close normally. Nothing is selected by default." +
+                (Users.Any(u => !u.CanSelect && !u.IsSystem) ? " Close the others yourself." : string.Empty);
         }
 
         RefreshCommandStates();
@@ -257,11 +259,19 @@ public sealed class GpuUsersViewModel : ObservableObject
                 // The user may have unticked it while it was asked to close.
                 if (item is { IsSelected: true }) _pendingForceItems.Add(item);
             }
+            var notAsked = string.Join(", ", selected.Where(s => result.WithoutWindowPids.Contains(s.ProcessId)).Select(s => s.Name));
+            var closeYourself = notAsked == string.Empty ? string.Empty
+                : $"These have no window that GPU Valet could close: {notAsked}. Exit the app they belong to yourself, also from the notification area.";
 
             if (_pendingForceItems.Count > 0)
             {
                 UpdateForceWarning();
-                StatusMessage = "Choose Keep apps open to save your work first, or Force close.";
+                StatusMessage = ("Choose Keep apps open to save your work first, or Force close. " + closeYourself).TrimEnd();
+            }
+            else if (closeYourself != string.Empty)
+            {
+                ForceWarningText = string.Empty;
+                StatusMessage = closeYourself;
             }
             else if (result.StillRunningPids.Count > 0)
             {

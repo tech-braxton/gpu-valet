@@ -32,7 +32,8 @@ public sealed class HelpViewModel : ObservableObject
 
         LoadDiagnosticsCommand = new AsyncRelayCommand(LoadDiagnosticsAsync, () => _isConnected && !_isLoadingDiagnostics);
         OpenCompatibilityReportCommand = new RelayCommand(OpenCompatibilityReport, () => !string.IsNullOrWhiteSpace(ReportUrl));
-        OpenStartupSettingsCommand = new RelayCommand(() => _launcher.OpenStartupSettings());
+        OpenStartupSettingsCommand = new RelayCommand(() => Launch(_launcher.OpenStartupSettings,
+            "Open Settings yourself and go to Apps > Startup."));
 
         UpdateCompatibilityPreview(null, null);
     }
@@ -46,7 +47,7 @@ public sealed class HelpViewModel : ObservableObject
 
     public string[] RecoverySteps { get; } =
     {
-        "1. If the laptop froze, hold the power button for 10 seconds, then turn it back on. GPU Valet brings the GPU back automatically within 2 minutes.",
+        "1. If the laptop froze, hold the power button for 10 seconds, then turn it back on. GPU Valet brings the GPU back automatically. That usually takes 2 minutes, and sometimes longer.",
         "2. If Windows is running and the GPU did not come back, select Bring back GPU in GPU Valet.",
         $"3. If the GPU Valet service is stopped or unreachable, open Terminal (Admin) and run: {BuildRecoveryCommand()}",
         "4. If prompted to restart, choose Restart (not Shut down), then run that command once more to confirm the original NVIDIA driver is active.",
@@ -67,6 +68,7 @@ public sealed class HelpViewModel : ObservableObject
         {
             if (SetProperty(ref _isLoadingDiagnostics, value))
             {
+                OnPropertyChanged(nameof(CanSaveDiagnostics));
                 LoadDiagnosticsCommand.RaiseCanExecuteChanged();
             }
         }
@@ -80,11 +82,14 @@ public sealed class HelpViewModel : ObservableObject
             if (SetProperty(ref _diagnosticsPreview, value))
             {
                 OnPropertyChanged(nameof(HasDiagnosticsPreview));
+                OnPropertyChanged(nameof(CanSaveDiagnostics));
             }
         }
     }
 
     public bool HasDiagnosticsPreview => !string.IsNullOrWhiteSpace(DiagnosticsPreview);
+    /// <summary>Not while a new text is on its way: only what the user has seen is saved.</summary>
+    public bool CanSaveDiagnostics => HasDiagnosticsPreview && !IsLoadingDiagnostics;
 
     public string DiagnosticsNotice
     {
@@ -189,17 +194,29 @@ public sealed class HelpViewModel : ObservableObject
         DiagnosticsNotice = "Review the diagnostics below. Nothing is sent anywhere unless you save and share the file yourself.";
     }
 
-    public void SaveDiagnosticsToFile(string filePath)
+    /// <param name="reviewed">What the preview showed when the user chose to save it.</param>
+    public void SaveDiagnosticsToFile(string filePath, string reviewed)
     {
         if (string.IsNullOrWhiteSpace(filePath)) throw new ArgumentException("File path is required.", nameof(filePath));
-        if (!HasDiagnosticsPreview) throw new InvalidOperationException("Load diagnostics before saving.");
-        File.WriteAllText(filePath, DiagnosticsPreview, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        if (string.IsNullOrWhiteSpace(reviewed)) throw new InvalidOperationException("Load diagnostics before saving.");
+        File.WriteAllText(filePath, reviewed, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
         DiagnosticsNotice = "Diagnostics file saved.";
     }
 
     public void OpenCompatibilityReport()
     {
         if (string.IsNullOrWhiteSpace(ReportUrl)) return;
-        _launcher.OpenUrl(ReportUrl);
+        Launch(() => _launcher.OpenUrl(ReportUrl), "Select Copy report text, and paste it into a new issue on the project's GitHub page.");
+    }
+
+    /// <summary>Windows may have no program for a link, or a rule that forbids it. That must not end the app.</summary>
+    private void Launch(Action open, string instead)
+    {
+        ErrorBanner = null;
+        try { open(); }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException or InvalidOperationException)
+        {
+            ErrorBanner = new CopyMessage("Windows could not open that page.", e.Message, instead, StatusBadgeKind.Warning);
+        }
     }
 }

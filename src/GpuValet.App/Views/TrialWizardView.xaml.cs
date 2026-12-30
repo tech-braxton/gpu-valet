@@ -1,6 +1,9 @@
+using System;
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Threading;
 using GpuValet.App.Theming;
 using GpuValet.App.ViewModels;
 
@@ -47,12 +50,26 @@ public partial class TrialWizardView : UserControl
         if (e.PropertyName == nameof(TrialWizardViewModel.Stage) && _boundVm.Stage != _lastObservedStage)
         {
             _lastObservedStage = _boundVm.Stage;
+            // What had the focus is about to be hidden. A button that was just used may have lost it already, to the window.
+            if (IsKeyboardFocusWithin || IsVisible && Keyboard.FocusedElement is null or Window)
+            {
+                Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(FocusHeading));
+            }
             if (IsVisible)
             {
                 MotionHelper.AnimateEntrance(StageHost, StageSlideTransform, animationsAllowedByState: !_boundVm.IsMeasuring);
             }
         }
     }
+
+    /// <summary>Screen readers then say where the user is now, and Tab goes on from there.</summary>
+    private void FocusHeading() => (_boundVm?.Stage switch
+    {
+        TrialStage.Consent => ConsentHeading,
+        TrialStage.Progress => ProgressHeading,
+        TrialStage.Result => ResultHeading,
+        _ => ReadinessHeading,
+    }).Focus();
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {

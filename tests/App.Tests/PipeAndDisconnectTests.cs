@@ -76,6 +76,27 @@ public class PipeAndDisconnectTests
         }
     }
 
+    /// <summary>The service pushes a newer status before its reply to Subscribe gets through.</summary>
+    [TestMethod]
+    public async Task AReplyThatWasOvertakenDoesNotBringBackAnOldStatus()
+    {
+        var pipeName = "GpuValet.OrderTest." + Guid.NewGuid().ToString("N");
+        using var server = new System.IO.Pipes.NamedPipeServerStream(pipeName, System.IO.Pipes.PipeDirection.InOut, 1, System.IO.Pipes.PipeTransmissionMode.Byte, System.IO.Pipes.PipeOptions.Asynchronous);
+        using var client = new PipeServiceClient((ms, ct) => PipeClient.ConnectUncheckedAsync(pipeName, ms, ct));
+        using var vm = new MainViewModel(client, new StubScreenAwakeController(), new StubProcessCloser(), new StubExternalLauncher(), dispatch: a => a());
+        vm.Start();
+        await server.WaitForConnectionAsync();
+        var subscribe = Request.From((await Frame.ReadAsync(server))!);
+        Status S(ServiceState state, int order) => new() { State = state, ServiceVersion = "0.1.0-test", Order = order };
+        await Frame.WriteAsync(server, Reply.Event(S(ServiceState.Parked, 8)).ToFields());
+        await Frame.WriteAsync(server, Reply.Accept(subscribe.Id, S(ServiceState.Parking, 7).ToFields()).ToFields());
+        await WaitUntilAsync(() => client.ConnectionState == ServiceConnectionState.Connected);
+        await Task.Delay(200);
+        Assert.AreEqual(ServiceState.Parked, vm.CurrentStatus?.State);
+        await Frame.WriteAsync(server, Reply.Event(S(ServiceState.BringingBack, 9)).ToFields());
+        await WaitUntilAsync(() => vm.CurrentStatus?.State == ServiceState.BringingBack);
+    }
+
     [TestMethod]
     public async Task EveryRefusalOverTheWireProducesClearBannerAndNextStep()
     {

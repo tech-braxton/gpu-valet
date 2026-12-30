@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.IO.MemoryMappedFiles;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Threading;
 using GpuValet.Contracts;
 
@@ -42,6 +44,19 @@ internal sealed class AppInstanceManager : IDisposable
         _pidMapName = _mutexName + ".pid";
     }
 
+    /// <summary>
+    /// Ourselves, and administrators: a user without administrator rights lets somebody else approve setup, which then runs
+    /// under that account and has to be able to close the app.
+    /// </summary>
+    private static IEnumerable<SecurityIdentifier> MayAskUsToExit
+    {
+        get
+        {
+            using var me = WindowsIdentity.GetCurrent();
+            return new[] { me.User!, new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null), new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null) };
+        }
+    }
+
     public event Action? ExitRequested;
     public event Action? ActivateRequested;
 
@@ -54,7 +69,9 @@ internal sealed class AppInstanceManager : IDisposable
         if (_disposed) throw new ObjectDisposedException(nameof(AppInstanceManager));
 
         bool createdNew;
-        _mutex = new Mutex(initiallyOwned: true, name: _mutexName, createdNew: out createdNew);
+        var mutexRules = new MutexSecurity();
+        foreach (var who in MayAskUsToExit) mutexRules.AddAccessRule(new MutexAccessRule(who, MutexRights.FullControl, AccessControlType.Allow));
+        _mutex = new Mutex(initiallyOwned: true, name: _mutexName, createdNew: out createdNew, mutexSecurity: mutexRules);
         if (!createdNew)
         {
             try
@@ -103,7 +120,9 @@ internal sealed class AppInstanceManager : IDisposable
         if (_watching) return;
 
         _watching = true;
-        _exitEvent = new EventWaitHandle(false, EventResetMode.AutoReset, _exitEventName);
+        var exitRules = new EventWaitHandleSecurity();
+        foreach (var who in MayAskUsToExit) exitRules.AddAccessRule(new EventWaitHandleAccessRule(who, EventWaitHandleRights.FullControl, AccessControlType.Allow));
+        _exitEvent = new EventWaitHandle(false, EventResetMode.AutoReset, _exitEventName, out _, exitRules);
         _activateEvent = new EventWaitHandle(false, EventResetMode.AutoReset, _activateEventName);
         _stopEvent = new ManualResetEvent(false);
 
@@ -213,6 +232,10 @@ internal sealed class AppInstanceManager : IDisposable
 
             // Now wait until the exited process itself has terminated and released all file locks.
             return WaitForTrackedProcesses(trackedProcesses, deadline) ? 0 : 1;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return 1;      // it runs under another account, and does not let us ask
         }
         finally
         {

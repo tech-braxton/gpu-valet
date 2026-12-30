@@ -22,7 +22,7 @@ public partial class MainWindow : Window
 
     private readonly MainViewModel _viewModel;
     private readonly bool _hasTrayIcon;
-    private bool _allowClose;
+    private bool _allowClose, _closed;
     private bool _themeLockedForTest;
     private AppThemeMode _currentThemeMode;
     private AppPage _lastObservedPage;
@@ -68,6 +68,7 @@ public partial class MainWindow : Window
 
     public void BringToFront()
     {
+        if (_closed) return;      // the app is on its way out, and a closed window cannot be shown again
         if (!IsVisible) Show();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Activate();
@@ -123,6 +124,11 @@ public partial class MainWindow : Window
         {
             _lastObservedPage = _viewModel.ActivePage;
             MainScrollViewer?.ScrollToTop();
+            if (PageHost.IsKeyboardFocusWithin)
+            {
+                // What had the focus is about to be hidden.
+                Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, new Action(() => PageHost.MoveFocus(new TraversalRequest(FocusNavigationDirection.First))));
+            }
             if (IsVisible)
             {
                 MotionHelper.AnimateEntrance(PageHost, PageSlideTransform, _viewModel.AreAnimationsAllowed);
@@ -173,6 +179,7 @@ public partial class MainWindow : Window
 
     private void OnWindowClosed(object? sender, EventArgs e)
     {
+        _closed = true;
         SourceInitialized -= OnSourceInitialized;
         _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
         SystemEvents.UserPreferenceChanged -= OnSystemThemeChanged;

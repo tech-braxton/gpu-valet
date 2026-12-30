@@ -143,6 +143,7 @@ public sealed class TrialWizardViewModel : ObservableObject
             if (SetProperty(ref _signingRoute, value))
             {
                 RefreshConsentPoints();
+                ConsentAccepted = false;      // it was given for the other points
             }
         }
     }
@@ -191,7 +192,7 @@ public sealed class TrialWizardViewModel : ObservableObject
     public string TimeLeftText
     {
         get => _timeLeftText;
-        private set => SetProperty(ref _timeLeftText, value);
+        internal set => SetProperty(ref _timeLeftText, value);
     }
 
     public bool IsMeasuring

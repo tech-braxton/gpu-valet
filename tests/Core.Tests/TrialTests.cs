@@ -170,8 +170,8 @@ public class TrialTests
     [TestMethod]
     public void AGpuThatFallsAsleepLateIsMeasuredAsleep()
     {
-        var w = new FakeWindows { NormalWatts = 6, ParkedWatts = 5 };
-        w.OnSleep = x => x.GpuBusyAwake = !x.IsParked && x.Now < 1075;
+        var w = new FakeWindows { NormalWatts = 6, ParkedWatts = 5, GpuBusyAwake = true };
+        w.OnSleep = x => x.GpuBusyAwake = !x.IsParked && x.Now < 1090;
         var s = Trial(w);
         Assert.AreEqual((Outcome.Succeeded, TrialVerdict.Works), (s.LastOutcome, s.Verdict), string.Join("\n", w.Lines));
     }

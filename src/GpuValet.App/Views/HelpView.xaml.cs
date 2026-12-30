@@ -33,7 +33,8 @@ public partial class HelpView : UserControl
     private void OnSaveDiagnosticsClick(object sender, RoutedEventArgs e)
     {
         var vm = ViewModel;
-        if (vm == null || !vm.HasDiagnosticsPreview) return;
+        if (vm == null || !vm.CanSaveDiagnostics) return;
+        var reviewed = vm.DiagnosticsPreview;
 
         var dialog = new SaveFileDialog
         {
@@ -48,7 +49,7 @@ public partial class HelpView : UserControl
         {
             try
             {
-                vm.SaveDiagnosticsToFile(dialog.FileName);
+                vm.SaveDiagnosticsToFile(dialog.FileName, reviewed);
             }
             catch (Exception ex)
             {

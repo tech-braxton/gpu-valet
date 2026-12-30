@@ -22,7 +22,7 @@
                         Tag="{Binding ErrorBanner.Badge}"
                         Style="{StaticResource SemanticAccentStripStyle}" />
                 <StackPanel Grid.Column="1" Margin="14,13,16,13">
-                    <TextBlock Text="{Binding ErrorBanner.Title}"
+                    <TextBlock views:Announcer.Text="{Binding ErrorBanner.Title}"
                                Tag="{Binding ErrorBanner.Badge}"
                                Style="{StaticResource SemanticTextStyle}"
                                FontSize="14"
@@ -32,6 +32,14 @@
                                Tag="{Binding ErrorBanner.Badge}"
                                Style="{StaticResource SemanticTextStyle}"
                                FontSize="13"
+                               LineHeight="19"
+                               TextWrapping="Wrap"
+                               Margin="0,4,0,0" />
+                    <TextBlock Text="{Binding ErrorBanner.NextStep}"
+                               Tag="{Binding ErrorBanner.Badge}"
+                               Style="{StaticResource SemanticTextStyle}"
+                               FontSize="13"
+                               FontWeight="SemiBold"
                                LineHeight="19"
                                TextWrapping="Wrap"
                                Margin="0,4,0,0" />
@@ -90,8 +98,9 @@
                                 AutomationProperties.Name="Open Windows Settings Apps Startup" />
                         <StackPanel VerticalAlignment="Center">
                             <TextBlock Text="Start with Windows" Style="{StaticResource SubheadingTextStyle}" />
-                            <TextBlock Text="Manage startup in Windows Settings > Apps > Startup."
+                            <TextBlock Text="Manage startup in Windows Settings > Apps > Startup. If GPU Valet is not listed there, run the installer again and tick Start GPU Valet when I sign in."
                                        Style="{StaticResource CaptionTextStyle}"
+                                       TextWrapping="Wrap"
                                        Margin="0,2,0,0" />
                         </StackPanel>
                     </DockPanel>
@@ -104,7 +113,7 @@
             <StackPanel>
                 <TextBlock Text="Diagnostics"
                            Style="{StaticResource HeadingTextStyle}" />
-                <TextBlock Text="{Binding DiagnosticsNotice}"
+                <TextBlock views:Announcer.Text="{Binding DiagnosticsNotice}"
                            Style="{StaticResource MutedTextStyle}"
                            Margin="0,4,0,12" />
 
@@ -116,7 +125,7 @@
                             AutomationProperties.Name="Load diagnostics preview" />
                     <Button Content="Save to file..."
                             Style="{StaticResource PrimaryButtonStyle}"
-                            IsEnabled="{Binding HasDiagnosticsPreview}"
+                            IsEnabled="{Binding CanSaveDiagnostics}"
                             Click="OnSaveDiagnosticsClick"
                             IsDefault="False"
                             Margin="0,0,10,8"

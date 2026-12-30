@@ -447,7 +447,7 @@ public class BehaviorAndSafetyTests
         Assert.IsTrue(vm.IsMeasuringTrial);
         Assert.IsFalse(vm.AreAnimationsAllowed);
         Assert.IsTrue(awake.IsKeepingScreenOn);
-        Assert.AreEqual("14.0 W", vm.BatteryNowText);
+        Assert.AreEqual(("Paused", "Paused"), (vm.BatteryNowText, vm.BatteryAverageText), "neither the value that spoils the trial, nor an old one as if it were new");
 
         client.EmitStatus(new Status
         {
@@ -498,9 +498,13 @@ public class BehaviorAndSafetyTests
         client.EmitStatus(new Status { State = ServiceState.Normal, TrialPassed = true, ServiceVersion = "0.1.0-test" });
         await vm.OpenGpuUsersAsync();
 
-        // Other-user/session process must NOT be offered in the list.
-        Assert.IsFalse(vm.GpuUsers.Users.Any(u => u.ProcessId == 2002), "Programs from other sessions or users must not be offered.");
-        Assert.AreEqual(3, vm.GpuUsers.Users.Count);
+        // One that cannot be closed here is in the way of parking too. It is shown, and cannot be ticked.
+        var other = vm.GpuUsers.Users.Single(u => u.ProcessId == 2002);
+        other.IsSelected = true;
+        Assert.IsFalse(other.CanSelect || other.IsSelected);
+        StringAssert.Contains(other.KindLabel, "cannot be closed here");
+        StringAssert.Contains(vm.GpuUsers.StatusMessage, "Close the others yourself");
+        Assert.AreEqual(4, vm.GpuUsers.Users.Count);
         Assert.IsTrue(vm.GpuUsers.Users.All(u => !u.IsSelected));
         Assert.IsFalse(vm.GpuUsers.CloseSelectedCommand.CanExecute(null));
 
@@ -647,6 +651,158 @@ public class BehaviorAndSafetyTests
     }
 
     [TestMethod]
+    public async Task AnAppWithoutAWindowIsLeftToTheUser()
+    {
+        var closer = new StubProcessCloser { GracefulHandler = targets => new CloseAttemptResult(Array.Empty<int>(), Array.Empty<int>(), targets.Select(t => t.ProcessId).ToList()) };
+        var users = new GpuUsersViewModel(new StubServiceClient(), closer);
+        users.ApplyUsers(new GpuUsers(false, new[] { new GpuUser(1001, "BrowserHelper", false) }));
+        users.Users[0].IsSelected = true;
+        await users.CloseSelectedNormallyAsync();
+        Assert.IsFalse(users.NeedsForceConfirmation, "ending a helper by force ends nothing");
+        StringAssert.Contains(users.StatusMessage, "BrowserHelper");
+        StringAssert.Contains(users.StatusMessage, "yourself");
+        Assert.AreEqual(1, users.Users.Count);
+    }
+
+    [TestMethod]
+    public void AppsThatCannotBeClosedHereAreListedAndEndedOnesAreNot()
+    {
+        var closer = new StubProcessCloser { Inspector = (pid, name, _) => pid == 7 ? ProcessTarget.Ended(pid, name) : new ProcessTarget(pid, name, null, null, false) };
+        var users = new GpuUsersViewModel(new StubServiceClient(), closer);
+        users.ApplyUsers(new GpuUsers(false, new[] { new GpuUser(7, "Gone", false), new GpuUser(8, "ElevatedGame", false) }));
+        Assert.AreEqual("ElevatedGame", users.Users.Single().Name);
+        StringAssert.Contains(users.StatusMessage, "Close them yourself");
+    }
+
+    /// <summary>The preview is what the user agreed to save.</summary>
+    [TestMethod]
+    public async Task OnlyDiagnosticsThatWereShownAreSaved()
+    {
+        var (vm, client, _, _, _) = CreateVm();
+        using var _ = vm;
+        client.EmitStatus(new Status { State = ServiceState.Normal, TrialPassed = true, ServiceVersion = "0.1.0-test" });
+        await vm.Help.LoadDiagnosticsAsync();
+        Assert.IsTrue(vm.Help.CanSaveDiagnostics);
+        var seen = vm.Help.DiagnosticsPreview;
+        bool? whileLoading = null;
+        client.Responder = (_, _) =>
+        {
+            whileLoading = vm.Help.CanSaveDiagnostics;
+            return new CommandReply(Refusal.None, new Diagnostics(new[] { new System.Collections.Generic.KeyValuePair<string, string>("New", "text") }).ToFields());
+        };
+        await vm.Help.LoadDiagnosticsAsync();
+        Assert.AreEqual(false, whileLoading);
+        Assert.AreNotEqual(seen, vm.Help.DiagnosticsPreview);
+        var file = Path.GetTempFileName();
+        try
+        {
+            vm.Help.SaveDiagnosticsToFile(file, seen);
+            Assert.AreEqual(seen, File.ReadAllText(file));
+        }
+        finally { File.Delete(file); }
+    }
+
+    private sealed class BrokenLauncher : IExternalLauncher
+    {
+        public void OpenUrl(string url) => throw new System.ComponentModel.Win32Exception(1155);
+        public void OpenStartupSettings() => throw new System.ComponentModel.Win32Exception(1155);
+    }
+
+    [TestMethod]
+    public void AMissingBrowserIsSaidAndDoesNotEndTheApp()
+    {
+        using var vm = new MainViewModel(new StubServiceClient(), new StubScreenAwakeController(), new StubProcessCloser(), new BrokenLauncher(), dispatch: a => a());
+        foreach (var command in new[] { vm.Help.OpenCompatibilityReportCommand, vm.Help.OpenStartupSettingsCommand })
+        {
+            command.Execute(null);
+            Assert.IsFalse(string.IsNullOrWhiteSpace(vm.Help.ErrorBanner?.NextStep));
+        }
+    }
+
+    [TestMethod]
+    public async Task AnAnswerThatCannotBeReadIsShown()
+    {
+        var (vm, client, _, _, _) = CreateVm();
+        using var _ = vm;
+        client.EmitStatus(new Status { State = ServiceState.Normal, TrialPassed = true, ServiceVersion = "0.1.0-test" });
+        client.Responder = (_, _) => throw new ProtocolException("broken", Refusal.UnsupportedVersion);
+        foreach (var ask in new Func<Task>[] { vm.ParkAsync, vm.PauseForUpdateAsync, vm.CheckReadinessAsync })
+        {
+            vm.DismissAlertCommand.Execute(null);
+            await ask();
+            Assert.IsTrue(vm.HasAlertBanner && vm.IsConnected);
+        }
+    }
+
+    [TestMethod]
+    public void ConsentIsAskedForAgainIfTheSigningRouteChanges()
+    {
+        var (vm, client, _, _, _) = CreateVm();
+        using var _ = vm;
+        Status With(SigningRoute route) => new() { State = ServiceState.Normal, ServiceVersion = "0.1.0-test", Signing = route };
+        client.EmitStatus(With(SigningRoute.PublicCertificate));
+        vm.Trial.ConsentAccepted = true;
+        client.EmitStatus(With(SigningRoute.PublicCertificate));
+        Assert.IsTrue(vm.Trial.ConsentAccepted);
+        client.EmitStatus(With(SigningRoute.LocalCertificate));
+        Assert.IsFalse(vm.Trial.ConsentAccepted);
+    }
+
+    [TestMethod]
+    public void TheTimeLeftGoesDownBetweenTwoSteps()
+    {
+        var now = new DateTime(2026, 12, 28, 10, 0, 0, DateTimeKind.Utc);
+        var client = new StubServiceClient();
+        using var vm = new MainViewModel(client, new StubScreenAwakeController(), new StubProcessCloser(), new StubExternalLauncher(), dispatch: a => a(), utcNow: () => now);
+        client.EmitStatus(new Status { State = ServiceState.Trial, Operation = OperationKind.Trial, Step = OperationStep.MeasuringNormal, SecondsLeft = 450, ServiceVersion = "0.1.0-test" });
+        Assert.AreEqual(("About 7 min 30 s left", "About 7 min 30 s left"), (vm.OperationTimeLeftText, vm.Trial.TimeLeftText));
+        now = now.AddSeconds(91);
+        vm.RefreshTimeLeft();
+        Assert.AreEqual(("About 6 minutes left", "About 6 minutes left"), (vm.OperationTimeLeftText, vm.Trial.TimeLeftText));
+        now = now.AddHours(1);
+        vm.RefreshTimeLeft();
+        Assert.AreEqual("About 5 seconds left", vm.OperationTimeLeftText);
+    }
+
+    [TestMethod]
+    public void TheAverageOfAParkedGpuBeginsOnceItIsOff()
+    {
+        var tracker = new PowerAverageTracker();
+        Status Parked(ParkedDetail detail, double watts) => new() { State = ServiceState.Parked, Parked = detail, OnCharger = false, Watts = watts };
+        tracker.Update(Parked(ParkedDetail.TurningOff, 20));
+        tracker.Update(Parked(ParkedDetail.Off, 5));
+        tracker.Update(Parked(ParkedDetail.Off, 7));
+        Assert.AreEqual((6.0, 2), (tracker.AverageWatts!.Value, tracker.SampleCount));
+    }
+
+    /// <summary>A dialog blocks the window, and cleaning up waits for that window.</summary>
+    [TestMethod]
+    public void TheWatchdogEndsTheAppEvenIfCleaningUpHangs()
+    {
+        using var ended = new ManualResetEventSlim();
+        ExitWatchdog.Start(() => false, () => Thread.Sleep(Timeout.Infinite), ended.Set, afterMs: 50, cleanUpMs: 100);
+        Assert.IsTrue(ended.Wait(5000));
+
+        using var never = new ManualResetEventSlim();
+        ExitWatchdog.Start(() => true, never.Set, never.Set, afterMs: 50, cleanUpMs: 100);
+        Assert.IsFalse(never.Wait(500), "it has ended by itself");
+    }
+
+    /// <summary>Setup may run under another account than the app.</summary>
+    [TestMethod]
+    public void AnAdministratorMayAskTheAppToExit()
+    {
+        var (mutexName, exitName) = (@"Local\GpuValet.Test.Rules." + Guid.NewGuid().ToString("N"), @"Local\GpuValet.Test.RulesExit." + Guid.NewGuid().ToString("N"));
+        using var app = new AppInstanceManager(mutexName, exitName, @"Local\GpuValet.Test.RulesActivate." + Guid.NewGuid().ToString("N"));
+        Assert.IsTrue(app.TryAcquirePrimaryInstance());
+        app.StartWatchingSignals();
+        using var mutex = Mutex.OpenExisting(mutexName, System.Security.AccessControl.MutexRights.ReadPermissions);
+        using var exit = EventWaitHandle.OpenExisting(exitName, System.Security.AccessControl.EventWaitHandleRights.ReadPermissions);
+        foreach (System.Security.AccessControl.NativeObjectSecurity rules in new System.Security.AccessControl.NativeObjectSecurity[] { mutex.GetAccessControl(), exit.GetAccessControl() })
+            StringAssert.Contains(rules.GetSecurityDescriptorSddlForm(System.Security.AccessControl.AccessControlSections.Access), ";;;BA)");
+    }
+
+    [TestMethod]
     public async Task ForceCloseLeavesOutAppsThatTheUserUntickedAfterTheWarning()
     {
         async Task<(GpuUsersViewModel Users, StubProcessCloser Closer)> TwoAppsThatStayOpenAsync(Action<GpuUsersViewModel>? whileAsking = null)
@@ -707,6 +863,12 @@ public static class Program { public static void Main() { Thread.Sleep(30000); }
             Assert.IsTrue(inspected.CanCloseInCurrentSession);
             Assert.IsNotNull(inspected.CapturedStartTimeUtc);
             Assert.AreEqual("GpuValetTestSleeper", inspected.CapturedProcessName);
+
+            // The list said another name, so that program has ended and this one has its number now.
+            Assert.IsTrue(closer.InspectProcess(helper.Id, "SomeGame", reportedSystem: false).HasEnded);
+            // It has no window, so it was not asked, and nobody may say that it does not want to close.
+            var asked = await closer.RequestGracefulCloseAsync(new[] { inspected });
+            Assert.AreEqual((0, 0, helper.Id), (asked.ClosedPids.Count, asked.StillRunningPids.Count, asked.WithoutWindowPids.Single()));
 
             // Simulate PID reuse: wrong start time -> must NOT kill helper and must treat original app as closed.
             var reusedStartTarget = new ProcessTarget(
@@ -962,7 +1124,7 @@ public static class Program
         using var _ = vm;
 
         Assert.IsFalse(vm.Help.HasDiagnosticsPreview);
-        Assert.ThrowsException<InvalidOperationException>(() => vm.Help.SaveDiagnosticsToFile("ignored.txt"));
+        Assert.ThrowsException<InvalidOperationException>(() => vm.Help.SaveDiagnosticsToFile("ignored.txt", vm.Help.DiagnosticsPreview));
 
         client.EmitStatus(new Status
         {
@@ -981,7 +1143,7 @@ public static class Program
         var tempFile = Path.Combine(Path.GetTempPath(), $"gpuvalet-diag-{Guid.NewGuid():N}.txt");
         try
         {
-            vm.Help.SaveDiagnosticsToFile(tempFile);
+            vm.Help.SaveDiagnosticsToFile(tempFile, vm.Help.DiagnosticsPreview);
             Assert.AreEqual(vm.Help.DiagnosticsPreview, File.ReadAllText(tempFile));
         }
         finally
