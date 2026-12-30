@@ -35,11 +35,12 @@ public class DiagnosticsTests
         const string user = "Zoë Quillfeather", login = "zquill", pc = "QUILL-LAPTOP", serial = "PF4X9ZK2", uuid = "4C4C4544-0051-3910-8052-B4C04F583533", domain = "corp.quill.example",
             sid = "S-1-5-21-1004336348-1177238915-682003330-1001", mac = "A4:5E:60:C2:19:0F", ip = "192.168.17.42", ip6 = "fe80::1c2d:3e4f:5a6b:7c8d", mail = "zoe@quill.example",
             end = "4&1A2B3C4D&0&0008", usb = "0123456789ABCDEF";
-        var secrets = new[] { user, login, pc, serial, uuid, "corp.quill", sid, "682003330", mac, "A4-5E-60-C2-19-0F", ip, ip6, "zoe@", "1A2B3C4D", usb };
+        const string short2 = "Jo", colleague = "someone.else";      // a name too short to look for, and one that nobody told us
+        var secrets = new[] { $@"Users\\{short2}\\", colleague, user, login, pc, serial, uuid, "corp.quill", sid, "682003330", mac, "A4-5E-60-C2-19-0F", ip, ip6, "zoe@", "1A2B3C4D", usb };
         var planted = new[]
         {
             $@"cmd: C:\Users\{login}\Downloads\setup.exe", $@"Opened C:\Users\{user}\x for {pc}\{login}", $"serial {serial}, board {uuid}", $"account {sid} on {domain}", $"adapter {mac} / {mac.Replace(':', '-')} {ip} [{ip6}]",
-            $"mail {mail}", $@"device PCI\VEN_10DE&DEV_28E0&SUBSYS_11111043&REV_A1\{end} started", $@"json {{""id"":""PCI\\VEN_10DE&DEV_28E0\\{end}""}}", $@"USB\VID_046D&PID_C52B\{usb}",
+            $"mail {mail}", $"mail {colleague}@{domain}", $@"json {{""path"":""C:\\Users\\{short2}\\x""}}", $@"device PCI\VEN_10DE&DEV_28E0&SUBSYS_11111043&REV_A1\{end} started", $@"json {{""id"":""PCI\\VEN_10DE&DEV_28E0\\{end}""}}", $@"USB\VID_046D&PID_C52B\{usb}",
             $@"\\?\PCI#VEN_10DE&DEV_28E0#{end}#{{guid}}",
         };
         var source = new Source { Hide = { user, login, pc, serial, uuid, domain, "", "ab" }, TheLog = planted.ToList(), Setup = planted.ToList() };

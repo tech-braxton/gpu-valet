@@ -223,6 +223,90 @@ public class ValetTests
         w.IsClean();
     }
 
+    /// <summary>valetctl recover is at work, and the user selects Bring back as well.</summary>
+    [TestMethod]
+    public void ABringBackThatNeverGotTheLockDoesNotAskForARestart()
+    {
+        var w = Helpers.Parked();
+        var v = w.Service();
+        w.StateText = w.StateText!.Replace("\"Parked\"", "\"BringingBack\"");
+        w.LockTaken = true;
+        v.Must(Command.BringBack, ServiceState.BringingBack);
+        Assert.AreEqual(Refusal.Busy, v.GetStatus().LastRefusal);
+        w.LockTaken = false;      // its window was closed half-way
+        v.Poll();
+        Assert.AreEqual(ServiceState.Normal, v.GetStatus().State);
+        w.IsClean();
+    }
+
+    [TestMethod]
+    public void ACommandGoesByWhatIsTrueNow()
+    {
+        var w = Helpers.Parked();
+        var v = w.Service();
+        Assert.AreEqual(0, Recovery.Run(w.World(), w));
+        v.Must(Command.Park, ServiceState.Parked);      // nobody has asked for the status in between
+    }
+
+    [TestMethod]
+    public void WithoutAUsableStateNobodySaysThatNothingIsInTheWay()
+    {
+        var w = Helpers.Parked();
+        w.StateText = "{\"format\":9}";
+        Assert.AreEqual(Refusal.Failed, w.Service().Do(Command.GetReadiness));
+        w = Helpers.Parked();
+        w.StateText = "broken";
+        w.FailAt = Points.RestoreStarted;
+        var v = w.Service();
+        Assert.AreEqual(ServiceState.RestartNeeded, v.GetStatus().State);
+        Assert.AreEqual(Refusal.RestartNeeded, v.Do(Command.GetReadiness));
+    }
+
+    /// <summary>One thread has read the status and is about to send it, when another one sees a change.</summary>
+    [TestMethod]
+    public void AnOlderStatusNeverFollowsANewerOne()
+    {
+        var w = new FakeWindows();
+        var v = w.Service();
+        var sent = new List<int>();
+        System.Threading.Thread? other = null;
+        v.StatusChanged += s =>
+        {
+            if (other == null)
+            {
+                other = new System.Threading.Thread(() => { w.Percent = 50; v.Poll(withBattery: true); });
+                other.Start();
+                other.Join(300);
+            }
+            lock (sent) sent.Add(s.Order!.Value);
+        };
+        v.Poll(withBattery: true);
+        Assert.IsTrue(other!.Join(10000));
+        Assert.AreEqual(2, sent.Count);
+        Assert.IsTrue(sent[0] < sent[1], string.Join(", ", sent));
+    }
+
+    [TestMethod]
+    public void ASlowBatteryHoldsNobodyUpAndIsReadOnce()
+    {
+        var w = Helpers.Parked();
+        using var go = new System.Threading.ManualResetEventSlim();
+        using var inside = new System.Threading.ManualResetEventSlim();
+        var v = new Valet(w.World(), w, "test", _ => throw new NotSupportedException(), work => new System.Threading.Thread(() => work()).Start());
+        v.Start();
+        Assert.IsTrue(System.Threading.SpinWait.SpinUntil(() => v.GetStatus().Operation == OperationKind.None, 10000));
+        w.OnCall = c => { if (c == "reuse") { inside.Set(); go.Wait(10000); } return null; };
+        Assert.AreEqual(Refusal.None, v.Do(Command.BringBack));
+        Assert.IsTrue(inside.Wait(10000));
+        var (reads, free) = (0, false);
+        w.OnBattery = () => { reads++; free = System.Threading.Tasks.Task.Run(() => v.GetStatus()).Wait(3000); };
+        v.Poll(withBattery: true);
+        w.OnBattery = null;
+        go.Set();
+        Assert.AreEqual((1, true), (reads, free));
+        Assert.IsTrue(System.Threading.SpinWait.SpinUntil(() => v.GetStatus().Operation == OperationKind.None, 10000));
+    }
+
     [TestMethod]
     public void WaitsAtTheStartUntilAnotherProgramIsDone()
     {

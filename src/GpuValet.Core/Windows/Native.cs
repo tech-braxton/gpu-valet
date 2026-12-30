@@ -151,6 +151,11 @@ internal static class Native
     [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode, ExactSpelling = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool QueryServiceConfigW(IntPtr service, IntPtr config, int size, out int needed);
+    [StructLayout(LayoutKind.Sequential)]
+    public struct FailureActions { public uint ResetSeconds; public IntPtr RebootMessage, Command; public uint Count; public IntPtr Actions; }
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode, ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool QueryServiceConfig2W(IntPtr service, uint what, IntPtr buffer, int size, out int needed);
     [DllImport("advapi32.dll", ExactSpelling = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool CloseServiceHandle(IntPtr handle);

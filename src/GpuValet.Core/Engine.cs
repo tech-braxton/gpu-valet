@@ -52,6 +52,8 @@ internal sealed class Engine
     private readonly World _w;
     /// <summary>The last BringBack found nothing of ours any more, and yet no NVIDIA driver on the GPU. Without the saved state there is no start of Windows to compare with.</summary>
     private bool _restartIsNoHelp;
+    /// <summary>When the last swap to the parked driver began.</summary>
+    private double _swapBegan;
     public Engine(World world) => _w = world;
 
     // ---------------------------------------------------------------- park
@@ -71,6 +73,9 @@ internal sealed class Engine
         {
             Phase = Phase.Parking, KeepParked = keepParked, BootId = _w.Pc.BootId, Since = _w.Clock.UtcNow, Devices = card.ToSave(_w.Drivers),
         };
+        // Reading it back is strict. What would not pass there would be lost once the drivers are swapped.
+        try { SavedState.FromJson(state.ToJson()); }
+        catch (InvalidDataException e) { throw new Refused(Refusal.Failed, "This card could not be described in the saved state: " + e.Message); }
         _w.State.Save(state);
         _w.Points.Reached(Points.StateSaved);
 
@@ -80,12 +85,14 @@ internal sealed class Engine
         {
             Trust(state, package);
             _w.Points.Reached(Points.TrustAdded);
+            _swapBegan = _w.Clock.Seconds;
             for (var i = 0; i < state.Devices.Count; i++)
             {
                 progress.Cancel.ThrowIfCancellationRequested();
-                ReadinessCheck.RefuseIfScreen(_w.Devices, card.Gpu.Id);      // rule 19. Before waking, as the GPU sleeps again soon
-                WakeGpu(card.Gpu.Id);
+                // Both before waking, as the GPU sleeps again soon. The first is rule 19.
+                ReadinessCheck.RefuseIfScreen(_w.Devices, card.Gpu.Id);
                 progress.At(shown, OperationStep.SwappingDriver);
+                WakeGpu(card.Gpu.Id, progress.Cancel);
                 Swap(state, state.Devices[i], package);
                 if (i == 0) _w.Points.Reached(Points.FirstSwapped);
             }
@@ -118,27 +125,30 @@ internal sealed class Engine
 
     /// <summary>
     /// Rule 2: some firmware needs the swap to start from a GPU that is on. Once awake it sleeps again within 1 to 2 seconds,
-    /// so look all the time while it is being woken, with a read that takes no time.
+    /// so look all the time while it is being woken, with a read that takes no time. Having been on earlier is not enough.
     /// </summary>
-    public void WakeGpu(string gpuId)
+    public void WakeGpu(string gpuId, CancellationToken cancel = default)
     {
-        const double perTry = 15;
+        const double perTry = 15, justNow = 0.5;
         for (var attempt = 0; attempt < 5; attempt++)
         {
             using var waker = _w.Pc.WakeGpu();
-            double start = _w.Clock.Seconds, exited = -1, before = start;
-            var seen = false;
-            while (_w.Clock.Seconds - start < perTry)
+            double start = _w.Clock.Seconds, before = start;
+            double? exited = null, seenOn = null;
+            while (true)
             {
-                if (_w.Clock.Seconds - before > perTry / 2) (start, seen) = (_w.Clock.Seconds, false);      // rule 9
-                before = _w.Clock.Seconds;
-                if (_w.Devices.PowerState(gpuId) == 0) seen = true;
+                cancel.ThrowIfCancellationRequested();
+                var now = _w.Clock.Seconds;
+                if (now - before > perTry / 2) (start, exited, seenOn) = (now, null, null);      // rule 9
+                before = now;
+                if (_w.Devices.PowerState(gpuId) == 0) seenOn = now;
                 if (waker.HasExited)
                 {
-                    if (seen) return;
-                    if (exited < 0) exited = _w.Clock.Seconds;
-                    if (_w.Clock.Seconds - exited > 1) break;
+                    if (now - seenOn < justNow) return;
+                    exited ??= now;
+                    if (now - exited > 1) break;
                 }
+                if (now - start >= perTry) break;
                 _w.Clock.Sleep(0.02);
             }
             if (!waker.HasExited) throw new Refused(Refusal.RestartNeeded, "The NVIDIA driver did not answer");
@@ -157,8 +167,8 @@ internal sealed class Engine
             _w.Log.Write($"{d.Kind}: Windows did not accept the power settings ({(idle == null ? "no answer" : $"0x{idle:X8}")})");
             return PowerOff.SettingsRefused;
         }
-        // Rule 10
-        if (_w.Clock.Seconds < Limits.JustStartedSeconds) return PowerOff.Later;
+        // Rule 10. It goes by when the driver started, which was before the last swaps.
+        if (_swapBegan < Limits.JustStartedSeconds) return PowerOff.Later;
 
         double waited = 0, before = _w.Clock.Seconds;
         var asleep = false;
@@ -418,18 +428,27 @@ internal sealed class Engine
         return IsAbsent(now) || IsBack(new ParkDevice { Id = d.Id, Kind = d.Kind, Inf = d.Inf, Service = "" });
     }
 
-    /// <summary>False if a power setting of ours is still there.</summary>
+    /// <summary>
+    /// False if a power setting of ours is still there. Our INF turns the deepest sleep on. Where it had been turned off, for
+    /// example because this laptop does not wake up from it, it is turned off again.
+    /// </summary>
     private bool ResetD3cold(IReadOnlyList<ParkDevice> devices)
     {
         var all = true;
+        void Try(Action change)
+        {
+            try { change(); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or SecurityException)
+            {
+                _w.Log.Write("Could not put a power setting back: " + e.Message);
+                all = false;
+            }
+        }
         foreach (var d in devices)
-            foreach (var key in _w.Drivers.D3coldKeys(d.Id).Where(k => !d.D3cold.Contains(k, StringComparer.OrdinalIgnoreCase)))
-                try { _w.Drivers.RemoveD3cold(key); }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException or SecurityException)
-                {
-                    _w.Log.Write("Could not remove a leftover power setting: " + e.Message);
-                    all = false;
-                }
+        {
+            foreach (var key in _w.Drivers.D3coldKeys(d.Id).Where(k => !d.D3cold.Contains(k, StringComparer.OrdinalIgnoreCase))) Try(() => _w.Drivers.RemoveD3cold(key));
+            foreach (var key in d.D3coldOff.Where(k => !_w.Drivers.IsD3coldOff(k))) Try(() => _w.Drivers.TurnD3coldOff(key));
+        }
         return all;
     }
 

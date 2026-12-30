@@ -17,7 +17,8 @@ public class CliTests
 {
     private string _out = "", _err = "";
 
-    private int Run(FakeWindows? w, string arguments, bool elevated = true, string? answer = null, Func<int>? recover = null, Action? before = null)
+    private int Run(FakeWindows? w, string arguments, bool elevated = true, string? answer = null, Func<int>? recover = null, Action? before = null,
+        Func<Valet, Request, Reply>? handle = null, TextReader? input = null)
     {
         var name = "GpuValet.Test." + Guid.NewGuid().ToString("N");
         PipeServer? server = null;
@@ -27,7 +28,7 @@ public class CliTests
             var valet = new Valet(w.World(), w, "1.2.3", _ => new Diagnostics(new System.Collections.Generic.Dictionary<string, string> { ["Title"] = "Text" }.ToList()), work => new Thread(() => work()).Start());
             valet.Start();
             Assert.IsTrue(SpinWait.SpinUntil(() => valet.GetStatus().Operation == OperationKind.None, 10000));
-            server = new PipeServer(name, valet.Handle, w, new PipeLimits { PerProcess = 16 }, PipeTests.RulesForMe);
+            server = new PipeServer(name, r => handle == null ? valet.Handle(r) : handle(valet, r), w, new PipeLimits { PerProcess = 16 }, PipeTests.RulesForMe);
             valet.StatusChanged += server.Publish;
             server.Start();
             before?.Invoke();
@@ -36,8 +37,8 @@ public class CliTests
         using (var output = new StringWriter())
         using (var error = new StringWriter())
         {
-            var code = new App(() => PipeClient.ConnectUncheckedAsync(name, 300), recover ?? (() => Recovery.Run(w!.World(), w)), () => elevated, answer != null,
-                new StringReader(answer ?? ""), output, error).Run(arguments.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries));
+            var code = new App(() => PipeClient.ConnectUncheckedAsync(name, 300), recover ?? (() => Recovery.Run(w!.World(), w)), () => elevated, answer != null || input != null,
+                input ?? new StringReader(answer ?? ""), output, error).Run(arguments.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries));
             (_out, _err) = (output.ToString(), error.ToString());
             if (arguments.Contains("--json"))
             {
@@ -114,12 +115,67 @@ public class CliTests
         Assert.AreEqual(3, Run(With(w => w.FilesOk = false), $"trial --accept {Consent.Version} --json"));
         Assert.AreEqual("SignatureProblem", Json.Text("refusal"));
         Assert.AreEqual(1, Run(With(w => w.SlotDead = true), "park"));
+        StringAssert.StartsWith(_err.Substring(_err.IndexOf("It did")), "It did not work.");      // and not only what the state is now
         Assert.AreEqual(4, Run(With(w => w.OnCall = c => c == "install" ? new CallResult(CallOutcome.Stuck) : null), "park --json"));
         Assert.AreEqual("RestartNeeded", Json.Text("refusal"));
         var taken = new FakeWindows();
         Assert.AreEqual(6, Run(taken, "park", before: () => taken.LockTaken = true));
         Assert.AreEqual(5, Run(null, "status --json"));
         Assert.AreEqual(5, Run(null, "park"));
+    }
+
+    /// <summary>Another client's Park ends right before our Bring back begins. That success is not ours.</summary>
+    [TestMethod]
+    public void WaitsForItsOwnOperation()
+    {
+        var w = new FakeWindows();
+        using var parkMayEnd = new ManualResetEventSlim();
+        using var backMayEnd = new ManualResetEventSlim();
+        w.OnCall = c => { if (c == "install") parkMayEnd.Wait(10000); return null; };
+        var backBegan = false;
+        var code = Run(w, "back", handle: (valet, r) =>
+        {
+            if (r.Command == Command.Subscribe) Assert.AreEqual(Refusal.None, valet.Do(Command.Park));
+            if (r.Command == Command.BringBack)
+            {
+                parkMayEnd.Set();
+                Assert.IsTrue(SpinWait.SpinUntil(() => valet.GetStatus().Operation == OperationKind.None, 10000));
+                w.OnCall = _ => { backMayEnd.Wait(10000); return new CallResult(CallOutcome.Failed, 5); };      // it does not work
+                backBegan = true;
+            }
+            var reply = valet.Handle(r);
+            if (backBegan && r.Command == Command.GetStatus) backMayEnd.Set();      // it was still running when the client looked
+            return reply;
+        });
+        Assert.AreNotEqual(0, code, _out + _err);
+        Assert.IsTrue(w.IsParked);
+    }
+
+    [TestMethod]
+    public void ReadinessSaysThatATrialIsMissing()
+    {
+        Assert.AreEqual(0, Run(new FakeWindows { TrialText = null }, "check"));
+        Assert.IsFalse(_out.Contains("Nothing blocks parking"), _out);
+        StringAssert.Contains(_out, "a trial has to pass");
+        Assert.AreEqual(0, Run(new FakeWindows(), "check"));
+        StringAssert.Contains(_out, "Nothing blocks parking");
+    }
+
+    private sealed class SlowUser : StringReader
+    {
+        private readonly Action _meanwhile;
+        public SlowUser(Action meanwhile) : base("AGREE") => _meanwhile = meanwhile;
+        public override string? ReadLine() { _meanwhile(); return base.ReadLine(); }
+    }
+
+    /// <summary>A version that signs in another way was installed while the user read what the old one does.</summary>
+    [TestMethod]
+    public void AnAnswerCountsOnlyForTheNotesThatWereShown()
+    {
+        var w = new FakeWindows { TheRoute = SigningRoute.PublicCertificate };
+        Assert.AreEqual(3, Run(w, "trial --json", input: new SlowUser(() => w.TheRoute = SigningRoute.LocalCertificate)));
+        Assert.AreEqual("ConsentNeeded", Json.Text("refusal"));
+        Assert.AreEqual(0, w.Events.Count);
     }
 
     [TestMethod]

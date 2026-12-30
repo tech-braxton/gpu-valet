@@ -29,7 +29,7 @@ public sealed class Fields
     {
         object? parsed;
         try { parsed = Serializer().DeserializeObject(json); }
-        catch (Exception e) when (e is ArgumentException or InvalidOperationException) { throw new ProtocolException("not valid JSON"); }
+        catch (Exception e) when (e is not OutOfMemoryException) { throw new ProtocolException("not valid JSON"); }      // the parser throws whatever it runs into, such as a FormatException
         return new Fields(parsed as IDictionary<string, object?> ?? throw new ProtocolException("not a JSON object"));
     }
 

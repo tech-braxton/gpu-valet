@@ -105,6 +105,15 @@ public sealed class Status
     public string ServiceVersion { get; set; } = "";
     public SigningRoute Signing { get; set; }
 
+    /// <summary>
+    /// Counts up. Replies and events can overtake each other, so within a connection a client drops a status with a lower
+    /// number than the last one it got. Null if the service does not say.
+    /// </summary>
+    public int? Order { get; set; }
+
+    /// <summary>True if the other one was made later.</summary>
+    public bool IsOlderThan(Status? other) => Order < other?.Order;
+
     public Fields ToFields() => new Fields()
         .Set("state", State).Set("parked", Parked)
         .Set("operation", Operation).Set("step", Step).Set("secondsLeft", SecondsLeft)
@@ -114,7 +123,7 @@ public sealed class Status
         .Set("pausedForUpdate", PausedForUpdate).Set("updateFinished", UpdateFinished)
         .Set("originalDriverMissing", OriginalDriverMissing)
         .Set("onCharger", OnCharger).Set("batteryPercent", BatteryPercent).Set("watts", Watts)
-        .Set("serviceVersion", ServiceVersion).Set("signing", Signing);
+        .Set("serviceVersion", ServiceVersion).Set("signing", Signing).Set("order", Order);
 
     public static Status From(Fields f) => new()
     {
@@ -128,7 +137,7 @@ public sealed class Status
         OriginalDriverMissing = f.Bool("originalDriverMissing"),
         OnCharger = f.Has("onCharger") ? f.Bool("onCharger") : null,
         BatteryPercent = f.OptionalInt("batteryPercent"), Watts = f.OptionalNumber("watts"),
-        ServiceVersion = f.Text("serviceVersion"), Signing = f.Enum<SigningRoute>("signing"),
+        ServiceVersion = f.Text("serviceVersion"), Signing = f.Enum<SigningRoute>("signing"), Order = f.OptionalInt("order"),
     };
 }
 

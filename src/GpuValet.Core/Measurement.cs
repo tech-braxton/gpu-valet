@@ -41,7 +41,7 @@ internal sealed class Measurement
     private readonly World _w;
     public Measurement(World world) => _w = world;
 
-    /// <param name="waitForQuiet">False: something keeps the GPU awake anyway, so take the first stretch.</param>
+    /// <param name="waitForQuiet">False: something keeps the GPU awake anyway, so take the first stretch, unless it does fall asleep.</param>
     public Reading Run(string label, Card card, bool waitForQuiet, CancellationToken cancel)
     {
         double begin = _w.Clock.Seconds, before = begin, quietFrom = begin;
@@ -75,6 +75,7 @@ internal sealed class Measurement
                 quietFrom = now;
             }
             awake = !sleeps;
+            waitForQuiet |= sleeps;
             if (now - begin >= _w.Times.Settle)
             {
                 slot.Add((now, _w.Devices.PowerState(card.SlotId)));
@@ -96,7 +97,7 @@ internal sealed class Measurement
         return reading;
     }
 
-    /// <summary>The best stretch between two battery reports: the slot slept, power use was even, the slot slept most. Null: none is long enough yet.</summary>
+    /// <summary>The best stretch between two battery reports: the slot slept most, and then power use was even. Null: none is long enough yet.</summary>
     private Reading? Best(List<(double Time, double Energy)> points, List<(double Time, int State)> slot, double from)
     {
         Reading? best = null;
@@ -111,7 +112,8 @@ internal sealed class Measurement
                 var states = slot.Where(s => s.Time >= first.Time && s.Time <= end.Time).Select(s => s.State).ToList();
                 var share = (double)states.Count(s => s > 0) / states.Count;
                 var noise = Math.Abs(Average(first, middle) - Average(middle, end));
-                var rank = (share >= 0.9 ? 4 : 0) + (noise <= Calm ? 2 : 0) + share;
+                // Tenths, so that a little more sleep does not outweigh a calm reading. From 90% on, the verdict sees no difference.
+                var rank = Math.Min(9, Math.Floor(share * 10)) * 4 + (noise <= Calm ? 2 : 0) + share;
                 if (rank <= bestRank) continue;
                 bestRank = rank;
                 best = new Reading

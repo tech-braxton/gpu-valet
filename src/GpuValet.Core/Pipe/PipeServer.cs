@@ -39,6 +39,8 @@ internal sealed class PipeServer : IDisposable
     private readonly object _gate = new();
     private readonly List<Client> _clients = new();
     private readonly SemaphoreSlim _places;
+    /// <summary>For the slow questions of all clients together. One that has left may still have some under way.</summary>
+    private readonly SemaphoreSlim _slowPlaces = new(4);
     private readonly CancellationTokenSource _stop = new();
     private NamedPipeServerStream? _listening;
     private int _refusedAt = Environment.TickCount - 60000;
@@ -140,7 +142,8 @@ internal sealed class PipeServer : IDisposable
         catch (ProtocolException e)
         {
             // Not for every one: nobody may fill our log by sending nonsense.
-            if (Environment.TickCount - Interlocked.Exchange(ref _refusedAt, Environment.TickCount) is < 0 or > 10000) _log.Write($"Pipe: a message was refused: {e.Message}");
+            var (now, before) = (Environment.TickCount, Volatile.Read(ref _refusedAt));
+            if (now - before is < 0 or > 10000 && Interlocked.CompareExchange(ref _refusedAt, now, before) == before) _log.Write($"Pipe: a message was refused: {e.Message}");
             await client.SendLastAsync(Reply.Refuse(null, e.Refusal).ToFields()).ConfigureAwait(false);
         }
         catch (Exception e) when (e is IOException or ObjectDisposedException or OperationCanceledException or InvalidOperationException) { }      // gone, or too slow
@@ -157,7 +160,14 @@ internal sealed class PipeServer : IDisposable
     {
         try
         {
-            var reply = await Task.Run(() => _handle(request)).ConfigureAwait(false);
+            Reply reply;
+            await _slowPlaces.WaitAsync(_stop.Token).ConfigureAwait(false);
+            try
+            {
+                if (client.IsClosed) return;      // nobody waits for the answer any more
+                reply = await Task.Run(() => _handle(request)).ConfigureAwait(false);
+            }
+            finally { _slowPlaces.Release(); }
             await client.SendAsync(reply.ToFields()).ConfigureAwait(false);
         }
         catch (ProtocolException e)
@@ -210,6 +220,7 @@ internal sealed class PipeServer : IDisposable
         public readonly NamedPipeServerStream Pipe;
         public uint Process;
         public volatile bool Subscribed;
+        public bool IsClosed { get { lock (_deadline) return _disposed; } }
 
         /// <summary>False if too many wait already. Called by the reader of this connection only.</summary>
         public bool Queue(Func<Task> work)
@@ -250,11 +261,19 @@ internal sealed class PipeServer : IDisposable
         {
             try
             {
-                using var late = new Timer(_ => Dispose(), null, _limits.Write, Timeout.InfiniteTimeSpan);
+                using var late = new Timer(_ => Cut(), null, _limits.Write, Timeout.InfiniteTimeSpan);
                 await SendAsync(message).ConfigureAwait(false);
                 await Task.Run(() => Pipe.WaitForPipeDrain()).ConfigureAwait(false);
             }
             catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { }
+        }
+
+        /// <summary>Waiting for the other side to read keeps the handle open, so closing it does not end that. Disconnecting does.</summary>
+        private void Cut()
+        {
+            try { Pipe.Disconnect(); }
+            catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { }
+            Dispose();
         }
 
         public void Post(Fields message)

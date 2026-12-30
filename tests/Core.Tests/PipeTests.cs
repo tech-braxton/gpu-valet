@@ -137,8 +137,14 @@ public class PipeTests
         Assert.AreEqual((int)PipeAccessRights.ReadWrite | (int)PipeAccessRights.Synchronize, user.AccessMask | (int)PipeAccessRights.Synchronize);
         Assert.AreEqual(0, user.AccessMask & (int)PipeAccessRights.CreateNewInstance & ~(int)PipeAccessRights.ReadWrite);
         Assert.AreEqual(0, user.AccessMask & (int)(PipeAccessRights.ChangePermissions | PipeAccessRights.TakeOwnership | PipeAccessRights.Delete));
+    }
+
+    /// <summary>The same rules in action. An administrator may do everything, so there it says that it saw nothing.</summary>
+    [TestMethod]
+    public void AnOrdinaryUserTriesToAddAServer()
+    {
         using (var me = WindowsIdentity.GetCurrent())
-            if (new WindowsPrincipal(me).IsInRole(WindowsBuiltInRole.Administrator)) return;      // may do everything, so there is nothing to see
+            if (new WindowsPrincipal(me).IsInRole(WindowsBuiltInRole.Administrator)) Assert.Inconclusive("Needs an ordinary user");
         Server(realRules: true);
         Assert.ThrowsException<UnauthorizedAccessException>(() => new NamedPipeServerStream(_name, PipeDirection.InOut, 17));
     }
@@ -244,6 +250,70 @@ public class PipeTests
         var again = await Connect();
         await Frame.WriteAsync(again, new Request(1, Command.GetStatus).ToFields());
         Assert.IsNotNull(await Read(again));
+    }
+
+    /// <summary>It never reads why it is refused. It must not keep its place, nor the thread that waits for it.</summary>
+    [TestMethod]
+    public async Task NonsenseFromAClientThatDoesNotReadEndsInTime()
+    {
+        Server(limits: new PipeLimits { Connections = 1, PerProcess = 16, Write = TimeSpan.FromMilliseconds(400) });
+        await Raw(await Connect(), "nonsense");
+        var next = await Connect();
+        await Frame.WriteAsync(next, new Request(1, Command.GetStatus).ToFields());
+        Assert.AreEqual(1, (await Read(next))!.Id);
+    }
+
+    /// <summary>All places are taken: the next one waits for its turn, and is not turned away.</summary>
+    [TestMethod]
+    public async Task TheLimitOfAllConnections()
+    {
+        Server(limits: new PipeLimits { Connections = 2, PerProcess = 16 });
+        var first = await Connect();
+        foreach (var c in new[] { first, await Connect() })
+        {
+            await Frame.WriteAsync(c, new Request(1, Command.GetStatus).ToFields());
+            Assert.IsNotNull(await Read(c));
+        }
+        var third = await Connect();
+        await Frame.WriteAsync(third, new Request(3, Command.GetStatus).ToFields());
+        var answer = Read(third);
+        Assert.AreNotSame(answer, await Task.WhenAny(answer, Task.Delay(500)));
+        first.Dispose();
+        Assert.AreEqual(3, (await answer)!.Id);
+    }
+
+    /// <summary>Otherwise a program that comes and goes could pile up work for SYSTEM without end.</summary>
+    [TestMethod]
+    public async Task QuestionsOfAClientThatLeftAreNotAnswered()
+    {
+        using var go = new ManualResetEventSlim();
+        int asked = 0, atOnce = 0, most = 0;
+        var server = Server(r =>
+        {
+            if (r.Command != Command.GetDiagnostics) return Reply.Accept(r.Id);
+            Interlocked.Increment(ref asked);
+            var now = Interlocked.Increment(ref atOnce);
+            lock (go) most = Math.Max(most, now);
+            go.Wait(10000);
+            Interlocked.Decrement(ref atOnce);
+            return Reply.Accept(r.Id);
+        });
+        for (var i = 0; i < 8; i++)
+        {
+            var c = await Connect();
+            for (var q = 1; q <= 3; q++) await Frame.WriteAsync(c, new Request(q, Command.GetDiagnostics).ToFields());
+            await Frame.WriteAsync(c, new Request(9, Command.GetStatus).ToFields());
+            Assert.AreEqual(9, (await Read(c))!.Id, "all of them were read by the server");
+            c.Dispose();
+        }
+        await Task.Delay(500);
+        Assert.AreEqual((4, 4), (Volatile.Read(ref asked), most), "of all clients together");
+        go.Set();
+        await Task.Delay(500);
+        Assert.AreEqual(4, Volatile.Read(ref asked), "the rest is dropped");
+        var next = await Connect();
+        await Frame.WriteAsync(next, new Request(1, Command.GetDiagnostics).ToFields());
+        Assert.AreEqual(1, (await Read(next))!.Id);
     }
 
     [TestMethod]

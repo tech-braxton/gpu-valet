@@ -49,7 +49,7 @@ internal sealed class Operations
             if (_w.Trial.Load()?.Passed(card.Gpu.HardwareIds[0], _w.Pc.BiosVersion()) != true)      // rule 18
                 throw new Refused(Refusal.TrialNeeded, "No trial has passed with this GPU and BIOS version");
             progress.At(ServiceState.Parking, OperationStep.WakingGpu);
-            _engine.WakeGpu(card.Gpu.Id);
+            _engine.WakeGpu(card.Gpu.Id, progress.Cancel);
             _w.Pause.Delete();
         }
         catch (Exception e) { return NothingChanged(e); }
@@ -110,7 +110,7 @@ internal sealed class Operations
                 result.NormalWatts = normal.Watts;
                 ReadinessCheck.RefuseIfChanged(_w.Devices, card);      // the measurement took minutes
                 progress.At(ServiceState.Trial, OperationStep.WakingGpu);
-                _engine.WakeGpu(card.Gpu.Id);
+                _engine.WakeGpu(card.Gpu.Id, progress.Cancel);
                 progress.Cancel.ThrowIfCancellationRequested();
             }
             catch (Exception e)

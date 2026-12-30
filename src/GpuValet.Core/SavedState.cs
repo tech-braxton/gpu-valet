@@ -16,7 +16,10 @@ internal sealed class ParkDevice
     public string Inf = "";
     /// <summary>Empty if it had none.</summary>
     public string Service = "";
+    /// <summary>Registry keys that had the power setting D3ColdSupported.</summary>
     public IReadOnlyList<string> D3cold = Array.Empty<string>();
+    /// <summary>Those of them in which it was 0.</summary>
+    public IReadOnlyList<string> D3coldOff = Array.Empty<string>();
 }
 
 /// <summary>contracts/saved-state.md. It is the only thing that is certain after a crash, so it is always written first.</summary>
@@ -46,7 +49,7 @@ internal sealed class SavedState
         ["devices"] = Devices.Select(d => new Dictionary<string, object?>
         {
             ["id"] = d.Id, ["hardwareId"] = d.HardwareId, ["kind"] = d.Kind.ToString(), ["inf"] = d.Inf, ["service"] = d.Service,
-            ["d3cold"] = d.D3cold.ToArray(),
+            ["d3cold"] = d.D3cold.ToArray(), ["d3coldOff"] = d.D3coldOff.ToArray(),
         }).ToArray(),
         ["trust"] = Trust.Select(t => new Dictionary<string, object?> { ["store"] = t.Store, ["thumbprint"] = t.Thumbprint }).ToArray(),
     });
@@ -78,13 +81,13 @@ internal sealed class SavedState
         var d = new ParkDevice
         {
             Id = o.Text("id"), HardwareId = o.Text("hardwareId"), Kind = o.Enum<DeviceKind>("kind"), Inf = o.Text("inf"), Service = o.Text("service"),
-            D3cold = o.Texts("d3cold"),
+            D3cold = o.Texts("d3cold"), D3coldOff = o.Has("d3coldOff") ? o.Texts("d3coldOff") : Array.Empty<string>(),
         };
         if (!DeviceIds.IsInstanceId(d.Id)) throw JsonObject.Bad("id");
         if (!DeviceIds.IsHardwareId(d.HardwareId)) throw JsonObject.Bad("hardwareId");
         if (!DeviceIds.IsInf(d.Inf)) throw JsonObject.Bad("inf");      // a device without one is never parked
         if (d.Service != "" && !DeviceIds.IsServiceName(d.Service)) throw JsonObject.Bad("service");
-        if (d.D3cold.Any(k => !DeviceIds.IsKeyOf(d.Id, k))) throw JsonObject.Bad("d3cold");
+        if (d.D3cold.Concat(d.D3coldOff).Any(k => !DeviceIds.IsKeyOf(d.Id, k))) throw JsonObject.Bad("d3cold");
         return d;
     }
 

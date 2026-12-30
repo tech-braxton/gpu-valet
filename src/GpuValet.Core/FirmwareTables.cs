@@ -78,14 +78,18 @@ internal static class FirmwareTables
                         continue;
                     }
                 }
-                // Method(_PR3 or Name(_PR3. The name alone is not enough: _SB_.PR30 contains it as well.
-                if (_t[i] == 0x08 && Is(i + 1, to, "_PR3")) _found.PowerOff.Add(scope);
-                if (_t[i] == 0x14 && Length(i + 1, to, out _, out var method) && Is(method, to, "_PR3")) _found.PowerOff.Add(scope);
+                // Method(_PR3 or Name(_PR3, also with a path in front. The letters alone are not enough: _SB_.PR30 contains them as well.
+                if (_t[i] == 0x08) AddPowerOff(i + 1, to, scope);
+                if (_t[i] == 0x14 && Length(i + 1, to, out var last, out var method)) AddPowerOff(method, last, scope);
                 if (_t[i] == 0x5B && i + 1 < to && (_t[i + 1] == 0x20 || _t[i + 1] == 0x1F)) _found.LoadsMore = true;      // LoadOp, LoadTableOp
             }
         }
 
-        private bool Is(int at, int to, string name) => at + 4 <= to && Encoding.ASCII.GetString(_t, at, 4) == name;
+        private void AddPowerOff(int at, int to, string scope)
+        {
+            if (!Name(at, to, scope, out var path, out var next) || next - at < 4 || !path.EndsWith("_PR3", StringComparison.Ordinal)) return;
+            _found.PowerOff.Add(path.Length > 4 ? path.Substring(0, path.Length - 5) : "");
+        }
 
         /// <summary>PkgLength: the first byte says how many more follow. The length counts from itself.</summary>
         private bool Length(int at, int to, out int end, out int next)

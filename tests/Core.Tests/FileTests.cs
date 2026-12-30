@@ -22,7 +22,7 @@ public class FileTests
         {
             new ParkDevice { Id = FakeWindows.Audio, HardwareId = @"PCI\VEN_10DE&DEV_22BE&SUBSYS_11111043&REV_A1", Kind = DeviceKind.Audio, Inf = "hdaudbus.inf", Service = "HDAudBus" },
             new ParkDevice { Id = FakeWindows.Gpu, HardwareId = @"PCI\VEN_10DE&DEV_28E0&SUBSYS_11111043&REV_A1", Kind = DeviceKind.Gpu, Inf = "oem7.inf", Service = "nvlddmkm",
-                D3cold = new[] { DeviceIds.ParametersKey(FakeWindows.Gpu), DeviceIds.ParametersKey(FakeWindows.Gpu) + @"\x" } },
+                D3cold = new[] { DeviceIds.ParametersKey(FakeWindows.Gpu), DeviceIds.ParametersKey(FakeWindows.Gpu) + @"\x" }, D3coldOff = new[] { DeviceIds.ParametersKey(FakeWindows.Gpu) + @"\x" } },
         },
         Trust = { new TrustEntry("Root", FakeWindows.ThumbA) },
     };
@@ -44,7 +44,7 @@ public class FileTests
         file.Delete();
         Assert.AreEqual(StateKind.None, file.Load().Kind);
         var json = Example().ToJson();
-        foreach (var name in new[] { "format", "phase", "keepParked", "bootId", "stuck", "since", "devices", "id", "hardwareId", "kind", "inf", "service", "d3cold", "trust", "store", "thumbprint" })
+        foreach (var name in new[] { "format", "phase", "keepParked", "bootId", "stuck", "since", "devices", "id", "hardwareId", "kind", "inf", "service", "d3cold", "d3coldOff", "trust", "store", "thumbprint" })
             StringAssert.Contains(json, $"\"{name}\":");
     }
 
@@ -182,6 +182,30 @@ public class FileTests
         Assert.AreEqual("1.2", pause.Load()!.Version);
         pause.Delete();
         Assert.IsNull(pause.Load());
+    }
+
+    /// <summary>A damaged file can hold anything, and must read as lost. An error of another kind would stop the recovery.</summary>
+    [TestMethod]
+    public void AnEscapeThatIsNoneCountsAsLost()
+    {
+        File.WriteAllText(Path.Combine(_folder, "state.json"), "{\"format\":1,\"phase\":\"\\uZZZZ\"}");
+        Assert.AreEqual(StateKind.Lost, new StateFile(_folder, _log).Load().Kind);
+    }
+
+    /// <summary>A program that shows the log keeps it from being replaced. The switch of the GPU must not wait for that, and nothing is lost.</summary>
+    [TestMethod]
+    public void ALogThatSomebodyHasOpenHoldsNobodyUp()
+    {
+        var path = Path.Combine(_folder, "service.log");
+        File.WriteAllLines(path, Enumerable.Repeat(new string('x', 100), 6000));
+        var log = new Windows.FileLog(_folder);
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            for (var i = 0; i < 5; i++) log.Write("line " + i);
+            Assert.IsTrue(clock.ElapsedMilliseconds < 2000, $"{clock.ElapsedMilliseconds} ms");
+        }
+        CollectionAssert.AreEqual(new[] { "line 0", "line 1", "line 2", "line 3", "line 4" }, Windows.FileLog.Tail(_folder, 5).Select(l => l.Substring(l.IndexOf("line"))).ToArray());
     }
 
     [TestMethod]

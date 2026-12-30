@@ -167,7 +167,9 @@ internal sealed class EngineLock : IEngineLock, IDisposable
             finally
             {
                 file?.Dispose();
-                for (var i = _mine.Count - 1; i >= 0; i--) _mine[i].ReleaseMutex();
+                for (var i = _mine.Count - 1; i >= 0; i--)
+                    try { _mine[i].ReleaseMutex(); }
+                    catch (ObjectDisposedException) { }      // the service gave up waiting for this operation, and closed it
                 foreach (var m in _notSafe) m.Dispose();
                 _answered.Set();
                 _released.Set();

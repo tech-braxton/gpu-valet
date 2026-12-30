@@ -166,6 +166,30 @@ public class TrialTests
         Assert.IsTrue(w.Now - 1000 < 340, $"took {w.Now - 1000} s");
     }
 
+    /// <summary>It falls asleep only after the trial stopped waiting for that. The time before must not count as its sleep.</summary>
+    [TestMethod]
+    public void AGpuThatFallsAsleepLateIsMeasuredAsleep()
+    {
+        var w = new FakeWindows { NormalWatts = 6, ParkedWatts = 5 };
+        w.OnSleep = x => x.GpuBusyAwake = !x.IsParked && x.Now < 1075;
+        var s = Trial(w);
+        Assert.AreEqual((Outcome.Succeeded, TrialVerdict.Works), (s.LastOutcome, s.Verdict), string.Join("\n", w.Lines));
+    }
+
+    /// <summary>SPEC.md: without a quiet stretch it is the one in which the slot slept most, and not the calmest one.</summary>
+    [TestMethod]
+    public void AnEvenStretchWithoutSleepDoesNotBeatAnUnevenOneWithSleep()
+    {
+        var w = new FakeWindows();
+        w.OnSleep = x =>
+        {
+            x.GpuBusyAwake = x.Now < 1140 || (int)x.Now % 20 < 3;
+            x.NormalWatts = x.Now < 1140 ? 6 : (int)(x.Now / 60) % 2 == 0 ? 14 : 4;
+        };
+        var r = new Measurement(w.World()).Run("test", Card.Find(w)!, true, CancellationToken.None);
+        Assert.IsTrue(r.SlotShare > 0.4, $"{r.SlotShare:P0}");
+    }
+
     [TestMethod]
     public void TrialThatStopsEarlyGivesNoAnswer()
     {

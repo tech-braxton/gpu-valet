@@ -24,6 +24,18 @@ public class RuleTests
         w.IsClean();
     }
 
+    /// <summary>It would count as lost as soon as it is read, and with it the way back.</summary>
+    [TestMethod]
+    public void Rule01_NothingChangesIfTheStateCouldNotBeReadBack()
+    {
+        var w = new FakeWindows();
+        var audio = w.Devs[FakeWindows.Audio];
+        audio.Service = audio.Running = audio.OwnService = "not a service name";
+        Assert.AreEqual(Outcome.Failed, w.Service().Must(Command.Park, ServiceState.Normal).LastOutcome);
+        Assert.AreEqual("", string.Join(",", w.Events));
+        w.IsClean();
+    }
+
     [TestMethod]
     public void Rule01_NothingChangesIfTheStateCannotBeSaved()
     {
@@ -44,6 +56,15 @@ public class RuleTests
         Assert.AreEqual("park 0403 gpu D0,park 0C03 gpu D0,park 0300 gpu D0", string.Join(",", swaps));
         // The first one is from before anything is changed.
         Assert.AreEqual("wake,wake,install,wake,install,wake,install", string.Join(",", w.Order), "each swap has its own, right before it");
+    }
+
+    /// <summary>nvidia-smi takes longer than the GPU stays on: it was seen on, but by now it sleeps again.</summary>
+    [TestMethod]
+    public void Rule02_HavingBeenAwakeIsNotEnough()
+    {
+        var w = new FakeWindows { SmiSeconds = 2 };
+        w.Service().Must(Command.Park, ServiceState.Normal);
+        Assert.AreEqual("", string.Join(",", w.Events), "no swap while the GPU sleeps");
     }
 
     [TestMethod]
@@ -104,6 +125,24 @@ public class RuleTests
         v.Must(Command.Park, ServiceState.Parked);
         v.Must(Command.BringBack, ServiceState.Normal);
         Assert.AreEqual(own, string.Join(",", w.Devs[FakeWindows.Gpu].D3cold));
+    }
+
+    /// <summary>Our INF turns the deepest sleep on. A laptop on which it had been turned off may not wake up from it.</summary>
+    [TestMethod]
+    public void Rule04_ASettingThatWasOffIsOffAgain()
+    {
+        var w = new FakeWindows();
+        var gpu = w.Devs[FakeWindows.Gpu];
+        var key = FakeWindows.D3coldKey(FakeWindows.Gpu);
+        gpu.D3cold.Add(key);
+        gpu.D3coldOff.Add(key);
+        var v = w.Service();
+        v.Must(Command.Park, ServiceState.Parked);
+        Assert.AreEqual(0, gpu.D3coldOff.Count, "the test needs an INF that turns it on");
+        v.Must(Command.BringBack, ServiceState.Normal);
+        CollectionAssert.AreEqual(new[] { key }, gpu.D3coldOff.ToArray());
+        w.Devs[FakeWindows.Gpu].D3cold.Clear();
+        w.IsClean();
     }
 
     [TestMethod]
@@ -283,6 +322,32 @@ public class RuleTests
     }
 
     [TestMethod]
+    public void Rule09_AWaitForTheGpuToWakeStartsAgainAfterThePcSlept()
+    {
+        var w = new FakeWindows();
+        double slept = -1;
+        w.OnSleep = x =>
+        {
+            if (slept < 0 && x.Order.Count == 1) { x.SmiHangs = true; x.Now += 1000; slept = x.Now; }      // while nvidia-smi is at work
+            if (slept > 0 && x.Now - slept > 1) x.SmiHangs = false;
+        };
+        w.Service().Must(Command.Park, ServiceState.Parked);
+        Assert.IsTrue(slept > 0);
+    }
+
+    /// <summary>The first driver started within the 5 minutes in which it keeps its device on, and the wait began after them.</summary>
+    [TestMethod]
+    public void Rule10_ASwapThatBeganJustAfterAStartCountsAsOne()
+    {
+        var w = new FakeWindows { Now = 300, SlotDead = true };
+        w.OnCall = c => { if (c == "install") w.Now += 20; return null; };
+        var v = w.Service();
+        v.Must(Command.Park, ServiceState.Parked);
+        Assert.IsTrue(w.Now > Limits.JustStartedSeconds);
+        Assert.AreEqual(ParkedDetail.TurningOff, v.GetStatus().Parked);
+    }
+
+    [TestMethod]
     public void Rule10_JustAfterAStartAGpuThatStaysOnIsNoFailure()
     {
         var w = new FakeWindows { Now = 60 };
@@ -290,11 +355,11 @@ public class RuleTests
         v.Must(Command.Park, ServiceState.Parked);
         Assert.AreEqual(ParkedDetail.TurningOff, v.GetStatus().Parked);
         Assert.IsTrue(w.Now < 330);
-        w.Now = 389;
+        w.Now = 449;
         w.SlotDead = true;
         v.Poll();
         Assert.AreEqual(ParkedDetail.TurningOff, v.GetStatus().Parked);
-        w.Now = 400;
+        w.Now = 460;
         v.Poll();
         Assert.AreEqual(ParkedDetail.Unknown, v.GetStatus().Parked, "after that it has to be off");
         w.SlotDead = false;
@@ -723,6 +788,21 @@ public class RuleTests
         var s = w.Service().Must(Command.Park, ServiceState.Normal);
         Assert.AreEqual(Refusal.NotReady, s.LastRefusal);
         Assert.AreEqual(0, w.Events.Count);
+    }
+
+    [TestMethod]
+    public void Rule17_ItIsStillReportedOnceBringingBackHasFailedBecauseOfIt()
+    {
+        var w = Helpers.Parked();
+        var v = w.Service();
+        w.Store.Remove(FakeWindows.NvInf);
+        Assert.IsTrue(v.Must(Command.BringBack, ServiceState.RestartNeeded).OriginalDriverMissing);
+        w.Store.Add(FakeWindows.NvInf);
+        w.Restart(newWindows: true);
+        w.Devs[FakeWindows.Gpu].Inf = FakeWindows.NvInf;
+        w.Devs[FakeWindows.Gpu].Service = w.Devs[FakeWindows.Gpu].Running = "nvlddmkm";
+        var s = w.Service().GetStatus();
+        Assert.AreEqual((ServiceState.Normal, false), (s.State, s.OriginalDriverMissing));
     }
 
     [TestMethod]

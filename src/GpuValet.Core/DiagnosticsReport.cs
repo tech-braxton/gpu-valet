@@ -102,8 +102,8 @@ internal sealed class Scrubber
     private const string Hidden = "[removed]";
     private static readonly Regex
         // The last part of a device ID. It can hold a serial number, and differs on every PC.
-        Device = Make(@"\b(ACPI|BTHENUM|BTHLE|DISPLAY|HDAUDIO|HID|PCI|PCIP|ROOT|SCSI|STORAGE|SWD|USB|USBSTOR)(\\|\\\\|\#)([^\\\s""',;#|]+)(\\|\\\\|\#)[^\\\s""',;|)\]]+"),
-        Folder = Make(@"([\\/]Users[\\/])[^\\/\r\n""<>|:*?]+"),
+        Device = Make(@"\b(ACPI|BTHENUM|BTHLE|DISPLAY|HDAUDIO|HID|MONITOR|NVME|PCI|PCIP|ROOT|SCSI|SD|STORAGE|SWD|UEFI|USB|USBSTOR)(\\|\\\\|\#)([^\\\s""',;#|]+)(\\|\\\\|\#)[^\\\s""',;|)\]]+"),
+        Folder = Make(@"([\\/]Users[\\/]+)[^\\/\r\n""<>|:*?]+"),
         Sid = Make(@"\bS-1-\d+(-\d+){2,}"),
         Mac = Make(@"\b[0-9a-f]{2}([:-][0-9a-f]{2}){5}\b"),
         Ip4 = Make(@"(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\d.])"),
@@ -122,10 +122,10 @@ internal sealed class Scrubber
 
     public string Clean(string text)
     {
+        text = Mail.Replace(text, Hidden);      // first, and as a whole: without its domain, the name in front would not be recognized
         text = Folder.Replace(text, "$1" + Hidden);
         if (_private != null) text = _private.Replace(text, Hidden);
         text = Device.Replace(text, "$1$2$3$4…");
-        text = Mail.Replace(text, Hidden);
         text = Sid.Replace(text, Hidden);
         text = Mac.Replace(text, Hidden);
         // A time of day looks similar, so let .NET decide.

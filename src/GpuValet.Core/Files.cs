@@ -139,6 +139,8 @@ internal static class SafeFile
     public static string? Read(string path, bool takeTurns = true) => Patiently(() => ReadNow(path), takeTurns);
     /// <param name="onlyForUs">Ordinary users may not even read it: whoever has a file open can keep us from replacing it.</param>
     public static void Write(string path, string text, bool onlyForUs = false) => Patiently(() => { WriteNow(path, text, onlyForUs); return true; });
+    /// <summary>The same without waiting for a program that has the file open: throws then.</summary>
+    public static void WriteAtOnce(string path, string text) { lock (Turn) WriteNow(path, text, onlyForUs: false); }
     public static void Delete(string path) => Patiently(() => { File.Delete(path); return true; });
 
     private static string? ReadNow(string path)

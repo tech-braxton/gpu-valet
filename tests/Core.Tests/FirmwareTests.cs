@@ -46,6 +46,10 @@ public class FirmwareTests
         Assert.AreEqual(FirmwareHint.LooksSupported, Check(Dsdt(), Table("SSDT", Filler, Scope(Path3("_SB_", "PC00", "RP11"), Value("_PR3")))));
         Assert.AreEqual(FirmwareHint.LooksSupported, Check(Dsdt(), Table("SSDT", Scope(Path3("_SB_", "PC00", "RP11"), Device("PXSX", Method("_PR3"))))));
         Assert.AreEqual(FirmwareHint.LooksSupported, Check(Dsdt(), Table("SSDT", Scope(SbPath, Scope(Cat(new byte[] { 0x2E }, Name("PC00"), Name("RP11")), Method("_PR3"))))));
+        // With its whole path in one name, and without a scope around it.
+        var path = Cat(new byte[] { (byte)'\\', 0x2F, 4 }, Name("_SB_"), Name("PC00"), Name("RP11"), Name("_PR3"));
+        Assert.AreEqual(FirmwareHint.LooksSupported, Check(Dsdt(), Table("SSDT", new byte[] { 0x08 }, path, new byte[] { 0x01 })));
+        Assert.AreEqual(FirmwareHint.LooksSupported, Check(Dsdt(), Table("SSDT", Sized(new byte[] { 0x14 }, Cat(path, new byte[] { 0 })))));
     }
 
     [TestMethod]
