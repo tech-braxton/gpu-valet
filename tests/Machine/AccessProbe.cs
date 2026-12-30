@@ -2,6 +2,7 @@ using System;
 using System.ComponentModel;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
 using System.Security.Principal;
 using Microsoft.Win32;
 
@@ -33,13 +34,19 @@ public static class AccessProbe
                     }
                     catch (UnauthorizedAccessException) {}
                 }
-                try
+                const string service = @"SYSTEM\CurrentControlSet\Services\GpuValet";
+                using (var key = Registry.LocalMachine.OpenSubKey(service)) if (key == null) throw new Exception("The service key is not there");
+                // One by one: asking for several at once is refused as soon as one of them is.
+                foreach (var right in new[] { RegistryRights.SetValue, RegistryRights.CreateSubKey, RegistryRights.CreateLink, RegistryRights.Delete, RegistryRights.ChangePermissions, RegistryRights.TakeOwnership })
                 {
-                    using (var key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\GpuValet", true))
-                        if (key != null) throw new Exception("Service registry is writable");
+                    try
+                    {
+                        using (var key = Registry.LocalMachine.OpenSubKey(service, RegistryKeyPermissionCheck.Default, right))
+                            if (key != null) throw new Exception("Service registry allows " + right);
+                    }
+                    catch (System.Security.SecurityException) {}
+                    catch (UnauthorizedAccessException) {}
                 }
-                catch (System.Security.SecurityException) {}
-                catch (UnauthorizedAccessException) {}
 
                 IntPtr manager = OpenSCManager(null, null, 1);
                 if (manager == IntPtr.Zero) throw new Win32Exception();

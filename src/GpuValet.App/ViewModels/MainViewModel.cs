@@ -2,6 +2,7 @@ using System;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using GpuValet.App.Copy;
 using GpuValet.App.Protocol;
@@ -45,7 +46,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private AppPage _activePage = AppPage.Overview;
     private ServiceConnectionState _connectionState = ServiceConnectionState.Connecting;
     private Status? _status;
+    private DateTime _statusReceivedAt;
     private Readiness? _lastReadiness;
+    private int _readinessAsked, _readinessWaiting;
+    private DateTime _readinessAnsweredAt;
     private CopyMessage? _alertBanner;
     private bool _isSendingCommand;
     private bool _hasReceivedInitialStatus;
@@ -160,7 +164,24 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         ? AppCopy.ForOperationStep(_status.Operation, _status.Step)
         : string.Empty;
 
-    public string OperationTimeLeftText => IsConnected ? AppCopy.FormatSecondsLeft(_status!.SecondsLeft) : string.Empty;
+    public string OperationTimeLeftText => IsConnected ? AppCopy.FormatSecondsLeft(SecondsLeftNow()) : string.Empty;
+
+    /// <summary>The service sends an estimate with each step only, and a step can take minutes.</summary>
+    private int? SecondsLeftNow()
+    {
+        if (_status?.SecondsLeft == null) return null;
+        var left = _status.SecondsLeft.Value - (_utcNow() - _statusReceivedAt).TotalSeconds;
+        // In tens, as nothing more exact is known. It never says that nothing is left while something still runs.
+        return left > 20 ? (int)Math.Ceiling(left / 10) * 10 : (int)Math.Max(5, left);
+    }
+
+    /// <summary>Called now and then while something runs.</summary>
+    public void RefreshTimeLeft()
+    {
+        OnPropertyChanged(nameof(OperationTimeLeftText));
+        if (IsTrialActive) Trial.TimeLeftText = OperationTimeLeftText;
+    }
+
     public bool HasActiveOperation => IsConnected && _status!.Operation != OperationKind.None;
 
     public string BatteryNowText
@@ -168,6 +189,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         get
         {
             if (!IsConnected) return "--";
+            if (IsMeasuringTrial) return "Paused";      // the last value is from before the trial
             if (_status!.OnCharger == true) return "On charger";
             if (_powerTracker.CurrentWatts != null)
             {
@@ -182,6 +204,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         get
         {
             if (!IsConnected) return "--";
+            if (IsMeasuringTrial) return "Paused";
             if (_status!.OnCharger == true) return "Unplug to measure";
             if (_powerTracker.AverageWatts != null)
             {
@@ -196,8 +219,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         get
         {
             if (!IsConnected || _status!.BatteryPercent == null) return string.Empty;
-            var source = _status.OnCharger == true ? "plugged in" : "on battery";
-            return $"{_status.BatteryPercent.Value}% ({source})";
+            return _status.OnCharger switch
+            {
+                true => $"{_status.BatteryPercent.Value}% (plugged in)",
+                false => $"{_status.BatteryPercent.Value}% (on battery)",
+                null => $"{_status.BatteryPercent.Value}%",
+            };
         }
     }
 
@@ -364,27 +391,44 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public async Task ParkAsync()
     {
         if (!CanPark || _status == null || !_status.TrialPassed) return;
+        await StartOperationAsync("Parking", () => _client.ParkAsync());
+    }
 
+    private async Task StartOperationAsync(string name, Func<Task<Refusal>> send)
+    {
         _isSendingCommand = true;
         AlertBanner = null;
         RaiseAllStateChanged();
         try
         {
-            var refusal = await _client.ParkAsync();
-            await HandleOperationRefusalAsync(refusal);
-        }
-        catch (TimeoutException)
-        {
-            AlertBanner = AppCopy.ForCommandTimeout("Parking");
-        }
-        catch (IOException)
-        {
-            ApplyDisconnected(ServiceConnectionState.Disconnected);
+            await AskAsync(name, async () => await HandleOperationRefusalAsync(await send()));
         }
         finally
         {
             _isSendingCommand = false;
             RaiseAllStateChanged();
+        }
+    }
+
+    /// <summary>Whatever goes wrong between the app and the service is shown, and nothing fails silently.</summary>
+    private async Task AskAsync(string name, Func<Task> ask)
+    {
+        try
+        {
+            await ask();
+        }
+        catch (TimeoutException)
+        {
+            // The connection and the status are still good.
+            AlertBanner = AppCopy.ForCommandTimeout(name);
+        }
+        catch (ProtocolException e)
+        {
+            AlertBanner = AppCopy.ForRefusal(e.Refusal);
+        }
+        catch (Exception e) when (e is IOException or ObjectDisposedException)
+        {
+            ApplyDisconnected(ServiceConnectionState.Disconnected);
         }
     }
 
@@ -421,63 +465,22 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public async Task BringBackAsync()
     {
         if (!CanBringBack) return;
-
-        _isSendingCommand = true;
-        AlertBanner = null;
-        RaiseAllStateChanged();
-        try
-        {
-            var refusal = await _client.BringBackAsync();
-            await HandleOperationRefusalAsync(refusal);
-        }
-        catch (TimeoutException)
-        {
-            AlertBanner = AppCopy.ForCommandTimeout("Bringing back the GPU");
-        }
-        catch (IOException)
-        {
-            ApplyDisconnected(ServiceConnectionState.Disconnected);
-        }
-        finally
-        {
-            _isSendingCommand = false;
-            RaiseAllStateChanged();
-        }
+        await StartOperationAsync("Bringing back the GPU", () => _client.BringBackAsync());
     }
 
     public async Task PauseForUpdateAsync()
     {
         if (!CanPauseForUpdate) return;
-
-        _isSendingCommand = true;
-        AlertBanner = null;
-        RaiseAllStateChanged();
-        try
-        {
-            var refusal = await _client.PauseForUpdateAsync();
-            await HandleOperationRefusalAsync(refusal);
-        }
-        catch (TimeoutException)
-        {
-            AlertBanner = AppCopy.ForCommandTimeout("Pausing for NVIDIA update");
-        }
-        catch (IOException)
-        {
-            ApplyDisconnected(ServiceConnectionState.Disconnected);
-        }
-        finally
-        {
-            _isSendingCommand = false;
-            RaiseAllStateChanged();
-        }
+        await StartOperationAsync("Pausing for NVIDIA update", () => _client.PauseForUpdateAsync());
     }
 
     public async Task CheckReadinessAsync()
     {
         if (!CanCheckReadiness) return;
-        try
+        await AskAsync("Checking readiness", async () =>
         {
-            var (refusal, readiness) = await _client.GetReadinessAsync();
+            var (isNewest, refusal, readiness) = await AskReadinessAsync();
+            if (!isNewest) return;
             if (refusal != Refusal.None)
             {
                 AlertBanner = AppCopy.ForRefusal(refusal);
@@ -486,15 +489,47 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             {
                 ApplyReadiness(readiness);
             }
-        }
-        catch (TimeoutException)
+        });
+    }
+
+    /// <summary>An answer can take seconds, and the GPU can be parked and back by then. So only the one to the newest question counts.</summary>
+    private async Task<(bool IsNewest, Refusal Refusal, Readiness? Value)> AskReadinessAsync()
+    {
+        var asked = ++_readinessAsked;
+        _readinessWaiting++;
+        try
         {
-            // Keep the current connection and status; only report that the readiness check timed out.
-            AlertBanner = AppCopy.ForCommandTimeout("Checking readiness");
+            var (refusal, readiness) = await _client.GetReadinessAsync();
+            return (asked == _readinessAsked, refusal, readiness);
         }
-        catch (IOException)
+        finally
         {
-            ApplyDisconnected(ServiceConnectionState.Disconnected);
+            _readinessWaiting--;
+            _readinessAnsweredAt = _utcNow();
+        }
+    }
+
+    /// <summary>What the service last said is in the way can be over: the battery is charged, an app has ended. Seconds between two looks.</summary>
+    public const int LookAgainSeconds = 10;
+
+    /// <summary>
+    /// Asks again without a word, if something is shown that blocks. Called now and then while the window can be seen, and when the user
+    /// comes back to it: then also if nothing was in the way. A sleeping GPU is not woken by this.
+    /// </summary>
+    public async Task LookAgainAsync(bool userCameBack = false)
+    {
+        if (!CanCheckReadiness || _status!.State != ServiceState.Normal || _readinessWaiting > 0 || ActivePage is not (AppPage.Overview or AppPage.Trial)) return;
+        if (!userCameBack && Blockers.All(b => b.Item.Severity == Severity.Notice)) return;
+        // A little less, as timers are not exact.
+        if ((_utcNow() - _readinessAnsweredAt).TotalSeconds is >= 0 and < LookAgainSeconds - 1) return;
+        try
+        {
+            var (isNewest, refusal, readiness) = await AskReadinessAsync();
+            if (isNewest && refusal == Refusal.None && readiness != null && !_disposed) ApplyReadiness(readiness);
+        }
+        catch (Exception e) when (e is TimeoutException or ProtocolException or IOException or ObjectDisposedException or OperationCanceledException)
+        {
+            // Nobody asked for this. What is shown stays, and the connection reports its own end.
         }
     }
 
@@ -519,14 +554,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public void ApplyReadiness(Readiness readiness)
     {
         _lastReadiness = readiness;
-        Blockers.Clear();
-        if (_status == null || _status.State == ServiceState.Normal)
-        {
-            foreach (var item in readiness.Items)
-            {
-                Blockers.Add(new ReadinessItemViewModel(item));
-            }
-        }
+        ReadinessItemViewModel.Show(Blockers, _status == null || _status.State == ServiceState.Normal ? readiness.Items : Array.Empty<ReadinessItem>());
 
         Trial.ApplyReadiness(readiness);
         Help.UpdateCompatibilityPreview(_status, _lastReadiness);
@@ -618,6 +646,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         _connectionState = ServiceConnectionState.Connected;
         _status = status;
+        _statusReceivedAt = _utcNow();
         _hasReceivedInitialStatus = true;
         _hasConnectedBefore = true;
         _disconnectedAtUtc = null;
@@ -667,6 +696,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         Trial.ApplyConnectionState(ServiceConnectionState.Connected);
         Trial.ApplyStatus(status);
+        RefreshTimeLeft();
         GpuUsers.ApplyConnectionState(ServiceConnectionState.Connected);
         Help.ApplyConnectionState(ServiceConnectionState.Connected);
         Help.UpdateCompatibilityPreview(_status, _lastReadiness);

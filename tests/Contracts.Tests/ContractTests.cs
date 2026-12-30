@@ -45,12 +45,20 @@ public class ContractTests
             SecondsLeft = 90, LastOperation = OperationKind.Park, LastOutcome = Outcome.Failed, LastRefusal = Refusal.GpuInUse,
             LastFinished = new DateTime(2026, 12, 28, 1, 2, 3, 456, DateTimeKind.Utc), GpuName = "GPU \"ü\" \\ 名", TrialPassed = true,
             Verdict = TrialVerdict.Works, TrialNormalWatts = 6, TrialParkedWatts = 3.9, PausedForUpdate = true, UpdateFinished = true, OriginalDriverMissing = true,
-            OnCharger = false, BatteryPercent = 71, Watts = 4.25, ServiceVersion = "0.1.0", Signing = SigningRoute.PublicCertificate,
+            OnCharger = false, BatteryPercent = 71, Watts = 4.25, ServiceVersion = "0.1.0", Signing = SigningRoute.PublicCertificate, Order = 12,
         };
         var reply = Reply.From(await OverTheWire(Reply.Event(sent).ToFields()));
         Assert.IsTrue(reply.IsEvent);
         var got = Status.From(reply.Data!);
         foreach (var p in typeof(Status).GetProperties()) Assert.AreEqual(p.GetValue(sent), p.GetValue(got), p.Name);
+    }
+
+    [TestMethod]
+    public void AStatusWithoutANumberIsNeverOld()
+    {
+        Status S(int? order) => new() { Order = order };
+        Assert.IsTrue(S(1).IsOlderThan(S(2)));
+        foreach (var (one, other) in new[] { (S(2), S(1)), (S(1), S(1)), (S(null), S(1)), (S(1), S(null)), (S(1), null) }) Assert.IsFalse(one.IsOlderThan(other));
     }
 
     [TestMethod]
@@ -91,6 +99,7 @@ public class ContractTests
         Refused("{\"v\":1,\"id\":1,\"cmd\":\"Park\",\"path\":\"C:\\\\x\"}");
         Refused("{\"v\":1,\"id\":1,\"cmd\":\"Park\",\"consent\":1}");
         Refused("{\"v\":1,\"id\":1,\"cmd\":\"StartTrial\"}");
+        Refused("{\"v\":1,\"id\":1,\"cmd\":\"\\uZZZZ\"}");
     }
 
     [TestMethod]

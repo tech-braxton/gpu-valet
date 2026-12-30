@@ -91,6 +91,68 @@ public class RealWindowsTests
     }
 
     [TestMethod]
+    public void TheEventLogSaysHowWindowsWasStarted()
+    {
+        var (id, time) = WindowsPc.NewestStart();
+        Assert.IsTrue(id is 12 or 41, $"{id}");
+        Assert.IsTrue(time < DateTime.Now.AddDays(1));
+
+        var now = new DateTime(2026, 12, 28, 12, 0, 0);
+        DateTime Ago(double seconds) => now.AddSeconds(-seconds);
+        Assert.IsNull(WindowsPc.WasCrash(null, null, now, 60), "the log is not there yet");
+        Assert.AreEqual(true, WindowsPc.WasCrash(41, Ago(10), now, 20));
+        Assert.IsNull(WindowsPc.WasCrash(12, Ago(20), now, 20), "event 41 may still come");
+        Assert.AreEqual(false, WindowsPc.WasCrash(12, Ago(60), now, 60));
+        Assert.IsNull(WindowsPc.WasCrash(12, Ago(90000), now, 60), "that was the start before this one");
+        Assert.AreEqual(false, WindowsPc.WasCrash(12, Ago(100000), now, 90000), "the clock was set since");
+    }
+
+    [TestMethod]
+    public void AFileThatSomebodyHoldsDoesNotStopTheSearchForOurPackages()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            string? InStore(string name) => $@"C:\Windows\System32\DriverStore\FileRepository\{name}_amd64_0123456789abcdef\{name}";
+            File.WriteAllText(path, $"[Version]\r\nCatalogFile = {Names.DriverCatalog}\r\n");
+            Assert.IsTrue(WindowsDrivers.IsOurs(path, _ => throw new AssertFailedException("it can be read"), _log));
+            using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                Assert.IsTrue(WindowsDrivers.IsOurs(path, _ => InStore("gpuvaletpark.inf"), _log));
+                Assert.IsFalse(WindowsDrivers.IsOurs(path, _ => InStore("other.inf"), _log));
+                Assert.IsFalse(WindowsDrivers.IsOurs(path, _ => null, _log));
+            }
+        }
+        finally { File.Delete(path); }
+    }
+
+    [TestMethod]
+    public void AnyoneCanMakeAFolderThatLooksLikeBladeEcos()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "GpuValetTest-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            Assert.IsFalse(WindowsPc.IsBladeEcoState(folder, _ => true), "no file");
+            File.WriteAllText(Path.Combine(folder, "state.json"), "{}");
+            Assert.IsTrue(WindowsPc.IsBladeEcoState(folder, _ => true));
+            Assert.IsFalse(WindowsPc.IsBladeEcoState(folder, _ => false), "an ordinary user owns it");
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+
+    [TestMethod]
+    public void AProgramThatHangsIsEnded()
+    {
+        var ping = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Native.System32("ping.exe"), "-n 60 127.0.0.1") { UseShellExecute = false, CreateNoWindow = true })!;
+        var id = ping.Id;
+        var left = new WindowsPc.Leftover();
+        left.End(ping);
+        Assert.IsFalse(left.IsThere);
+        Assert.ThrowsException<ArgumentException>(() => System.Diagnostics.Process.GetProcessById(id));
+    }
+
+    [TestMethod]
     public void TheTablesOfThisFirmwareAreWellFormed()
     {
         var tables = WindowsPc.AcpiTables();

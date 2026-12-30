@@ -14,8 +14,8 @@ internal sealed class ReadinessCheck
     private readonly World _w;
     public ReadinessCheck(World world) => _w = world;
 
-    /// <param name="mayAskGpu">False while something is running: asking wakes the GPU and would spoil a measurement.</param>
-    public Readiness Run(bool mayAskGpu = true)
+    /// <param name="mayAskGpu">False while something is running: asking wakes the GPU and would spoil a measurement. That can change meanwhile.</param>
+    public Readiness Run(Func<bool>? mayAskGpu = null)
     {
         var items = new List<ReadinessItem>();
         void Add(ReadinessCode code, Severity severity, string? subject = null) => items.Add(new ReadinessItem(code, severity, subject));
@@ -44,10 +44,11 @@ internal sealed class ReadinessCheck
         }
         foreach (var name in ScreensOn(_w.Devices, card.Gpu.Id)) Blocks(ReadinessCode.DisplayOnGpu, name);
 
-        if (mayAskGpu)
+        bool MayAsk() => mayAskGpu?.Invoke() != false;
+        if (MayAsk())
         {
-            var users = new GpuUserList(_w).Read(card.Gpu.Id)?.Users;
-            if (users == null) Blocks(ReadinessCode.GpuUsersUnknown);
+            var users = new GpuUserList(_w).Read(card.Gpu.Id, MayAsk)?.Users;
+            if (users == null) { if (MayAsk()) Blocks(ReadinessCode.GpuUsersUnknown); }
             else foreach (var name in users.Where(u => !u.System).Select(u => u.Name).Distinct(StringComparer.OrdinalIgnoreCase)) Blocks(ReadinessCode.AppsUsingGpu, name);
         }
 
@@ -122,15 +123,29 @@ internal sealed class ReadinessCheck
 /// <summary>Programs that use the GPU. Only lists them; closing is up to the app and the user.</summary>
 internal sealed class GpuUserList
 {
+    /// <summary>NVIDIA's driver cannot answer yet when the GPU has only just been brought back.</summary>
+    internal const double AskFor = 10;
+    /// <summary>Longer than <see cref="IPc.GpuUsers"/> repeats an answer.</summary>
+    private const double AskEvery = 2.5;
+
     private readonly World _w;
     public GpuUserList(World world) => _w = world;
 
     /// <summary>A GPU that is powered down has no users, and asking would wake it. Null if the driver does not say: then there may be some.</summary>
-    public GpuUsers? Read(string gpuId)
+    /// <param name="mayAsk">Looked at before each further try. Once it is false the answer is null.</param>
+    public GpuUsers? Read(string gpuId, Func<bool>? mayAsk = null)
     {
-        if (_w.Devices.PowerState(gpuId) > 0) return new GpuUsers(true, Array.Empty<GpuUser>());
-        var users = _w.Pc.GpuUsers();
-        if (users == null) _w.Log.Write("The NVIDIA driver did not say which programs use the GPU");
-        return users == null ? null : new GpuUsers(false, users);
+        var start = _w.Clock.Seconds;
+        while (true)
+        {
+            if (_w.Devices.PowerState(gpuId) > 0) return new GpuUsers(true, Array.Empty<GpuUser>());
+            var users = _w.Pc.GpuUsers();
+            if (users != null) return new GpuUsers(false, users);
+            if (_w.Clock.Seconds - start + AskEvery > AskFor) break;
+            _w.Clock.Sleep(AskEvery);
+            if (mayAsk?.Invoke() == false) return null;
+        }
+        _w.Log.Write("The NVIDIA driver did not say which programs use the GPU");
+        return null;
     }
 }

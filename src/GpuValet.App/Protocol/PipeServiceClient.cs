@@ -161,6 +161,7 @@ internal sealed class PipeServiceClient : IServiceClient
             {
                 pipe = await _connectAsync((int)_connectTimeout.TotalMilliseconds, cancel).ConfigureAwait(false);
                 LastConnectionError = null;
+                lock (_deliverLock) _delivered = null;
                 _pipe = pipe;
 
                 using var sessionCts = CancellationTokenSource.CreateLinkedTokenSource(cancel);
@@ -189,7 +190,7 @@ internal sealed class PipeServiceClient : IServiceClient
 
                 delay = _initialReconnectDelay;
                 SetConnectionState(ServiceConnectionState.Connected);
-                StatusReceived?.Invoke(Status.From(subReply.Data));
+                Deliver(Status.From(subReply.Data));
 
                 await readTask.ConfigureAwait(false);
             }
@@ -217,6 +218,20 @@ internal sealed class PipeServiceClient : IServiceClient
         }
     }
 
+    private readonly object _deliverLock = new();
+    private Status? _delivered;
+
+    /// <summary>An event can overtake the reply to Subscribe, and they arrive on two threads. An older status is dropped.</summary>
+    private void Deliver(Status status)
+    {
+        lock (_deliverLock)
+        {
+            if (status.IsOlderThan(_delivered)) return;
+            _delivered = status;
+            StatusReceived?.Invoke(status);
+        }
+    }
+
     private async Task ReadLoopAsync(NamedPipeClientStream pipe, CancellationToken cancel)
     {
         try
@@ -231,7 +246,7 @@ internal sealed class PipeServiceClient : IServiceClient
                 {
                     if (reply.Data != null)
                     {
-                        StatusReceived?.Invoke(Status.From(reply.Data));
+                        Deliver(Status.From(reply.Data));
                     }
                     continue;
                 }

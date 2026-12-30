@@ -14,6 +14,7 @@ public sealed class PowerAverageTracker
     private readonly int _maxSamples;
     private readonly Queue<double> _samples = new();
     private ServiceState? _trackedState;
+    private ParkedDetail _trackedDetail;
     private bool? _trackedOnCharger;
 
     public PowerAverageTracker(int maxSamples = 24)
@@ -44,10 +45,12 @@ public sealed class PowerAverageTracker
             return;
         }
 
-        if (_trackedState != status.State || _trackedOnCharger != status.OnCharger)
+        // While it is still turning off, a parked GPU uses power. That does not belong in the average of one that is off.
+        if (_trackedState != status.State || _trackedDetail != status.Parked || _trackedOnCharger != status.OnCharger)
         {
             _samples.Clear();
             _trackedState = status.State;
+            _trackedDetail = status.Parked;
             _trackedOnCharger = status.OnCharger;
         }
 

@@ -60,10 +60,10 @@ somebody else held the lock.
 ## 3. Setup
 
 - **Closing the app:** `GpuValet.exe --exit` asks the running app in this session to exit, through the event `Names.AppExitEvent`,
-  and waits up to 10 seconds. It returns 0 if none is left. The app then exits without questions, also during a trial, and never
+  and waits up to 10 seconds. It returns 0 if none is left. Administrators may ask too, as setup can run under another account. The app then exits without questions, also during a trial, and never
   changes the GPU. Files that are still in use, such as by another signed-in user, make setup stop and say so.
 - **Upgrade and uninstall:** close the app, run `valetctl recover`, and go on only with exit code 0. With 4, ask for a restart and
-  another try. With anything else, stop, change nothing, and start the app again if it was running. A damaged `GpuValet.exe` that
+  another try, and with 6 for another try in a minute. With anything else, stop, change nothing, and start the app again if it was running. A damaged `GpuValet.exe` that
   cannot start does not stop either of them.
 - **If the service cannot be set up** after the files are copied, setup says so on its last page and ends with exit code 20.
 - **Service recovery:** Windows restarts the service 5 seconds after each failure.

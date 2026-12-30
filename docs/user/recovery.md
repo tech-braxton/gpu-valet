@@ -10,7 +10,7 @@ Keep this page on your phone in case your laptop ever freezes or your NVIDIA GPU
 2. Wait 5 seconds, then press the power button to start Windows.
 3. Sign in and **wait 2 minutes**.
 
-GPU Valet notices the unclean shutdown and brings your NVIDIA GPU back automatically.
+GPU Valet notices the unclean shutdown and brings your NVIDIA GPU back automatically. If it still says **Bringing back** after 2 minutes, give it a few more.
 
 ---
 

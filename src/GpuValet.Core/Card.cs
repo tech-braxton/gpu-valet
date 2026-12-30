@@ -47,8 +47,12 @@ internal sealed class Card
     public static Card? Find(IDevices devices) => From(ReadAll(devices));
 
     /// <summary>What to save before parking.</summary>
-    public IReadOnlyList<ParkDevice> ToSave(IDrivers drivers) => Functions.Select(f => new ParkDevice
+    public IReadOnlyList<ParkDevice> ToSave(IDrivers drivers) => Functions.Select(f =>
     {
-        Id = f.Id, HardwareId = f.HardwareIds[0], Kind = KindOf(f), Inf = f.Inf, Service = f.Service, D3cold = drivers.D3coldKeys(f.Id),
+        var d3cold = drivers.D3coldKeys(f.Id);
+        return new ParkDevice
+        {
+            Id = f.Id, HardwareId = f.HardwareIds[0], Kind = KindOf(f), Inf = f.Inf, Service = f.Service, D3cold = d3cold, D3coldOff = d3cold.Where(drivers.IsD3coldOff).ToList(),
+        };
     }).ToList();
 }

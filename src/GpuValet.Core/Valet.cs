@@ -105,6 +105,9 @@ internal sealed class Valet
                 return Refusal.None;
             }
             if (!_started || _stopping || _recoverLater) return Refusal.Busy;
+            // valetctl recover, or an NVIDIA update, may have changed something since the last look.
+            try { Look(); }
+            catch (Exception e) { _w.Log.Write($"Looking at the GPU failed: {e.GetType().Name}: {e.Message}"); }
             if (_state == ServiceState.RestartNeeded) return Refusal.RestartNeeded;
             if (command == Command.CancelTrial) return Refusal.NothingToDo;
 
@@ -142,22 +145,27 @@ internal sealed class Valet
 
     private Readiness GetReadiness()
     {
-        bool busy;
-        lock (_gate) busy = _running != null;
+        bool busy, restart;
+        lock (_gate) (busy, restart) = (IsBusy(), _state == ServiceState.RestartNeeded);
         var check = new ReadinessCheck(_w);
         var loaded = _w.State.Load();
-        return loaded.Kind == StateKind.None ? check.Run(mayAskGpu: !busy) : check.RunWhileParked(loaded.State);
+        if (loaded.Kind == StateKind.None) return check.Run(mayAskGpu: () => !IsBusy());
+        // An empty list would say that nothing is in the way.
+        if (loaded.State == null)
+            throw new Refused(busy || loaded.InUse ? Refusal.Busy : restart ? Refusal.RestartNeeded : Refusal.Failed, "Something was parked, and the saved state cannot be used");
+        return check.RunWhileParked(loaded.State);
     }
+
+    private bool IsBusy() { lock (_gate) return _running != null; }
 
     private GpuUsers GetGpuUsers()
     {
-        bool busy;
-        lock (_gate) busy = _running != null;
         // Never say asleep, or that nobody uses it, without having looked.
-        if (busy) throw new Refused(Refusal.Busy, "The GPU is being switched");
+        if (IsBusy()) throw new Refused(Refusal.Busy, "The GPU is being switched");
         var gpu = Card.Find(_w.Devices)?.Gpu ?? throw new Refused(Refusal.NotReady, "There is not exactly one NVIDIA GPU");
         if (gpu.RunsParkedDriver) return new GpuUsers(_w.Devices.PowerState(gpu.Id) > 0, Array.Empty<GpuUser>());      // no program can use it
-        return new GpuUserList(_w).Read(gpu.Id) ?? throw new Refused(Refusal.Failed, "The NVIDIA driver did not answer");
+        return new GpuUserList(_w).Read(gpu.Id, () => !IsBusy()) ??
+            throw (IsBusy() ? new Refused(Refusal.Busy, "The GPU is being switched") : new Refused(Refusal.Failed, "The NVIDIA driver did not answer"));
     }
 
     // ---------------------------------------------------------------- operations
@@ -212,6 +220,8 @@ internal sealed class Valet
         lock (_gate)
         {
             _state = result?.State ?? StateFromFile();
+            // It never got the lock, and whoever has it is bringing the GPU back. Look again when they are done, or gave up.
+            if (result == null && _state == ServiceState.BringingBack) _recoverLater = true;
             // Nothing runs any more, so nothing can be on its way.
             if (_state == ServiceState.BringingBack && !_recoverLater) _state = _operations.Engine.AfterFailure();
             if (result != null ? result.Outcome != Outcome.None : running.Kind != OperationKind.Recovery)
@@ -320,7 +330,8 @@ internal sealed class Valet
         return false;
     }
 
-    private double GraceFromNow() => Math.Max(_w.Clock.Seconds, Limits.JustStartedSeconds) + 60;
+    /// <summary>A driver that starts in the first 5 minutes keeps its device on for 2 more. The rest is time to notice.</summary>
+    private double GraceFromNow() => Math.Max(_w.Clock.Seconds + 60, Limits.JustStartedSeconds + 120);
 
     private ServiceState StateFromFile()
     {
@@ -346,8 +357,7 @@ internal sealed class Valet
         lock (_gate)
         {
             if (!_started || _stopping) return;
-            if (_running != null) { if (withBattery) ReadBattery(); }
-            else if (_recoverLater || SomebodyElseLeftWork())
+            if (_running == null && (_recoverLater || SomebodyElseLeftWork()))
             {
                 using (var free = _lock.TryTake(0, toBringBack: true)) if (free == null) return;      // it is still at work
                 _recoverLater = false;
@@ -388,9 +398,10 @@ internal sealed class Valet
                 var replaced = _operations.Engine.IsReplaced(loaded.State);
                 if (replaced && _state == ServiceState.Parked) _w.Log.Write("Something replaced the parked driver");
                 _state = replaced ? ServiceState.Replaced : ServiceState.Parked;
-                CheckMissing(loaded.State);
             }
-            if (_state is not (ServiceState.Parked or ServiceState.Replaced)) _missing = false;
+            // Rule 17. Also after bringing back failed, which is when it matters most.
+            if (loaded.State != null) CheckMissing(loaded.State);
+            else _missing = false;
             _detail = _state == ServiceState.Parked && loaded.State != null ? Detail(loaded.State) : ParkedDetail.None;
             if (_noteOff && _detail == ParkedDetail.Off)
             {
@@ -469,6 +480,8 @@ internal sealed class Valet
         return _gpuName ?? (trial is { GpuName.Length: > 0 } ? trial.GpuName : null);
     }
 
+    private int _order;
+
     public Status GetStatus()
     {
         lock (_gate)
@@ -484,7 +497,7 @@ internal sealed class Valet
                 GpuName = GpuName(trial), TrialPassed = passed, Verdict = verdict,
                 TrialNormalWatts = Round(measured?.NormalWatts), TrialParkedWatts = Round(measured?.ParkedWatts),
                 PausedForUpdate = _w.Pause.Load() != null, UpdateFinished = _updateFinished, OriginalDriverMissing = _missing,
-                ServiceVersion = _version, Signing = _w.Package.Route,
+                ServiceVersion = _version, Signing = _w.Package.Route, Order = ++_order,
             };
             if (_battery != null) (s.OnCharger, s.BatteryPercent, s.Watts) = (_battery.OnCharger, _battery.Percent, _battery.OnCharger ? null : Round(_battery.Watts));
             return s;
@@ -531,20 +544,26 @@ internal sealed class Valet
     }
     private string _announceProblem = "";
 
+    /// <summary>One at a time, from looking to sending. Otherwise an older status could follow a newer one, and stay.</summary>
+    private readonly object _telling = new();
+
     private void AnnounceNow()
     {
-        Status status;
-        lock (_gate)
+        lock (_telling)
         {
-            status = GetStatus();
-            // The time that is left changes all the time, and everybody can count.
-            var left = status.SecondsLeft;
-            status.SecondsLeft = null;
-            var text = status.ToFields().ToJson();
-            if (text == _sent) return;
-            _sent = text;
-            status.SecondsLeft = left;
+            Status status;
+            lock (_gate)
+            {
+                status = GetStatus();
+                // The time that is left changes all the time, and everybody can count.
+                var (left, order) = (status.SecondsLeft, status.Order);
+                (status.SecondsLeft, status.Order) = (null, null);
+                var text = status.ToFields().ToJson();
+                if (text == _sent) return;
+                _sent = text;
+                (status.SecondsLeft, status.Order) = (left, order);
+            }
+            StatusChanged?.Invoke(status);
         }
-        StatusChanged?.Invoke(status);
     }
 }

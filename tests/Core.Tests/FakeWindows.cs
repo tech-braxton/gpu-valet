@@ -28,6 +28,8 @@ internal sealed class FakeWindows : IDevices, IDrivers, IPc, IClock, IStateFile,
         /// <summary>Windows changes the configuration, but the old driver goes on until the PC restarts.</summary>
         public bool CannotRestart;
         public List<string> D3cold = new();
+        /// <summary>Somebody turned the deepest sleep off there.</summary>
+        public HashSet<string> D3coldOff = new();
         public string HardwareId => Id.Substring(0, Id.LastIndexOf('\\'));
     }
 
@@ -48,7 +50,8 @@ internal sealed class FakeWindows : IDevices, IDrivers, IPc, IClock, IStateFile,
     public string? StuckIn;
     public int Percent = 70;
     public string Bios = "1.0";
-    public double NormalWatts = 6, ParkedWatts = 5, ReportEvery = 15;
+    public double NormalWatts = 6, ParkedWatts = 5, ReportEvery = 15, SmiSeconds = 0.3;
+    public Action? OnBattery;
     public SigningRoute TheRoute = SigningRoute.LocalCertificate;
     public List<GpuUser> Users = new();
     public List<string> Screens = new();
@@ -167,7 +170,8 @@ internal sealed class FakeWindows : IDevices, IDrivers, IPc, IClock, IStateFile,
         {
             Events.Add($"park {d.Class} gpu D{PowerState(Gpu)}");
             Step("power setting made");
-            d.D3cold.Add(DeviceIds.ParametersKey(d.Id) + @"\e5b3b5ac-9725-4f78-963f-03dfb1d828c7");
+            d.D3cold.Add(D3coldKey(d.Id));
+            d.D3coldOff.Remove(D3coldKey(d.Id));
             Step("driver configured");
             (d.Inf, d.Service) = (OurInf, "WUDFRd");
             Step("driver started");
@@ -234,6 +238,11 @@ internal sealed class FakeWindows : IDevices, IDrivers, IPc, IClock, IStateFile,
     public IReadOnlyList<string> D3coldKeys(string id) { Alive(); return Devs.TryGetValue(id, out var d) ? d.D3cold.Distinct().ToList() : new List<string>(); }
     public void RemoveD3cold(string key) { Step("power setting removed"); if (PowerSettingStays) throw new UnauthorizedAccessException("denied"); foreach (var d in Devs.Values) d.D3cold.RemoveAll(k => k == key); }
 
+    /// <summary>Where Windows' own INF, which ours includes, puts the setting.</summary>
+    public static string D3coldKey(string id) => DeviceIds.ParametersKey(id) + @"\e5b3b5ac-9725-4f78-963f-03dfb1d828c7";
+    public bool IsD3coldOff(string key) { Alive(); return Devs.Values.Any(d => d.D3coldOff.Contains(key)); }
+    public void TurnD3coldOff(string key) { Step("power setting turned off"); foreach (var d in Devs.Values.Where(d => d.D3cold.Contains(key))) d.D3coldOff.Add(key); }
+
     // ---------------------------------------------------------------- IPc
     public string BootId { get { Alive(); return "boot" + Boot; } }
     public bool StartedAfterCrash() { Alive(); return Crashed; }
@@ -251,6 +260,7 @@ internal sealed class FakeWindows : IDevices, IDrivers, IPc, IClock, IStateFile,
     public BatteryReading? Battery()
     {
         Alive();
+        OnBattery?.Invoke();
         if (!HasBattery) return null;
         // As on a Blade 16: the energy comes in steps of 15.6 mWh (1 mAh).
         if (Math.Floor(Now / ReportEvery) != _reported) { _reported = Math.Floor(Now / ReportEvery); _shown = Math.Round((60000 - _used) / 15.6) * 15.6; }
@@ -264,7 +274,7 @@ internal sealed class FakeWindows : IDevices, IDrivers, IPc, IClock, IStateFile,
         private readonly FakeWindows _w;
         private readonly double _start;
         public Smi(FakeWindows w) => (_w, _start) = (w, w.Now);
-        public bool HasExited => !_w.SmiHangs && _w.Now - _start > 0.3;
+        public bool HasExited => !_w.SmiHangs && _w.Now - _start > _w.SmiSeconds;
         public void Dispose() { }
     }
     public void KeepAwake(bool on) => Awake = on;

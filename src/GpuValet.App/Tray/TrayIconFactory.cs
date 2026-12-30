@@ -131,8 +131,8 @@ internal static class TrayIconFactory
             case StatusBadgeKind.TurningOff:
                 // Valet tag outline with lower half solid filled (transitioning between open Normal and solid Parked).
                 using (var clipRegion = new Region(outlinePath))
+                using (var prev = g.Clip)
                 {
-                    var prev = g.Clip;
                     g.Clip = clipRegion;
                     g.FillRectangle(mainBrush, 1.5f, 8.5f, 13.0f, 7.0f);
                     g.Clip = prev;
@@ -179,8 +179,8 @@ internal static class TrayIconFactory
             case StatusBadgeKind.Disconnected:
                 // Outlined valet tag with bold diagonal slash clipped cleanly inside the tag outline.
                 using (var clipRegion = new Region(outlinePath))
+                using (var prev = g.Clip)
                 {
-                    var prev = g.Clip;
                     g.Clip = clipRegion;
                     using (var slashPen = new Pen(palette.Main, 1.85f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
                     {

@@ -104,9 +104,9 @@ These come from faults already found in BladeEco. Each one needs a test.
 **Order**
 
 1. The saved state is on disk, and recovery is armed, before the first change.
-2. When parking, the GPU is seen awake (D0) right before each driver is swapped. When bringing back, Windows wakes it.
+2. When parking, the GPU is seen awake (D0) right before each driver is swapped, not only at some time before. When bringing back, Windows wakes it.
 3. Parking swaps the GPU last. Bringing back does the GPU first.
-4. Our D3cold setting is removed before the original driver starts.
+4. Our D3cold setting is removed before the original driver starts, and one that was off before is off again.
 5. Our driver package never stays installed while the GPU is not parked: Windows would prefer it for the audio device.
 
 **Truth**
@@ -115,7 +115,7 @@ These come from faults already found in BladeEco. Each one needs a test.
 7. After each swap, confirm that the device took our package.
 8. A step that takes more than 180 seconds is stuck. Do not retry it. Say that a restart is needed.
 9. A long gap in the clock means the PC slept: start that wait again.
-10. In the first 330 seconds after a start, the driver keeps the GPU on for longer. That is not a failure.
+10. In the first 330 seconds after a start, the driver keeps the GPU on for longer. That is not a failure, also for a swap that began then.
 
 **Recovery**
 
@@ -126,7 +126,7 @@ These come from faults already found in BladeEco. Each one needs a test.
 15. After an unclean shutdown while parked, bring the GPU back at the next start. After a normal start, stay parked.
 16. `valetctl recover` works without the service.
 17. If the original NVIDIA package is no longer on the PC, do not park. If it disappears while parked, say so
-    (`OriginalDriverMissing`).
+    (`OriginalDriverMissing`), also once bringing back has failed because of it.
 
 **Permission**
 

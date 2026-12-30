@@ -39,7 +39,10 @@ internal sealed class DataFolder
 
     /// <summary>For tests, which have no administrator rights: another owner, and a say in what counts as ours.</summary>
     internal DataFolder(string path, string owner, string moreRules, Func<string, SecurityIdentifier, bool> isOurs) => (_path, _owner, _more, _isOurs) = (path, owner, moreRules, isOurs);
-    public DataFolder(string path) : this(path, "BA", "", (_, who) => Trusted.Contains(who.Value)) { }
+    public DataFolder(string path) : this(path, "BA", "", (_, who) => IsTrusted(who)) { }
+
+    /// <summary>SYSTEM, administrators or Windows itself.</summary>
+    public static bool IsTrusted(SecurityIdentifier who) => Trusted.Contains(who.Value);
 
     public static string Default => System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), Names.DataFolder);
 

@@ -20,18 +20,30 @@ internal sealed class FileLog : ILog
         lock (_gate)
             try
             {
-                if (File.Exists(_path) && new FileInfo(_path).Length > MaxBytes) Shorten();
-                using var f = new FileStream(_path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
-                var bytes = Encoding.UTF8.GetBytes(line);
-                f.Write(bytes, 0, bytes.Length);
+                long length;
+                using (var f = new FileStream(_path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
+                {
+                    var bytes = Encoding.UTF8.GetBytes(line);
+                    f.Write(bytes, 0, bytes.Length);
+                    length = f.Length;
+                }
+                if (length > MaxBytes && !(_kept.IsRunning && _kept.Elapsed < TryAgain)) Shorten();
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
+    /// <summary>Since the log could not be shortened, because somebody has it open. Then it grows for a while: a switch of the GPU must not wait for that.</summary>
+    private readonly System.Diagnostics.Stopwatch _kept = new();
+    private static readonly TimeSpan TryAgain = TimeSpan.FromMinutes(1);
+
     private void Shorten()
     {
-        var lines = File.ReadAllLines(_path);
-        SafeFile.Write(_path, string.Join("\r\n", lines.Skip(lines.Length / 2)) + "\r\n");
+        _kept.Restart();
+        string[] lines;
+        using (var f = new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        using (var r = new StreamReader(f, Encoding.UTF8)) lines = r.ReadToEnd().Split(new[] { "\r\n" }, StringSplitOptions.RemoveEmptyEntries);
+        SafeFile.WriteAtOnce(_path, string.Join("\r\n", lines.Skip(lines.Length / 2)) + "\r\n");
+        _kept.Reset();
     }
 
     /// <summary>The newest lines, oldest first.</summary>

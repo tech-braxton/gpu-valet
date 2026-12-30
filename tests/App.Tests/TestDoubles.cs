@@ -63,8 +63,17 @@ internal sealed class StubServiceClient : IServiceClient
         return r.Ok && r.Data != null ? (Refusal.None, Status.From(r.Data)) : (r.Refusal, null);
     }
 
+    /// <summary>If set, each question about readiness waits here for its answer.</summary>
+    public List<TaskCompletionSource<(Refusal, Readiness?)>>? ReadinessWaits { get; set; }
+
     public async Task<(Refusal Refusal, Readiness? Value)> GetReadinessAsync(CancellationToken cancel = default)
     {
+        if (ReadinessWaits != null)
+        {
+            var wait = new TaskCompletionSource<(Refusal, Readiness?)>();
+            ReadinessWaits.Add(wait);
+            return await wait.Task;
+        }
         var r = await SendAsync(Command.GetReadiness, null, cancel);
         return r.Ok && r.Data != null ? (Refusal.None, Readiness.From(r.Data)) : (r.Refusal, null);
     }

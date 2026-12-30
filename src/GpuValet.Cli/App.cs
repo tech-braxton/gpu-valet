@@ -137,18 +137,26 @@ Exit codes
             return Refused(Refusal.ConsentNeeded, null);
         }
         _err.Write("Type AGREE to continue: ");
-        return _in.ReadLine()?.Trim() == "AGREE" ? Operate(Command.StartTrial, Consent.Version) : Refused(Refusal.ConsentNeeded, null);
+        return _in.ReadLine()?.Trim() == "AGREE" ? Operate(Command.StartTrial, Consent.Version, route) : Refused(Refusal.ConsentNeeded, null);
     }
 
-    private End Operate(Command command, int? consent = null)
+    /// <param name="agreedFor">The user read the notes of this signing route. Another version may have been installed since.</param>
+    private End Operate(Command command, int? consent = null, SigningRoute? agreedFor = null)
     {
         using var link = Open();
         var before = link.Status();
+        if (agreedFor != null && before.Signing != agreedFor) return Refused(Refusal.ConsentNeeded, before);
         var reply = link.Ask(new Request(link.NextId(), command, consent));
-        if (!reply.Ok) return Refused(reply.Refusal, link.Status());
-        if (_noWait) return new End { Data = link.Status().ToFields(), Text = "Started. 'valetctl status' tells how it goes." };
-        return Finished(command, link.WaitUntilFinished(before.LastFinished, Show));
+        // The answer counts, even if the connection ends right after it.
+        if (!reply.Ok) return Refused(reply.Refusal, link.StatusIfThere());
+        if (_noWait) return new End { Data = link.StatusIfThere()?.ToFields(), Text = "Started. 'valetctl status' tells how it goes." };
+        return Finished(command, link.WaitUntilFinished(before.LastFinished, Show, KindOf(command)));
     }
+
+    private static OperationKind KindOf(Command command) => command switch
+    {
+        Command.StartTrial => OperationKind.Trial, Command.Park => OperationKind.Park, Command.BringBack => OperationKind.BringBack, _ => OperationKind.PauseForUpdate,
+    };
 
     private static End Finished(Command command, Status s)
     {
@@ -162,7 +170,13 @@ Exit codes
             Outcome.Failed => s.LastRefusal is Refusal.Failed or Refusal.None ? ExitCodes.Failed : CodeOf(s.LastRefusal),
             _ => ExitCodes.Failed,
         };
-        end.Text = end.Code == ExitCodes.Refused || end.Code == ExitCodes.Busy ? Describe(s.LastRefusal) : Describe(s);
+        var failed = end.Code != ExitCodes.Failed ? "" : s.LastOutcome switch
+        {
+            Outcome.Cancelled => "It was cancelled.\n",
+            Outcome.Interrupted => "It was interrupted.\n",
+            _ => "It did not work. 'valetctl diagnostics' shows the log, which says why.\n",
+        };
+        end.Text = end.Code == ExitCodes.Refused || end.Code == ExitCodes.Busy ? Describe(s.LastRefusal) : failed + Describe(s);
         return end;
     }
 
@@ -199,7 +213,7 @@ Exit codes
         if (s.Operation == OperationKind.Trial) link.Ask(new Request(link.NextId(), Command.CancelTrial));
         if (s.Operation != OperationKind.None) s = link.WaitUntilFinished(s.LastFinished, Show, orIdle: true);
         if (s.State == ServiceState.Normal || !link.Ask(new Request(link.NextId(), Command.BringBack)).Ok) return s.State;
-        return link.WaitUntilFinished(s.LastFinished, Show).State;
+        return link.WaitUntilFinished(s.LastFinished, Show, OperationKind.BringBack).State;
     }
 
     // ---------------------------------------------------------------- output
@@ -302,7 +316,8 @@ Exit codes
     private static string Describe(Readiness r)
     {
         var lines = r.Items.Select(i => (i.Severity switch { Severity.BlocksParking => "Blocks parking: ", Severity.BlocksTrial => "Blocks the trial: ", _ => "Note: " }) + Describe(i)).ToList();
-        if (!r.Items.Any(i => i.Severity == Severity.BlocksParking)) lines.Insert(0, "Nothing blocks parking.");
+        if (!r.Items.Any(i => i.Severity == Severity.BlocksParking))
+            lines.Insert(0, r.Items.Any(i => i.Code == ReadinessCode.TrialNeeded) ? "Nothing is in the way, but a trial has to pass before you can park." : "Nothing blocks parking.");
         lines.Add("Firmware: " + r.Firmware switch
         {
             FirmwareHint.LooksSupported => "looks supported. Only the trial can tell.", FirmwareHint.LooksUnsupported => "looks unsupported. Only the trial can tell.", _ => "unknown. The trial finds out.",
@@ -366,13 +381,26 @@ Exit codes
             var reply = Ask(new Request(NextId(), _subscribed ? Command.GetStatus : Command.Subscribe));
             if (!reply.Ok || reply.Data == null) throw new ProtocolException("no status", reply.Refusal);
             _subscribed = true;
-            return _latest = Contracts.Status.From(reply.Data);
+            return Newer(Contracts.Status.From(reply.Data));
         }
 
+        /// <summary>For an answer that is of use without it. Null if the connection has ended.</summary>
+        public Status? StatusIfThere()
+        {
+            try { return Status(); }
+            catch (Exception e) when (e is IOException or ObjectDisposedException or ProtocolException) { return null; }
+        }
+
+        /// <summary>An event can overtake the reply to a request that was sent before it.</summary>
+        private Status Newer(Status s) => _latest = _latest != null && s.IsOlderThan(_latest) ? _latest : s;
+
         /// <param name="before">LastFinished from before: the operation has ended once it is another one.</param>
-        public Status WaitUntilFinished(DateTime? before, Action<Status> show, bool orIdle = false)
+        /// <param name="kind">Of the operation that we started. Null for one that ran already.</param>
+        public Status WaitUntilFinished(DateTime? before, Action<Status> show, OperationKind? kind = null, bool orIdle = false)
         {
             var s = Status();
+            // Another client's operation may have ended since, just before ours began.
+            if (s.Operation == kind) before = s.LastFinished;
             while (true)
             {
                 show(s);
@@ -387,7 +415,7 @@ Exit codes
             using var late = new Timer(_ => _pipe.Dispose(), null, atMost, Timeout.InfiniteTimeSpan);      // ends the read
             var fields = Frame.ReadAsync(_pipe).GetAwaiter().GetResult() ?? throw new IOException("the service closed the connection");
             var reply = Reply.From(fields);
-            if (reply.IsEvent && reply.Data != null) _latest = Contracts.Status.From(reply.Data);
+            if (reply.IsEvent && reply.Data != null) Newer(Contracts.Status.From(reply.Data));
             return reply;
         }
 

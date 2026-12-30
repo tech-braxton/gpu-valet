@@ -1,6 +1,7 @@
 <UserControl x:Class="GpuValet.App.Views.TrialWizardView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:views="clr-namespace:GpuValet.App.Views"
              AutomationProperties.Name="Guided trial">
     <StackPanel>
         <!-- Visual 3-step trial progress stepper (present from Readiness through Result) -->
@@ -277,7 +278,7 @@
                         Tag="{Binding ErrorBanner.Badge}"
                         Style="{StaticResource SemanticAccentStripStyle}" />
                 <StackPanel Grid.Column="1" Margin="14,13,16,13">
-                    <TextBlock Text="{Binding ErrorBanner.Title}"
+                    <TextBlock views:Announcer.Text="{Binding ErrorBanner.Title}"
                                Tag="{Binding ErrorBanner.Badge}"
                                Style="{StaticResource SemanticTextStyle}"
                                FontSize="14"
@@ -312,7 +313,10 @@
             <StackPanel Visibility="{Binding IsReadinessStage, Converter={StaticResource BoolToVis}}">
                 <Border Style="{StaticResource CardBorderStyle}">
                     <StackPanel>
-                        <TextBlock Text="Test whether parking works on this laptop"
+                        <TextBlock x:Name="ReadinessHeading"
+                                   Focusable="True"
+                                   KeyboardNavigation.IsTabStop="False"
+                                   Text="Test whether parking works on this laptop"
                                    Style="{StaticResource HeroHeadingTextStyle}" />
                         <TextBlock Text="The trial takes about 8 minutes on battery. GPU Valet measures normal battery draw, parks the NVIDIA GPU, measures again, and always brings the GPU back at the end."
                                    Style="{StaticResource BodyTextStyle}"
@@ -474,7 +478,10 @@
             <StackPanel Visibility="{Binding IsConsentStage, Converter={StaticResource BoolToVis}}">
                 <Border Style="{StaticResource CardBorderStyle}">
                     <StackPanel>
-                        <TextBlock Text="Read and agree before starting the trial"
+                        <TextBlock x:Name="ConsentHeading"
+                                   Focusable="True"
+                                   KeyboardNavigation.IsTabStop="False"
+                                   Text="Read and agree before starting the trial"
                                    Style="{StaticResource HeroHeadingTextStyle}"
                                    Margin="0,0,0,14" />
 
@@ -618,9 +625,11 @@
                                           VerticalAlignment="Center" />
                                 </Border>
                                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding StepText}"
-                                               Style="{StaticResource HeroHeadingTextStyle}"
-                                               AutomationProperties.LiveSetting="Polite" />
+                                    <TextBlock x:Name="ProgressHeading"
+                                               Focusable="True"
+                                               KeyboardNavigation.IsTabStop="False"
+                                               views:Announcer.Text="{Binding StepText}"
+                                               Style="{StaticResource HeroHeadingTextStyle}" />
                                     <Border Background="{DynamicResource BadgeBusyBgBrush}"
                                             BorderBrush="{DynamicResource BadgeBusyBorderBrush}"
                                             BorderThickness="1"
@@ -711,9 +720,11 @@
                                                Style="{StaticResource CaptionTextStyle}"
                                                FontWeight="SemiBold"
                                                Margin="0,0,0,3" />
-                                    <TextBlock Text="{Binding VerdictMessage.Title}"
-                                               Style="{StaticResource HeroHeadingTextStyle}"
-                                               AutomationProperties.LiveSetting="Polite" />
+                                    <TextBlock x:Name="ResultHeading"
+                                               Focusable="True"
+                                               KeyboardNavigation.IsTabStop="False"
+                                               views:Announcer.Text="{Binding VerdictMessage.Title}"
+                                               Style="{StaticResource HeroHeadingTextStyle}" />
                                 </StackPanel>
                             </Grid>
 

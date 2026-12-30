@@ -19,7 +19,7 @@ internal sealed class JsonObject
     {
         object? parsed;
         try { parsed = new JavaScriptSerializer { MaxJsonLength = MaxLength, RecursionLimit = 8 }.DeserializeObject(text); }
-        catch (Exception e) when (e is ArgumentException or InvalidOperationException) { throw Bad("not JSON"); }
+        catch (Exception e) when (e is not OutOfMemoryException) { throw Bad("not JSON"); }      // the parser throws whatever it runs into, such as a FormatException
         return new JsonObject(parsed as IDictionary<string, object?> ?? throw Bad("not an object"));
     }
 

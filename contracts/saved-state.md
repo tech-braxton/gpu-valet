@@ -16,6 +16,7 @@ code; this page is the contract, because the machine tests and support read the 
 | `devices[].kind` | `Gpu`, `Audio`, `Usb` or `Other` |
 | `devices[].inf`, `.service` | The original driver, as published on this PC (`oemNN.inf`), and its service |
 | `devices[].d3cold` | Registry keys that had `D3ColdSupported` before we changed anything |
+| `devices[].d3coldOff` | Optional. Those of them in which it was 0. Our INF sets it to 1, so it is set back. |
 | `trust` | Certificates that we added to a store and have not removed yet: `store` and `thumbprint`. Empty outside a swap. Only these are removed, so that a certificate the user already trusted stays. |
 
 **Rules**
@@ -26,7 +27,7 @@ code; this page is the contract, because the machine tests and support read the 
    change. That counts as lost, so a later try knows that something was parked.
 3. Unreadable, or with values that are not valid, is the same as lost. Never use a part of it. While another program holds the
    file open, the service waits and does not start a recovery because of it.
-4. Every value is checked before use: IDs must be NVIDIA PCI devices, `inf` must match `oem<number>.inf` or a plain file name
+4. Every value is checked before use, and once before the first change: a card that could not be read back is not parked. IDs must be NVIDIA PCI devices, `inf` must match `oem<number>.inf` or a plain file name
    in `%windir%\INF`, and registry keys must be below that device's own key.
 5. Every device means the GPU, and each other function as long as it is there. A function that the firmware hid, or that somebody
    else gave another driver while it was parked, only has to be absent or work. This is decided at the first try in a Windows start.

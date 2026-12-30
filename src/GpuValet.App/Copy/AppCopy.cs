@@ -136,6 +136,15 @@ public static class AppCopy
                     "Select Park GPU again to re-park it, or Bring back GPU to return to normal.",
                     StatusBadgeKind.Warning);
 
+            case ServiceState.RestartNeeded or ServiceState.NeedsAttention when originalDriverMissing:
+                return new CopyMessage(
+                    "Your GPU could not come back, because the original NVIDIA driver is missing from this PC.",
+                    "Windows no longer has the original NVIDIA driver package stored, so a restart alone is not enough.",
+                    state == ServiceState.RestartNeeded
+                        ? "Install the driver again from NVIDIA or your laptop maker, then choose Restart in the Start menu."
+                        : "Install the driver again from NVIDIA or your laptop maker, then select Bring back GPU.",
+                    StatusBadgeKind.Error);
+
             case ServiceState.BringingBack:
                 return new CopyMessage(
                     "Bringing your NVIDIA GPU back.",
@@ -303,8 +312,8 @@ public static class AppCopy
                 StatusBadgeKind.Error),
             ReadinessCode.SmartAppControlOn => new CopyMessage(
                 "Windows Smart App Control would block the parked driver.",
-                "Smart App Control prevents locally signed or untrusted driver packages from loading.",
-                "Use an official publicly signed GPU Valet release. Do not turn off Smart App Control for this.",
+                "Smart App Control only lets drivers through that it knows. No version of GPU Valet works with it yet.",
+                "Do not turn off Smart App Control for this. Wait for a version that supports it.",
                 StatusBadgeKind.Error),
             ReadinessCode.DisplayOnGpu => new CopyMessage(
                 subject != null ? $"A display is running on the NVIDIA GPU ({subject})." : "A display is running on the NVIDIA GPU.",
@@ -361,7 +370,7 @@ public static class AppCopy
                 badge),
             ReadinessCode.TaskManagerOpen => new CopyMessage(
                 "Task Manager is open.",
-                "Task Manager wakes the NVIDIA GPU repeatedly to read its activity, which spoils the trial.",
+                "It can crash when the NVIDIA GPU disappears, and reading the GPU's activity can spoil the trial.",
                 "Close Task Manager, then refresh the check.",
                 badge),
             ReadinessCode.UsbControllerOnGpu => new CopyMessage(

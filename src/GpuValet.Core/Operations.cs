@@ -45,11 +45,11 @@ internal sealed class Operations
         Card card;
         try
         {
-            card = CheckedCard(forTrial: false);
+            card = CheckedCard(forTrial: false, progress.Cancel);
             if (_w.Trial.Load()?.Passed(card.Gpu.HardwareIds[0], _w.Pc.BiosVersion()) != true)      // rule 18
                 throw new Refused(Refusal.TrialNeeded, "No trial has passed with this GPU and BIOS version");
             progress.At(ServiceState.Parking, OperationStep.WakingGpu);
-            _engine.WakeGpu(card.Gpu.Id);
+            _engine.WakeGpu(card.Gpu.Id, progress.Cancel);
             _w.Pause.Delete();
         }
         catch (Exception e) { return NothingChanged(e); }
@@ -101,7 +101,7 @@ internal sealed class Operations
             try
             {
                 if (_engine.Inspect() != StartAction.Normal) throw new Refused(Refusal.Failed, "Something of an earlier switch is left");
-                card = CheckedCard(forTrial: true);
+                card = CheckedCard(forTrial: true, progress.Cancel);
                 (result.HardwareId, result.Bios, result.GpuName, result.Time) = (card.Gpu.HardwareIds[0], _w.Pc.BiosVersion(), card.Gpu.Name, _w.Clock.UtcNow);
                 if (result.Bios == "") throw new Refused(Refusal.Failed, "Windows does not say which BIOS version this is, so a result could not be used");
                 if (_w.Trial.Load()?.IsFor(result.HardwareId, result.Bios) != true) _w.Trial.Save(result);      // "no answer", for now
@@ -110,7 +110,7 @@ internal sealed class Operations
                 result.NormalWatts = normal.Watts;
                 ReadinessCheck.RefuseIfChanged(_w.Devices, card);      // the measurement took minutes
                 progress.At(ServiceState.Trial, OperationStep.WakingGpu);
-                _engine.WakeGpu(card.Gpu.Id);
+                _engine.WakeGpu(card.Gpu.Id, progress.Cancel);
                 progress.Cancel.ThrowIfCancellationRequested();
             }
             catch (Exception e)
@@ -187,10 +187,11 @@ internal sealed class Operations
             _w.Log.Write("The extra off/on cycle of the parked driver was not seen");
     }
 
-    private Card CheckedCard(bool forTrial)
+    private Card CheckedCard(bool forTrial, CancellationToken cancel)
     {
         if (_w.Problem != null) throw new Refused(Refusal.Failed, _w.Problem);
-        var ready = _check.Run();
+        var ready = _check.Run(mayAskGpu: () => !cancel.IsCancellationRequested);
+        cancel.ThrowIfCancellationRequested();
         foreach (var i in ready.Items) _w.Log.Write($"Check: {i.Code} ({i.Severity}) {i.Subject}");
         var refusal = ReadinessCheck.Blocking(ready, forTrial);
         if (refusal != Refusal.None) throw new Refused(refusal, "The readiness check found something");

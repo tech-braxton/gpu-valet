@@ -43,7 +43,8 @@ If your GPU already sleeps well, parking saves little or nothing. The app measur
 5. **Power off.** The parked driver tells Windows that the devices are idle and may lose power completely (a state called D3cold).
    When the whole card is asleep, Windows can turn off its PCIe slot.
 6. **Confirm.** The service waits until Windows reports both the GPU and its slot asleep. If that does not happen, it brings the
-   GPU back. Shortly after Windows starts, the GPU is kept on a little longer on purpose, so this can take up to 6 minutes.
+   GPU back. Only in the first 6 minutes after Windows starts it does not wait: the GPU is kept on a little longer then on purpose. It
+   shows *turning off* until the GPU is off, and *unknown* if it is not off by about 8 minutes. Then bring it back yourself.
 
 The GPU stays parked through sleep and normal restarts. A USB-C port that is wired to the NVIDIA card does not work while it is parked.
 
@@ -81,7 +82,7 @@ Swapping a graphics driver still carries a small risk of a freeze. Save your wor
 - Windows 11 (64-bit, not Arm)
 - A laptop with one NVIDIA GPU, and integrated graphics that run the built-in screen
 - NVIDIA's own driver
-- Smart App Control turned off. It blocks this beta. If it is on, wait for a publicly signed version rather than turning it off.
+- Smart App Control turned off. No version works with it yet. If it is on, wait for one that does rather than turning it off.
 
 Desktops, external GPUs and AMD GPUs are not supported.
 

@@ -78,59 +78,27 @@
 
                 <!-- Calm tab navigation -->
                 <WrapPanel Orientation="Horizontal" Margin="14,0,14,0">
-                    <Button Content="Overview"
-                            Command="{Binding ShowOverviewCommand}"
-                            AutomationProperties.Name="Overview tab">
-                        <Button.Style>
-                            <Style TargetType="Button" BasedOn="{StaticResource NavButtonStyle}">
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding IsOverviewPage}" Value="True">
-                                        <Setter Property="Tag" Value="Active" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Button.Style>
-                    </Button>
-                    <Button Content="Trial"
-                            Command="{Binding OpenTrialCommand}"
-                            AutomationProperties.Name="Guided trial tab">
-                        <Button.Style>
-                            <Style TargetType="Button" BasedOn="{StaticResource NavButtonStyle}">
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding IsTrialPage}" Value="True">
-                                        <Setter Property="Tag" Value="Active" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Button.Style>
-                    </Button>
-                    <Button Content="Apps using GPU"
-                            Command="{Binding OpenGpuUsersCommand}"
-                            Visibility="{Binding ShowGpuUsersAndReadinessActions, Converter={StaticResource BoolToVis}}"
-                            AutomationProperties.Name="Apps using GPU tab">
-                        <Button.Style>
-                            <Style TargetType="Button" BasedOn="{StaticResource NavButtonStyle}">
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding IsGpuUsersPage}" Value="True">
-                                        <Setter Property="Tag" Value="Active" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Button.Style>
-                    </Button>
-                    <Button Content="Help"
-                            Command="{Binding OpenHelpCommand}"
-                            AutomationProperties.Name="Help and recovery tab">
-                        <Button.Style>
-                            <Style TargetType="Button" BasedOn="{StaticResource NavButtonStyle}">
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding IsHelpPage}" Value="True">
-                                        <Setter Property="Tag" Value="Active" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Button.Style>
-                    </Button>
+                    <views:NavButton Content="Overview"
+                                     Style="{StaticResource NavButtonStyle}"
+                                     Command="{Binding ShowOverviewCommand}"
+                                     IsCurrent="{Binding IsOverviewPage, Mode=OneWay}"
+                                     AutomationProperties.Name="Overview" />
+                    <views:NavButton Content="Trial"
+                                     Style="{StaticResource NavButtonStyle}"
+                                     Command="{Binding OpenTrialCommand}"
+                                     IsCurrent="{Binding IsTrialPage, Mode=OneWay}"
+                                     AutomationProperties.Name="Guided trial" />
+                    <views:NavButton Content="Apps using GPU"
+                                     Style="{StaticResource NavButtonStyle}"
+                                     Command="{Binding OpenGpuUsersCommand}"
+                                     IsCurrent="{Binding IsGpuUsersPage, Mode=OneWay}"
+                                     Visibility="{Binding ShowGpuUsersAndReadinessActions, Converter={StaticResource BoolToVis}}"
+                                     AutomationProperties.Name="Apps using GPU" />
+                    <views:NavButton Content="Help"
+                                     Style="{StaticResource NavButtonStyle}"
+                                     Command="{Binding OpenHelpCommand}"
+                                     IsCurrent="{Binding IsHelpPage, Mode=OneWay}"
+                                     AutomationProperties.Name="Help and recovery" />
                 </WrapPanel>
             </StackPanel>
         </Border>

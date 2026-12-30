@@ -8,6 +8,8 @@ using System.Linq;
 using System.Management;
 using System.Runtime.InteropServices;
 using System.Security;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Threading;
 using GpuValet.Contracts;
 using Microsoft.Win32;
@@ -79,19 +81,14 @@ internal class WindowsPc : IPc
     /// </summary>
     public virtual bool StartedAfterCrash()
     {
-        const double settled = 45, giveUp = 120;
-        const string query = "*[System[(Provider[@Name='Microsoft-Windows-Kernel-General'] and EventID=12) or (Provider[@Name='Microsoft-Windows-Kernel-Power'] and EventID=41)]]";
+        const double giveUp = 120;
         while (true)
         {
             var up = Native.GetTickCount64() / 1000.0;
             try
             {
-                using var reader = new EventLogReader(new EventLogQuery("System", PathType.LogName, query) { ReverseDirection = true });
-                using var newest = reader.ReadEvent();
-                if (newest?.Id == 41) return true;
-                // The newest event 12 has to be of this start, and not of the last one.
-                if (newest?.TimeCreated is { } time && up >= settled && Math.Abs((DateTime.Now - time).TotalSeconds - up) < 600) return false;
-                if (newest != null && up > 86400) return false;      // so long ago that the clock may have been set since
+                var (id, time) = NewestStart();
+                if (WasCrash(id, time, DateTime.Now, up) is { } answer) return answer;
             }
             catch (Exception e) when (e is EventLogException or UnauthorizedAccessException or InvalidOperationException) { _log.Write("The event log is not readable yet: " + e.Message); }
             if (up > giveUp)
@@ -103,21 +100,54 @@ internal class WindowsPc : IPc
         }
     }
 
-    /// <summary>The installer sets the service to start with Windows. If somebody changed that, nothing would bring the GPU back after a crash.</summary>
+    /// <summary>The newer one of the two events. No ID if there is none.</summary>
+    internal static (int? Id, DateTime? Time) NewestStart()
+    {
+        const string query = "*[System[(Provider[@Name='Microsoft-Windows-Kernel-General'] and EventID=12) or (Provider[@Name='Microsoft-Windows-Kernel-Power'] and EventID=41)]]";
+        using var reader = new EventLogReader(new EventLogQuery("System", PathType.LogName, query) { ReverseDirection = true });
+        using var newest = reader.ReadEvent();
+        return (newest?.Id, newest?.TimeCreated);
+    }
+
+    /// <summary>Null if it is too early to say.</summary>
+    /// <param name="up">Seconds since Windows started.</param>
+    internal static bool? WasCrash(int? newest, DateTime? time, DateTime now, double up)
+    {
+        const double settled = 45, aDay = 86400;
+        if (newest == null) return null;
+        if (newest == 41) return true;
+        // The newest event 12 has to be of this start, and not of the last one.
+        if (time != null && up >= settled && Math.Abs((now - time.Value).TotalSeconds - up) < 600) return false;
+        return up > aDay ? false : null;      // so long ago that the clock may have been set since
+    }
+
+    /// <summary>
+    /// The installer sets the service to start with Windows, and again after a failure. If somebody changed that, nothing would
+    /// bring the GPU back after a crash.
+    /// </summary>
     public bool RecoveryArmed()
     {
+        const uint queryConfig = 1, failureActions = 2;
+        const int size = 8192;      // the most that Windows ever needs
         var manager = Native.OpenSCManagerW(null, null, 1);
         if (manager == IntPtr.Zero) return false;
         try
         {
-            var service = Native.OpenServiceW(manager, Names.ServiceName, 1);      // SERVICE_QUERY_CONFIG
+            var service = Native.OpenServiceW(manager, Names.ServiceName, queryConfig);
             if (service == IntPtr.Zero) return false;
-            var buffer = Marshal.AllocHGlobal(8192);
-            try { return Native.QueryServiceConfigW(service, buffer, 8192, out _) && ((Native.ServiceConfig)Marshal.PtrToStructure(buffer, typeof(Native.ServiceConfig))).StartType == 2; }
+            var buffer = Marshal.AllocHGlobal(size);
+            try
+            {
+                return Native.QueryServiceConfigW(service, buffer, size, out _) && ((Native.ServiceConfig)Marshal.PtrToStructure(buffer, typeof(Native.ServiceConfig))).StartType == 2
+                    && Native.QueryServiceConfig2W(service, failureActions, buffer, size, out _) && StartsAgain((Native.FailureActions)Marshal.PtrToStructure(buffer, typeof(Native.FailureActions)));
+            }
             finally { Marshal.FreeHGlobal(buffer); Native.CloseServiceHandle(service); }
         }
         finally { Native.CloseServiceHandle(manager); }
     }
+
+    /// <summary>What Windows does after the first failure. Each action is a kind and a delay.</summary>
+    private static bool StartsAgain(Native.FailureActions f) => f.Count > 0 && f.Actions != IntPtr.Zero && Marshal.ReadInt32(f.Actions) == 1;      // SC_ACTION_RESTART
 
     // ---------------------------------------------------------------- what kind of PC it is
 
@@ -149,7 +179,19 @@ internal class WindowsPc : IPc
     /// <summary>1 is on. 2, evaluation, blocks nothing.</summary>
     public virtual bool SmartAppControlOn() => Machine(@"SYSTEM\CurrentControlSet\Control\CI\Policy", "VerifiedAndReputablePolicyState") is 1;
 
-    public bool BladeEcoActive() => File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "BladeIGPUMode", "state.json"));
+    public bool BladeEcoActive() => IsBladeEcoState(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "BladeIGPUMode"), DataFolder.IsTrusted);
+
+    /// <summary>
+    /// Any user can make a folder of that name, and would keep everybody from parking. BladeEco makes administrators the owner
+    /// of its own each time, before it writes the file.
+    /// </summary>
+    internal static bool IsBladeEcoState(string folder, Func<SecurityIdentifier, bool> trusted)
+    {
+        if (!File.Exists(Path.Combine(folder, "state.json"))) return false;
+        try { return Directory.GetAccessControl(folder, AccessControlSections.Owner).GetOwner(typeof(SecurityIdentifier)) is SecurityIdentifier owner && trusted(owner); }
+        catch (UnauthorizedAccessException) { return false; }      // BladeEco lets everybody look
+        catch (SystemException) { return true; }                   // in doubt, leave the GPU to it
+    }
 
     public virtual bool TaskManagerRunning()
     {
@@ -230,25 +272,74 @@ internal class WindowsPc : IPc
     private static Process? StartSmi(string arguments) => !File.Exists(NvidiaSmi) ? null : Process.Start(new ProcessStartInfo(NvidiaSmi, arguments)
         { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = Environment.SystemDirectory });
 
-    public virtual IGpuWaker WakeGpu() => new Waker(StartSmi("") ?? throw new Refused(Refusal.NotReady, "nvidia-smi.exe is missing, so the GPU cannot be woken"));
+    private readonly Leftover _smiLeft = new();
+
+    public virtual IGpuWaker WakeGpu()
+    {
+        if (_smiLeft.IsThere) throw new Refused(Refusal.RestartNeeded, "The NVIDIA driver still does not answer an earlier question");
+        return new Waker(StartSmi("") ?? throw new Refused(Refusal.NotReady, "nvidia-smi.exe is missing, so the GPU cannot be woken"), _smiLeft);
+    }
 
     internal sealed class Waker : IGpuWaker
     {
         private readonly Process _p;
-        public Waker(Process p)
+        private readonly Leftover _left;
+        public Waker(Process p, Leftover left)
         {
-            _p = p;
+            (_p, _left) = (p, left);
             if (!p.StartInfo.RedirectStandardOutput) return;
             p.BeginOutputReadLine();      // a full pipe would stop it
             p.BeginErrorReadLine();
         }
         public bool HasExited => _p.HasExited;
-        public void Dispose() => _p.Dispose();
+        public void Dispose() => _left.End(_p);
+    }
+
+    /// <summary>
+    /// Ends a program that is not needed any more. If a driver keeps it from ending, it is remembered, so that no more are
+    /// started: they would only pile up.
+    /// </summary>
+    internal sealed class Leftover
+    {
+        private readonly object _gate = new();
+        private Process? _p;
+
+        public void End(Process p)
+        {
+            lock (_gate)
+            {
+                if (!HasEnded(p))
+                {
+                    try { p.Kill(); }
+                    catch (Exception e) when (e is Win32Exception or InvalidOperationException) { }      // it ends already
+                    if (!p.WaitForExit(1000) && _p == null) { _p = p; return; }
+                }
+                p.Dispose();
+            }
+        }
+
+        public bool IsThere
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    if (_p == null) return false;
+                    if (!HasEnded(_p)) return true;
+                    _p.Dispose();
+                    _p = null;
+                    return false;
+                }
+            }
+        }
+
+        private static bool HasEnded(Process p) { try { return p.HasExited; } catch (Exception e) when (e is Win32Exception or InvalidOperationException) { return true; } }
     }
 
     private readonly object _smiGate = new();
     private double _smiAt = double.NegativeInfinity;
     private IReadOnlyList<GpuUser>? _smiUsers;
+    private string _smiProblem = "";
 
     /// <summary>One nvidia-smi at a time, however many programs ask, and the same answer for 2 seconds.</summary>
     public virtual IReadOnlyList<GpuUser>? GpuUsers()
@@ -262,14 +353,21 @@ internal class WindowsPc : IPc
         }
     }
 
-    private static IReadOnlyList<GpuUser>? AskGpuUsers()
+    private IReadOnlyList<GpuUser>? AskGpuUsers()
     {
-        using var p = StartSmi("");
-        if (p == null) return null;
-        var output = p.StandardOutput.ReadToEndAsync();
-        p.BeginErrorReadLine();
-        if (!p.WaitForExit(15000) || p.ExitCode != 0 || !output.Wait(1000)) return null;
-        return SmiTable.Processes(output.Result).Select(Describe).Where(u => u != null).Select(u => u!).ToList();
+        if (_smiLeft.IsThere || StartSmi("") is not { } p) return null;
+        try
+        {
+            var output = p.StandardOutput.ReadToEndAsync();
+            p.BeginErrorReadLine();
+            var ended = p.WaitForExit(15000);
+            var problem = !ended ? "nvidia-smi did not end" : p.ExitCode != 0 ? $"nvidia-smi ended with code {p.ExitCode}" : "";
+            if (problem != "" && problem != _smiProblem) _log.Write(problem);      // once: it is asked again and again
+            _smiProblem = problem;
+            if (problem != "" || !output.Wait(1000)) return null;
+            return SmiTable.Processes(output.Result).Select(Describe).Where(u => u != null).Select(u => u!).ToList();
+        }
+        finally { _smiLeft.End(p); }
     }
 
     private static GpuUser? Describe(int pid)

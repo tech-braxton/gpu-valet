@@ -25,15 +25,20 @@ What the parts of GPU Valet agree on. **Changes go through the coordinator**, wh
    at most every 5 seconds. None are sent for battery values while a trial measures.
 5. Operations do not belong to a connection. They go on if the client goes away.
 
-**Limits:** 16 connections, 4 for each process. A message has to be complete within 5 seconds after it began, and a client has 5
+**Limits:** 16 connections, 4 for each process. `GetReadiness`, `GetGpuUsers` and `GetDiagnostics`: 4 at a time for all clients together, and
+4 waiting for each connection. A message has to be complete within 5 seconds after it began, and a client has 5
 seconds to take what the service sends. Without `Subscribe`, a connection is closed after 2 idle minutes.
 
 `GetGpuUsers` is refused if there is no true answer: `Busy` while something runs, `Failed` if the NVIDIA driver does not answer. For
-parking, no answer counts as in use (`GpuUsersUnknown`).
+parking, no answer counts as in use (`GpuUsersUnknown`). The driver cannot answer yet when the GPU has only just been brought back, so
+the service asks again for up to 10 seconds first. What `GetReadiness` says can be over a moment later: ask again before relying on it.
 
 While parked, `GetReadiness` never wakes the GPU. `TrialNeeded` is only a `Notice` there, as it does not block the trial.
 
-`Subscribe` events and replies can arrive in any order. Only a reply has an `id`.
+`Subscribe` events and replies can arrive in any order. Only a reply has an `id`. Every status has an `order` that counts up: drop one
+with a lower number than the last one of the same connection.
+
+If the saved state is lost or from a newer version, `GetReadiness` is refused (`Busy`, `RestartNeeded` or `Failed`), as nothing can be said.
 
 ## Which commands work when
 
@@ -41,9 +46,9 @@ While parked, `GetReadiness` never wakes the GPU. `TrialNeeded` is only a `Notic
 |---|---|
 | `Normal` | `StartTrial`, `Park`, `PauseForUpdate` |
 | `Trial` | `CancelTrial` |
-| `Parking`, `BringingBack` | none: `Busy` |
+| `Parking`, `BringingBack` | none: `Busy`, and `NothingToDo` for `CancelTrial` |
 | `Parked`, `Replaced` | `BringBack`, `PauseForUpdate`; in `Replaced` also `Park` |
 | `RestartNeeded` | none: `RestartNeeded` |
 | `NeedsAttention` | `BringBack` |
 
-`BringBack` in `Normal` answers `NothingToDo`.
+`BringBack` and `CancelTrial` in `Normal` answer `NothingToDo`.

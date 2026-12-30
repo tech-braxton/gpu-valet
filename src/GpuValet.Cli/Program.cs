@@ -12,6 +12,14 @@ internal static class Program
     private static int Main(string[] args)
     {
         try { Console.OutputEncoding = new UTF8Encoding(false); } catch (System.IO.IOException) { }
+#if MACHINE_TEST
+        // Before it talks to any service: that could be a real one.
+        if (!Core.MachineTest.Guard.Allowed)
+        {
+            Console.Error.WriteLine("This is a test build. It runs on test machines only.");
+            return ExitCodes.Failed;
+        }
+#endif
         return new App(
             connect: () => PipeClient.ConnectToServiceAsync(3000),
             recover: RecoverHere,
@@ -29,9 +37,6 @@ internal static class Program
     /// <summary>Without the service. Needs nothing but this program and the two libraries beside it.</summary>
     private static int RecoverHere()
     {
-#if MACHINE_TEST
-        if (!Core.MachineTest.Guard.Allowed) return ExitCodes.Failed;
-#endif
         var folder = new DataFolder(DataFolder.Default).Secure();
         foreach (var note in folder.Notes) Console.Error.WriteLine(note);
         var log = RealWorld.LogIn(folder);

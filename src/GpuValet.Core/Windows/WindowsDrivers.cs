@@ -34,22 +34,34 @@ internal sealed class WindowsDrivers : IDrivers
             var changed = Directory.GetLastWriteTimeUtc(Native.InfFolder);
             // A change within the last moments may be followed by another one with the same time.
             if (changed == _infsSeen && DateTime.UtcNow - changed > TimeSpan.FromSeconds(5)) return _ours;
-            _ours = Directory.EnumerateFiles(Native.InfFolder, "oem*.inf").Where(IsOurs).Select(Path.GetFileName).Where(DeviceIds.IsPublishedInf).ToList();
+            _ours = Directory.EnumerateFiles(Native.InfFolder, "oem*.inf").Where(path => IsOurs(path, StorePath, _log)).Select(Path.GetFileName).Where(DeviceIds.IsPublishedInf).ToList();
             _infsSeen = changed;
             return _ours;
         }
     }
 
-    private static bool IsOurs(string path)
+    /// <summary>
+    /// Any program may have one of these files open without sharing it. That must not stop a recovery, so then the name in the
+    /// driver store decides: it starts with the name that the INF had when it was added.
+    /// </summary>
+    internal static bool IsOurs(string path, Func<string, string?> storePath, ILog log)
     {
-        try
-        {
-            using var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            using var r = new StreamReader(f, true);
-            var text = r.ReadToEnd();
-            return text.IndexOf(Names.DriverCatalog, StringComparison.OrdinalIgnoreCase) >= 0 && OurCatalog.IsMatch(text);      // quick look first
-        }
-        catch (FileNotFoundException) { return false; }
+        for (var attempt = 0; ; attempt++)
+            try
+            {
+                using var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var r = new StreamReader(f, true);
+                var text = r.ReadToEnd();
+                return text.IndexOf(Names.DriverCatalog, StringComparison.OrdinalIgnoreCase) >= 0 && OurCatalog.IsMatch(text);      // quick look first
+            }
+            catch (FileNotFoundException) { return false; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                if (attempt < 5) { Thread.Sleep(50); continue; }
+                var ours = string.Equals(Path.GetFileName(storePath(Path.GetFileName(path)) ?? ""), Names.DriverInf, StringComparison.OrdinalIgnoreCase);
+                log.Write($"{Path.GetFileName(path)} is in use. By its name in the driver store it is {(ours ? "" : "not ")}ours");
+                return ours;
+            }
     }
 
     public bool IsStored(string inf) => DeviceIds.IsInf(inf) && File.Exists(Path.Combine(Native.InfFolder, inf)) && StorePath(inf) is { } path && File.Exists(path);
@@ -157,6 +169,20 @@ internal sealed class WindowsDrivers : IDrivers
         if (!DeviceIds.IsSettingsKey(key)) throw new ArgumentException("not a key of a device");
         using var k = Registry.LocalMachine.OpenSubKey(BelowMachine(key), writable: true);
         k?.DeleteValue("D3ColdSupported", throwOnMissingValue: false);
+    }
+
+    public bool IsD3coldOff(string key)
+    {
+        if (!DeviceIds.IsSettingsKey(key)) throw new ArgumentException("not a key of a device");
+        using var k = Registry.LocalMachine.OpenSubKey(BelowMachine(key));
+        return k?.GetValue("D3ColdSupported") is 0;
+    }
+
+    public void TurnD3coldOff(string key)
+    {
+        if (!DeviceIds.IsSettingsKey(key)) throw new ArgumentException("not a key of a device");
+        using var k = Registry.LocalMachine.OpenSubKey(BelowMachine(key), writable: true);
+        k?.SetValue("D3ColdSupported", 0, RegistryValueKind.DWord);
     }
 
     private static string BelowMachine(string fullKey) => fullKey.Substring(fullKey.IndexOf('\\') + 1);

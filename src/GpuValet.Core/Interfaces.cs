@@ -99,6 +99,10 @@ internal interface IDrivers
     /// <summary>Registry keys below the device's own key that hold D3ColdSupported.</summary>
     IReadOnlyList<string> D3coldKeys(string id);
     void RemoveD3cold(string key);
+    /// <summary>True if D3ColdSupported is 0 there: somebody does not want this device to lose its power.</summary>
+    bool IsD3coldOff(string key);
+    /// <summary>Sets it to 0. Does nothing if the key itself is gone.</summary>
+    void TurnD3coldOff(string key);
 }
 
 internal sealed class BatteryReading

@@ -31,8 +31,10 @@ Closing the window hides it to the notification area; the trial keeps running in
 ## Reading the result
 
 - **Works:** Your GPU slot powered down and came back cleanly. You can now use **Park GPU**. Actual battery life still depends on what apps you run.
-- **Does not work:** The GPU slot stayed awake or drew as much power as before. Parking stays disabled, and your GPU is back to normal.
+- **Does not work:** The GPU slot stayed awake or drew as much power as before. Parking stays disabled.
 - **Unclear:** Battery draw jumped around too much or the GPU woke up partway through. Close background apps and try again when the laptop is idle.
-- **No answer:** The trial was cancelled or stopped before finishing. Your GPU is back to normal.
+- **No answer:** The trial was cancelled or stopped before finishing.
+
+Your GPU comes back after every result. If GPU Valet asks for a restart instead, or says that the GPU needs attention, do that first: see [Recovery](recovery.md).
 
 You can share your laptop's result using **Help > Compatibility report**. It opens a filled-in GitHub issue in your browser with no personal details, and you choose whether to submit it.

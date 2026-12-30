@@ -19,6 +19,7 @@ internal sealed class TrayController : IDisposable
     private readonly Action _openWindow;
     private readonly Action _requestUserExit;
 
+    private readonly System.Windows.Threading.Dispatcher _dispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
     private readonly NotifyIcon _notifyIcon;
     private readonly ContextMenuStrip _menu;
     private readonly ToolStripMenuItem _statusItem;
@@ -100,15 +101,19 @@ internal sealed class TrayController : IDisposable
 
     private void OnSystemPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
     {
-        if (_disposed) return;
-        try { Refresh(); } catch { }
+        RefreshOnUiThread();
     }
 
     private void OnSystemParametersChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (_disposed || e.PropertyName != nameof(SystemParameters.HighContrast)) return;
-        try { Refresh(); } catch { }
+        if (e.PropertyName == nameof(SystemParameters.HighContrast)) RefreshOnUiThread();
     }
+
+    /// <summary>Windows may report these changes on another thread.</summary>
+    private void RefreshOnUiThread() => _dispatcher.BeginInvoke(new Action(() =>
+    {
+        try { Refresh(); } catch { }
+    }));
 
     public void Dispose()
     {

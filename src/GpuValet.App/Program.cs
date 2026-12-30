@@ -140,24 +140,28 @@ internal static class Program
             try { screenAwake.SetKeepScreenOn(false); } catch { }
             try { app.Dispatcher.BeginInvoke(new Action(ExitSilently)); } catch { }
 
-            var watchdog = new Thread(() =>
-            {
-                Thread.Sleep(1500);
-                if (Volatile.Read(ref cleanExitCompleted) == 0)
+            ExitWatchdog.Start(
+                hasExited: () => Volatile.Read(ref cleanExitCompleted) != 0,
+                cleanUp: () =>
                 {
-                    try { tray.Dispose(); } catch { }
-                    try { instance.Dispose(); } catch { }
-                    Environment.Exit(0);
-                }
-            })
-            {
-                IsBackground = true,
-                Name = "GpuValet.ExitWatchdog",
-            };
-            watchdog.Start();
+                    tray.Dispose();
+                    instance.Dispose();
+                },
+                exit: () => Environment.Exit(0));
         };
         instance.ActivateRequested += () => app.Dispatcher.BeginInvoke(new Action(window.BringToFront));
         instance.StartWatchingSignals();
+
+        // The service does not say how the time goes by. Every 10 seconds is enough, and hardly uses the battery that a trial measures.
+        var countdown = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
+        countdown.Tick += (_, _) => viewModel.RefreshTimeLeft();
+        viewModel.StateRefreshed += () => countdown.IsEnabled = viewModel.HasActiveOperation;
+
+        // Off during a trial, and nothing is asked while nobody can see the answer.
+        var lookAgain = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(MainViewModel.LookAgainSeconds) };
+        lookAgain.Tick += (_, _) => { if (window.IsVisible && window.WindowState != WindowState.Minimized) _ = viewModel.LookAgainAsync(); };
+        viewModel.StateRefreshed += () => lookAgain.IsEnabled = viewModel.CanCheckReadiness;
+        window.Activated += (_, _) => _ = viewModel.LookAgainAsync(userCameBack: true);
 
         viewModel.Start();
 
