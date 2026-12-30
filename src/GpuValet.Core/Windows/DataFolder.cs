@@ -25,6 +25,9 @@ internal sealed class DataFolder
     // SYSTEM and administrators everything, users read. P: nothing from ProgramData, which lets users add files.
     private const string Everything = "(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)";
     private const string Inherited = "D:AI(A;ID;FA;;;SY)(A;ID;FA;;;BA)(A;ID;0x1200a9;;;BU)";
+    /// <summary>For the state files. Whoever may read a file can hold it open, and so keep us from reading, replacing or deleting it.</summary>
+    public const string OnlyForUs = "D:P(A;;FA;;;SY)(A;;FA;;;BA)";
+    private static readonly string[] Private = { "state.json", "trial.json", "pause.json" };
     // Write, append, write attributes, delete a child, delete, change permissions or owner, and the generic forms.
     private const int AnyWrite = 0x2 | 0x4 | 0x10 | 0x40 | 0x100 | 0x10000 | 0x40000 | 0x80000 | 0x10000000 | 0x40000000;
     private static readonly string[] Trusted =
@@ -57,7 +60,7 @@ internal sealed class DataFolder
         {
             for (var attempt = 0; attempt < 5 && !Usable; attempt++)
             {
-                using var root = Open(_path, out var error);
+                using var root = Open(_path, out var error, evenIfInUse: true);
                 if (root == null)
                 {
                     if (error is not (2 or 3)) throw new Win32Exception(error);      // not found
@@ -104,7 +107,7 @@ internal sealed class DataFolder
             var name = System.IO.Path.GetFileName(path);
             try
             {
-                using var item = Open(path, out var error);
+                using var item = Open(path, out var error, evenIfInUse: true);
                 if (item == null) { if (error is 2 or 3) continue; throw new Win32Exception(error); }
                 if (IsLink(item)) { Remove(item); _notes.Add($"Removed the link {name}"); }
                 else if (IsFolder(item))
@@ -116,7 +119,13 @@ internal sealed class DataFolder
                 // Its other name may be anywhere, and would get the same owner and permissions. Only this name goes.
                 else if (LinksOf(item) > 1) { Remove(item); _notes.Add($"Removed {name}, which was linked from elsewhere"); }
                 else if (!IsOurs(item)) { Remove(item); _notes.Add($"Removed {name}, which somebody else made"); }
-                else if (IsOpenToOthers(item)) { SetRules(item, Inherited + _more.Replace("OICI", "ID")); _notes.Add($"Took back the permissions of {name}"); }
+                else
+                {
+                    var forUs = folder == _path && Private.Contains(name, StringComparer.OrdinalIgnoreCase);
+                    if (IsOpenToOthers(item)) _notes.Add($"Took back the permissions of {name}");
+                    else if (!forUs || !IsOpenToOthers(item, ~0)) continue;      // an earlier version let users read the state files
+                    SetRules(item, forUs ? OnlyForUs + _more.Replace("OICI", "") : Inherited + _more.Replace("OICI", "ID"));
+                }
             }
             catch (Exception e) when (e is Win32Exception or IOException or UnauthorizedAccessException)
             {
@@ -140,19 +149,25 @@ internal sealed class DataFolder
     // ---------------------------------------------------------------- one item, by its handle
 
     /// <summary>The item itself, also if it is a link. Null if it cannot be opened.</summary>
-    private static SafeFileHandle? Open(string path, out int error)
+    /// <param name="evenIfInUse">
+    /// Somebody who has it open may keep us from deleting it. That alone does not make a file of ours unsafe, so then open it to
+    /// look and to set its permissions, which nobody can prevent. Deleting or moving it through that handle fails.
+    /// </param>
+    private static SafeFileHandle? Open(string path, out int error, bool evenIfInUse = false)
     {
-        const uint shareAll = 7, openExisting = 3, itself = 0x00200000, folders = 0x02000000;      // FILE_FLAG_OPEN_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS
+        const uint shareAll = 7, openExisting = 3, inUse = 32, itself = 0x00200000, folders = 0x02000000;      // FILE_FLAG_OPEN_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS
         // Somebody may have denied us everything. As the folder above is ours, we may still delete it.
-        foreach (var access in new[] { Native.Delete | Native.ReadAttributes | Native.ReadControl | Native.WriteDac, Native.Delete | Native.ReadAttributes })
+        const uint look = Native.ReadAttributes | Native.ReadControl | Native.WriteDac;
+        error = 0;
+        foreach (var access in new[] { Native.Delete | look, Native.Delete | Native.ReadAttributes, look })
         {
+            if (access == look && !(evenIfInUse && error == inUse)) break;
             var handle = Native.CreateFileW(path, access, shareAll, IntPtr.Zero, openExisting, itself | folders, IntPtr.Zero);
             error = Marshal.GetLastWin32Error();
             if (!handle.IsInvalid) { error = 0; return handle; }
             handle.Dispose();
-            if (error != 5) return null;
+            if (error != 5 && error != inUse) break;
         }
-        error = 5;
         return null;
     }
 
@@ -173,12 +188,12 @@ internal sealed class DataFolder
     private bool IsOurs(SafeFileHandle item) => SecurityOf(item)?.Owner is { } owner && _isOurs(System.IO.Path.GetFileName(NameOf(item)), owner);
 
     /// <summary>May anybody but us change it, now or in what is made in it later?</summary>
-    private bool IsOpenToOthers(SafeFileHandle item)
+    private bool IsOpenToOthers(SafeFileHandle item, int rights = AnyWrite)
     {
         var rules = SecurityOf(item)?.DiscretionaryAcl;
         if (rules == null) return true;      // no list means everybody
         var name = System.IO.Path.GetFileName(NameOf(item));
-        return rules.Cast<GenericAce>().Any(a => a is not CommonAce c || c.AceQualifier == AceQualifier.AccessAllowed && (c.AccessMask & AnyWrite) != 0 && !_isOurs(name, c.SecurityIdentifier));
+        return rules.Cast<GenericAce>().Any(a => a is not CommonAce c || c.AceQualifier == AceQualifier.AccessAllowed && (c.AccessMask & rights) != 0 && !_isOurs(name, c.SecurityIdentifier));
     }
 
     private static void SetRules(SafeFileHandle item, string rules)

@@ -107,6 +107,7 @@ internal sealed class Operations
                 progress.At(ServiceState.Trial, OperationStep.MeasuringNormal);
                 normal = measure.Normal(card, progress.Cancel);
                 result.NormalWatts = normal.Watts;
+                ReadinessCheck.RefuseIfChanged(_w.Devices, card);      // the measurement took minutes
                 progress.At(ServiceState.Trial, OperationStep.WakingGpu);
                 _engine.WakeGpu(card.Gpu.Id);
                 progress.Cancel.ThrowIfCancellationRequested();

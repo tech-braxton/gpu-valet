@@ -361,7 +361,7 @@ internal sealed class Valet
     private bool SomebodyElseLeftWork() => _state is ServiceState.Normal or ServiceState.Parked or ServiceState.Replaced && _w.State.Load() switch
     {
         { Kind: StateKind.Good } l => l.State!.Phase != Phase.Parked,
-        { Kind: StateKind.Lost } => true,
+        { Kind: StateKind.Lost } l => !l.InUse,      // held open by another program for a moment: look again later
         _ => false,
     };
 
@@ -372,6 +372,7 @@ internal sealed class Valet
         {
             if (_running != null) return;
             var loaded = _w.State.Load();
+            if (loaded.InUse) return;
             var seen = _fileSeen;
             _fileSeen = loaded.Kind != StateKind.None;
             if (loaded.Kind == StateKind.None)

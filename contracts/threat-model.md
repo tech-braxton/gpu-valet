@@ -37,6 +37,7 @@ An administrator can already do everything that we can, so we do not defend agai
 | Planted `nvidia-smi.exe`, DLL or script | Full paths; no third-party DLLs; no scripts at run time | Review, machine tests |
 | Driver files swapped between check and use | Copied to an admin-only folder first, then checked there | Machine tests |
 | Altered saved state | Admin-only folder, and every value is checked | Engine tests |
+| Saved state held open, so that the service cannot use it | Ordinary users cannot open the state files | Engine tests |
 | Data folder made beforehand by another user, or a link in its place | Owner and permissions are set at each start; links are refused. Cleaning up removes a link itself and never goes through it, checked on the open handle and not by path, so that nothing outside the folder can be changed or deleted | Engine and machine tests |
 | Signing key left behind | Made as not exportable, deleted right after use, and checked | Machine tests |
 | Certificate trusted for longer than needed | Trusted only during a swap; checked again when the service starts | Machine tests |

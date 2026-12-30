@@ -53,7 +53,10 @@ public class RealWindowsTests
         Assert.ThrowsException<ArgumentException>(() => drivers.Reuse(@"PCI\VEN_10DE&DEV_1234\1", @"C:\x.inf"));
         Assert.ThrowsException<ArgumentException>(() => drivers.RemoveDevice("PCI\\VEN_10DE&DEV_1234\\1\" /force"));
         Assert.ThrowsException<ArgumentException>(() => drivers.RemoveD3cold(@"HKEY_LOCAL_MACHINE\SOFTWARE\x"));
-        Assert.AreEqual(CallOutcome.Done, drivers.RemovePackage("oem0.inf", true).Outcome, "not ours, so nothing is done");
+        // A name that no PC has. A real one could be ours where GPU Valet is installed, and would then really be removed.
+        const string nowhere = "oem99999.inf";
+        Assert.IsFalse(File.Exists(Path.Combine(Native.InfFolder, nowhere)));
+        Assert.AreEqual(CallOutcome.Done, drivers.RemovePackage(nowhere, true).Outcome, "not ours, so nothing is done");
     }
 
     [TestMethod]

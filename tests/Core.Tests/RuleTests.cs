@@ -349,6 +349,68 @@ public class RuleTests
         w.IsClean();
     }
 
+    /// <summary>Saved state lost, and Windows cannot restart the GPU's driver. The second try finds nothing of ours any more.</summary>
+    [TestMethod]
+    [DataRow("{ broken")]
+    [DataRow(null)]
+    public void Rule14_ASecondTryDoesNotCallTheGpuBackWhileTheParkedDriverRuns(string? text)
+    {
+        var w = Helpers.Parked();
+        w.StateText = text;
+        w.Devs[FakeWindows.Gpu].CannotRestart = true;
+        Assert.AreEqual(ExitCodes.Failed, Recovery.Run(w.World(), w));
+        Assert.IsFalse(w.Store.Contains(FakeWindows.OurInf));
+        for (var again = 0; again < 2; again++)
+        {
+            Assert.AreEqual(ExitCodes.RestartNeeded, Recovery.Run(w.World(), w));
+            Assert.IsTrue(w.IsParked);
+            Assert.AreEqual(text, w.StateText);
+        }
+        Assert.AreEqual(ServiceState.RestartNeeded, w.Service().GetStatus().State, "the service says so too");
+
+        w.Restart(newWindows: true);
+        Assert.AreEqual(ServiceState.Normal, w.Service().GetStatus().State);
+        Assert.AreEqual(ExitCodes.Done, Recovery.Run(w.World(), w));
+        Assert.IsNull(w.StateText);
+        Assert.IsFalse(w.IsParked);
+    }
+
+    [TestMethod]
+    public void Rule14_WithTheSavedStateLostTheNvidiaDriverHasToRunBeforeItIsForgotten()
+    {
+        var w = Helpers.Parked();
+        w.StateText = "{ broken";
+        w.Store.Remove(FakeWindows.NvInf);
+        Assert.AreEqual(ExitCodes.Failed, Recovery.Run(w.World(), w));
+        Assert.AreEqual(ExitCodes.Failed, Recovery.Run(w.World(), w), "still the basic driver");
+        Assert.IsNotNull(w.StateText);
+
+        // A restart does not help either, and says so instead of asking for the next one.
+        w.Restart(newWindows: true);
+        var v = w.Service();
+        Assert.AreEqual(ServiceState.NeedsAttention, v.GetStatus().State);
+        // Once the user has installed the driver, there is a way out.
+        var gpu = w.Devs[FakeWindows.Gpu];
+        w.Store.Add(FakeWindows.NvInf);
+        (gpu.Inf, gpu.Service, gpu.Running) = (FakeWindows.NvInf, "nvlddmkm", "nvlddmkm");
+        v.Must(Command.BringBack, ServiceState.Normal);
+        Assert.IsNull(w.StateText);
+    }
+
+    /// <summary>BladeEco's parked driver runs in the same host as ours. It is none of our business.</summary>
+    [TestMethod]
+    [DataRow("{ broken")]
+    [DataRow(null)]
+    public void Rule20_AGpuThatAnotherProgramParkedIsNotTakenForOurs(string? text)
+    {
+        var w = new FakeWindows { StateText = text };
+        var gpu = w.Devs[FakeWindows.Gpu];
+        (gpu.Inf, gpu.Service, gpu.Running) = ("oem60.inf", "WUDFRd", "WUDFRd");
+        Assert.AreEqual(ExitCodes.Done, Recovery.Run(w.World(), w));
+        Assert.AreEqual(ServiceState.Normal, w.Service().GetStatus().State);
+        Assert.AreEqual(0, w.Seen.Count, "no driver is touched");
+    }
+
     [TestMethod]
     public void Rule15_ACrashWhileParkedBringsTheGpuBackAndANormalStartDoesNot()
     {
@@ -464,6 +526,38 @@ public class RuleTests
         Refuses(Refusal.NotReady, w => w.Devs.Clear());
         Refuses(Refusal.NotReady, w => w.AddDevice(@"PCI\VEN_10DE&DEV_2684&SUBSYS_1&REV_A1\9", "0300", "External", "oem7.inf", "nvlddmkm", "thunderbolt"));
         Refuses(Refusal.NotReady, w => w.Sac = true);
+    }
+
+    /// <summary>The trial measures for minutes before it changes anything. What was true at the check may not be true any more.</summary>
+    [TestMethod]
+    public void Rule19_AScreenOrAnotherDriverDuringTheTrialStopsItBeforeAnyChange()
+    {
+        void Stops(Refusal why, Action<FakeWindows> change)
+        {
+            var w = new FakeWindows();
+            var start = w.Now;
+            var done = false;
+            w.OnSleep = x => { if (!done && x.Now > start + 50) { done = true; change(x); } };
+            var s = w.Service().Must(Command.StartTrial, ServiceState.Normal);
+            Assert.IsTrue(done);
+            Assert.AreEqual((Outcome.Failed, why, TrialVerdict.NoAnswer), (s.LastOutcome, s.LastRefusal, s.Verdict));
+            Assert.AreEqual(0, w.Events.Count, "nothing may change: " + string.Join(" > ", w.Events));
+        }
+        Stops(Refusal.DisplayAttached, w => w.Screens.Add(@"DISPLAY\TEST\1"));
+        Stops(Refusal.NotReady, w => w.Devs[FakeWindows.Gpu].Inf = "oem8.inf");
+        Stops(Refusal.NotReady, w => w.AddDevice(@"PCI\VEN_10DE&DEV_2684&SUBSYS_1&REV_A1\9", "0300", "External", "oem7.inf", "nvlddmkm", "thunderbolt"));
+    }
+
+    [TestMethod]
+    public void Rule19_AScreenBetweenTwoSwapsBringsEverythingBack()
+    {
+        var w = new FakeWindows();
+        var installed = 0;
+        w.OnCall = call => { if (call == "install" && ++installed == 1) w.Screens.Add(@"DISPLAY\TEST\1"); return null; };
+        var s = w.Service().Must(Command.Park, ServiceState.Normal);
+        Assert.AreEqual((Outcome.Failed, Refusal.DisplayAttached), (s.LastOutcome, s.LastRefusal));
+        Assert.AreEqual(1, installed, "the GPU itself was not swapped");
+        w.IsClean();
     }
 
     [TestMethod]

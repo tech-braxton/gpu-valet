@@ -177,6 +177,70 @@ public class DataFolderTests
         OutsideIsUntouched();
     }
 
+    /// <summary>Users may read the folder, so anybody can have a file of ours open. That is no reason to distrust it.</summary>
+    [TestMethod]
+    public void AnOpenFileOfOursIsStillOurs()
+    {
+        Secure();
+        File.WriteAllText(InData("state.json"), "s");
+        File.WriteAllText(InData("service.log"), "l");
+        foreach (var share in new[] { FileShare.None, FileShare.ReadWrite })
+            foreach (var name in new[] { "state.json", "service.log" })
+                using (new FileStream(InData(name), FileMode.Open, FileAccess.Read, share))
+                {
+                    var folder = Secure();
+                    Assert.IsNull(folder.Problem, $"{name}, {share}: " + string.Join("\n", folder.Notes));
+                    Assert.IsTrue(folder.CanUse(name));
+                }
+        // A terminal whose current folder it is holds it in the same way.
+        var before = Environment.CurrentDirectory;
+        Environment.CurrentDirectory = Data;
+        try { Assert.IsTrue(Secure() is { Problem: null, Usable: true }); }
+        finally { Environment.CurrentDirectory = before; }
+        Assert.AreEqual("s", File.ReadAllText(InData("state.json")));
+    }
+
+    /// <summary>Whoever can read the saved state can hold it, and then we can neither read nor replace it. An earlier version let users do that.</summary>
+    [TestMethod]
+    public void OrdinaryUsersCannotOpenTheStateFiles()
+    {
+        Secure();
+        bool UsersMayRead(string name) => File.GetAccessControl(InData(name)).GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().Any(r => r.IdentityReference.Value == "S-1-5-32-545");
+        var states = new[] { "state.json", "trial.json", "pause.json" };
+        foreach (var name in states.Concat(new[] { "service.log" }))
+        {
+            File.WriteAllText(InData(name), "x");
+            Assert.IsTrue(UsersMayRead(name), "as an earlier version left it");
+        }
+        // Also while one of them is being held.
+        using (new FileStream(InData("trial.json"), FileMode.Open, FileAccess.Read, FileShare.None)) Assert.IsNull(Secure().Problem);
+        foreach (var name in states) Assert.IsFalse(UsersMayRead(name), name);
+        Assert.IsTrue(UsersMayRead("service.log"), "the log is for everybody");
+        Assert.AreEqual("x", File.ReadAllText(InData("state.json")));
+    }
+
+    [TestMethod]
+    public void AStateThatIsHeldForAMomentIsNotLost()
+    {
+        Secure();
+        var w = new FakeWindows();
+        var file = new StateFile(Data, new ListLog());
+        var v = new Valet(new World(w, w, w, w, file, w, w, w, w, w, w), w, "", x => DiagnosticsReport.Build(x, new NoReport()), work => work());
+        v.Start();
+        v.Must(Command.Park, ServiceState.Parked);
+        w.Seen.Clear();
+        using (new FileStream(InData("state.json"), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            v.Poll();
+        }
+        Assert.AreEqual(ServiceState.Parked, v.GetStatus().State);
+        v.Poll();
+        Assert.IsTrue(w.IsParked);
+        Assert.AreEqual(0, w.Seen.Count, "no driver was touched");
+        v.Must(Command.BringBack, ServiceState.Normal);
+        Assert.IsFalse(File.Exists(InData("state.json")));
+    }
+
     [TestMethod]
     public void WhatCannotBeCleanedStopsParkingAndNotBringingBack()
     {
@@ -272,6 +336,8 @@ public class DataFolderTests
         // What valetctl recover saves as a person still counts as ours.
         var state = new StateFile(Data, new ListLog());
         state.Save(new SavedState { BootId = "x", Devices = Helpers.Parked().State().Devices });
+        CollectionAssert.AreEquivalent(new[] { "S-1-5-18", admins.Value }, File.GetAccessControl(InData("state.json")).GetAccessRules(true, true, typeof(SecurityIdentifier))
+            .Cast<FileSystemAccessRule>().Select(r => r.IdentityReference.Value).ToArray(), "ordinary users cannot even read it");
         Assert.AreEqual(0, Real().Notes.Count);
         Assert.AreEqual(StateKind.Good, state.Load().Kind);
 

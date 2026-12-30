@@ -42,7 +42,7 @@ internal sealed class ReadinessCheck
             if (!_w.Drivers.IsStored(f.Inf)) Blocks(ReadinessCode.OriginalPackageMissing, f.Name);
             if (Card.KindOf(f) == DeviceKind.Usb) Add(ReadinessCode.UsbControllerOnGpu, Severity.Notice, f.Name);
         }
-        foreach (var name in ScreensOn(card.Gpu.Id)) Blocks(ReadinessCode.DisplayOnGpu, name);
+        foreach (var name in ScreensOn(_w.Devices, card.Gpu.Id)) Blocks(ReadinessCode.DisplayOnGpu, name);
 
         if (mayAskGpu)
             foreach (var name in new GpuUserList(_w).Read(card.Gpu.Id).Users.Where(u => !u.System).Select(u => u.Name).Distinct(StringComparer.OrdinalIgnoreCase))
@@ -89,8 +89,25 @@ internal sealed class ReadinessCheck
         };
     }
 
+    /// <summary>
+    /// Rule 19, again: minutes can pass between the readiness check and the first change. Throws if a screen runs on the GPU by
+    /// now, or if the card is not the one that was checked. Wakes nothing.
+    /// </summary>
+    public static void RefuseIfChanged(IDevices devices, Card card)
+    {
+        RefuseIfScreen(devices, card.Gpu.Id);
+        static string Describe(Card? c) => c == null ? "" : string.Join("|", c.Functions.Select(f => $"{f.Id}|{f.Inf}|{f.Service}"));
+        if (!string.Equals(Describe(Card.Find(devices)), Describe(card), StringComparison.OrdinalIgnoreCase))
+            throw new Refused(Refusal.NotReady, "The NVIDIA GPU or its driver changed since the check");
+    }
+
+    public static void RefuseIfScreen(IDevices devices, string gpuId)
+    {
+        if (ScreensOn(devices, gpuId).Any()) throw new Refused(Refusal.DisplayAttached, "A screen runs on the GPU by now");
+    }
+
     /// <summary>Monitors are children of the display adapter that drives them.</summary>
-    private IEnumerable<string> ScreensOn(string gpuId) => _w.Devices.Monitors().Select(_w.Devices.Read)
+    private static IEnumerable<string> ScreensOn(IDevices devices, string gpuId) => devices.Monitors().Select(devices.Read)
         .Where(m => m != null && string.Equals(m.Parent, gpuId, StringComparison.OrdinalIgnoreCase)).Select(m => m!.Name);
 
     private static string Name(DeviceKind kind) => kind switch

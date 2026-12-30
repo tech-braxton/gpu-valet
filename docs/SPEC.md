@@ -68,7 +68,7 @@ src/GpuValet.App, .FakeService   tests/App.Tests   docs/user  App
 |---|---|
 | Service, pipe | `GpuValet`, `\\.\pipe\GpuValet.v1` |
 | Program folder | `%ProgramFiles%\GPU Valet` |
-| Data folder | `%ProgramData%\GpuValet` (SYSTEM and Administrators write, Users read) |
+| Data folder | `%ProgramData%\GpuValet` (SYSTEM and Administrators write, Users read, except for the state files) |
 | Driver package | `GpuValetPark.inf`, `.dll`, `.cat` |
 | Device name | `NVIDIA GPU (parked by GPU Valet)`, and the same pattern for audio and other functions |
 | Local certificate | `CN=GPU Valet local driver (this PC only)` |
@@ -131,7 +131,8 @@ These come from faults already found in BladeEco. Each one needs a test.
 **Permission**
 
 18. Park needs a trial that passed on this GPU and BIOS version.
-19. Refuse if a screen runs on the GPU, if there is not exactly one NVIDIA GPU, or if Smart App Control would block us.
+19. Refuse if a screen runs on the GPU, if there is not exactly one NVIDIA GPU, or if Smart App Control would block us. Look for
+    a screen again right before each swap.
 20. Refuse while BladeEco has the GPU off. Take BladeEco's lock (`Global\BladeEcoEngineLock`) as well as our own.
 
 ### Trial result

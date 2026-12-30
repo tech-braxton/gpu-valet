@@ -541,6 +541,49 @@ public class BehaviorAndSafetyTests
     }
 
     [TestMethod]
+    public async Task ForceCloseLeavesOutAppsThatTheUserUntickedAfterTheWarning()
+    {
+        async Task<(GpuUsersViewModel Users, StubProcessCloser Closer)> TwoAppsThatStayOpenAsync(Action<GpuUsersViewModel>? whileAsking = null)
+        {
+            var closer = new StubProcessCloser();
+            var users = new GpuUsersViewModel(new StubServiceClient(), closer);
+            users.ApplyUsers(new GpuUsers(false, new[] { new GpuUser(1001, "EditorA", false), new GpuUser(1002, "EditorB", false) }));
+            foreach (var u in users.Users) u.IsSelected = true;
+            closer.GracefulHandler = targets =>
+            {
+                whileAsking?.Invoke(users);
+                return new CloseAttemptResult(Array.Empty<int>(), targets.Select(t => t.ProcessId).ToList());
+            };
+            await users.CloseSelectedNormallyAsync();
+            return (users, closer);
+        }
+        static void Untick(GpuUsersViewModel users, int pid) => users.Users.Single(u => u.ProcessId == pid).IsSelected = false;
+
+        var (one, closer1) = await TwoAppsThatStayOpenAsync();
+        StringAssert.Contains(one.ForceWarningText, "EditorA, EditorB");
+        Untick(one, 1002);
+        StringAssert.Contains(one.ForceWarningText, "EditorA");
+        Assert.IsFalse(one.ForceWarningText.Contains("EditorB"), "the warning names what will be closed");
+        await one.ForceClosePendingAsync();
+        CollectionAssert.AreEqual(new[] { 1001 }, closer1.ForceCalls.Single().Select(t => t.ProcessId).ToList());
+        Assert.IsTrue(one.Users.Any(u => u.ProcessId == 1002));
+
+        // Nothing is left to force.
+        var (none, closer2) = await TwoAppsThatStayOpenAsync();
+        Untick(none, 1001);
+        Untick(none, 1002);
+        Assert.IsFalse(none.NeedsForceConfirmation || none.ForceCloseCommand.CanExecute(null));
+        await none.ForceClosePendingAsync();
+        Assert.AreEqual(0, closer2.ForceCalls.Count);
+
+        // The boxes can be changed while the apps are being asked, too.
+        var (during, closer3) = await TwoAppsThatStayOpenAsync(users => Untick(users, 1002));
+        Assert.IsFalse(during.ForceWarningText.Contains("EditorB"));
+        await during.ForceClosePendingAsync();
+        CollectionAssert.AreEqual(new[] { 1001 }, closer3.ForceCalls.Single().Select(t => t.ProcessId).ToList());
+    }
+
+    [TestMethod]
     public async Task ProcessCloserGuardsAgainstPidReuseOnOwnHelperProcess()
     {
         var tempDir = Path.Combine(Path.GetTempPath(), "GpuValetPidGuardTest_" + Guid.NewGuid().ToString("N"));

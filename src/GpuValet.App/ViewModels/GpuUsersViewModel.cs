@@ -173,7 +173,7 @@ public sealed class GpuUsersViewModel : ObservableObject
             {
                 continue;
             }
-            Users.Add(new GpuUserItemViewModel(u, target, RefreshCommandStates));
+            Users.Add(new GpuUserItemViewModel(u, target, OnSelectionChanged));
         }
 
         if (data.GpuAsleep)
@@ -249,14 +249,19 @@ public sealed class GpuUsersViewModel : ObservableObject
             foreach (var stillPid in result.StillRunningPids)
             {
                 var item = selected.FirstOrDefault(s => s.ProcessId == stillPid);
-                if (item != null) _pendingForceItems.Add(item);
+                // The user may have unticked it while it was asked to close.
+                if (item is { IsSelected: true }) _pendingForceItems.Add(item);
             }
 
             if (_pendingForceItems.Count > 0)
             {
-                var names = string.Join(", ", _pendingForceItems.Select(i => i.Name));
-                ForceWarningText = $"These apps did not close normally: {names}. One of them may be asking whether to save changes. Force-closing them can lose unsaved work.";
+                UpdateForceWarning();
                 StatusMessage = "Choose Keep apps open to save your work first, or Force close.";
+            }
+            else if (result.StillRunningPids.Count > 0)
+            {
+                ForceWarningText = string.Empty;
+                StatusMessage = KeptOpenMessage;
             }
             else
             {
@@ -277,7 +282,7 @@ public sealed class GpuUsersViewModel : ObservableObject
         IsClosing = true;
         try
         {
-            var toForce = _pendingForceItems.Where(i => i.CanSelect).ToList();
+            var toForce = _pendingForceItems.Where(i => i.CanSelect && i.IsSelected).ToList();
             var result = await _processCloser.ForceCloseAsync(toForce.Select(i => i.Target).ToList());
 
             foreach (var closedPid in result.ClosedPids)
@@ -302,6 +307,32 @@ public sealed class GpuUsersViewModel : ObservableObject
         {
             IsClosing = false;
         }
+    }
+
+    /// <summary>An app that is no longer ticked is never forced to close, and the warning no longer names it.</summary>
+    private void OnSelectionChanged()
+    {
+        if (!_isClosing && _pendingForceItems.RemoveAll(i => !i.IsSelected) > 0)
+        {
+            if (_pendingForceItems.Count > 0)
+            {
+                UpdateForceWarning();
+            }
+            else
+            {
+                ForceWarningText = string.Empty;
+                StatusMessage = KeptOpenMessage;
+            }
+        }
+        RefreshCommandStates();
+    }
+
+    private const string KeptOpenMessage = "The apps you unticked stay open.";
+
+    private void UpdateForceWarning()
+    {
+        var names = string.Join(", ", _pendingForceItems.Select(i => i.Name));
+        ForceWarningText = $"These apps did not close normally: {names}. One of them may be asking whether to save changes. Force-closing them can lose unsaved work.";
     }
 
     public void ClearForceConfirmation()

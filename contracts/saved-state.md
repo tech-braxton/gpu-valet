@@ -23,11 +23,16 @@ code; this page is the contract, because the machine tests and support read the 
 1. Written to a temporary file in the same folder, flushed to disk, and then swapped in.
 2. Exists from before the first change until every device is confirmed back. No file means that nothing is parked, but recovery
    still looks for our driver package.
-3. Unreadable, or with values that are not valid, is the same as lost. Never use a part of it.
+3. Unreadable, or with values that are not valid, is the same as lost. Never use a part of it. While another program holds the
+   file open, the service waits and does not start a recovery because of it.
 4. Every value is checked before use: IDs must be NVIDIA PCI devices, `inf` must match `oem<number>.inf` or a plain file name
    in `%windir%\INF`, and registry keys must be below that device's own key.
+5. If it was lost, it is only deleted once the GPU runs the NVIDIA driver again. If our package is gone but the parked driver
+   still runs, the answer is `RestartNeeded`, also without a file.
 
-If bringing back fails, the state is `RestartNeeded`. If it fails again after a new Windows start, it is `NeedsAttention`.
+If bringing back fails, the state is `RestartNeeded`. If it fails again after a new Windows start, it is `NeedsAttention`. With the
+saved state lost, it is `NeedsAttention` once nothing of ours is left and the GPU still does not run the NVIDIA driver.
 
 Beside it: `trial.json` (GPU hardware ID, BIOS version, verdict, both readings, time), `pause.json` (the NVIDIA driver from
-before an update, and the time; deleted when parking starts, or after 7 days) and `service.log`.
+before an update, and the time; deleted when parking starts, or after 7 days) and `service.log`. Only SYSTEM and administrators
+may read the three `.json` files: whoever can open one can keep the service from reading or replacing it. Users may read the log.
