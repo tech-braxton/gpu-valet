@@ -1,6 +1,8 @@
-# GPU Valet
+<p align="center"><img src="design/logo/valet-tag-256.svg" width="128" alt="GPU Valet logo: a blue valet tag with a white P"></p>
 
-Parks a laptop's NVIDIA GPU so that it stays off, and brings it back when you ask. For Windows 11.
+<h1 align="center">GPU Valet</h1>
+
+<p align="center">Parks a laptop's NVIDIA GPU so that it stays off, and brings it back when you ask. For Windows 11.</p>
 
 ![GPU Valet's main window with the NVIDIA GPU parked and off](docs/user/images/overview-parked.png)
 

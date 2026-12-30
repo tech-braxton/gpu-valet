@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640">
+  <!-- GitHub's social preview. Rendered to social-preview.png, which the owner uploads under Settings > General. -->
+  <rect width="1280" height="640" fill="#0F1D3A"/>
+  <rect y="628" width="1280" height="12" fill="#E2B35B"/>
+<svg x="110" y="130" width="380" height="380" viewBox="0 0 256 256">  <defs>
+    <linearGradient id="vt256_tag" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#25488A"/>
+      <stop offset="100%" stop-color="#14274E"/>
+    </linearGradient>
+    <linearGradient id="vt256_brass" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#F0C876"/>
+      <stop offset="100%" stop-color="#BE892E"/>
+    </linearGradient>
+    <linearGradient id="vt256_ringb" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#C9963A"/>
+      <stop offset="100%" stop-color="#9A6C20"/>
+    </linearGradient>
+    <linearGradient id="vt256_ringf" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#F5D48A"/>
+      <stop offset="100%" stop-color="#C99438"/>
+    </linearGradient>
+    <mask id="vt256_mask">
+      <rect width="256" height="256" fill="white"/>
+      <circle cx="128" cy="76" r="12" fill="black"/>
+    </mask>
+    <clipPath id="vt256_clip">
+      <path d="M 84,46 L 172,46 Q 180,46 186,52 L 208,74 Q 214,80 214,88 L 214,220 A 24,24 0 0 1 190,244 L 66,244 A 24,24 0 0 1 42,220 L 42,88 Q 42,80 48,74 L 70,52 Q 76,46 84,46 Z"/>
+    </clipPath>
+  </defs>
+
+  <!-- Back half of brass valet key ring (passes behind the top edge of the tag) -->
+  <path d="M 128,15 A 25,25 0 1 0 128,65"
+        fill="none" stroke="url(#vt256_ringb)" stroke-width="10" stroke-linecap="round"/>
+  <path d="M 128,15 A 25,25 0 0 1 153,40"
+        fill="none" stroke="url(#vt256_ringf)" stroke-width="10" stroke-linecap="round"/>
+
+  <!-- Main chamfered valet tag body with knockout eyelet -->
+  <g mask="url(#vt256_mask)">
+    <path d="M 84,46 L 172,46 Q 180,46 186,52 L 208,74 Q 214,80 214,88 L 214,220 A 24,24 0 0 1 190,244 L 66,244 A 24,24 0 0 1 42,220 L 42,88 Q 42,80 48,74 L 70,52 Q 76,46 84,46 Z"
+          fill="url(#vt256_tag)" stroke="#557BC4" stroke-width="3.5"/>
+    <!-- Subtle inner machined bevel -->
+    <path d="M 87,55 L 169,55 Q 175,55 180,60 L 200,80 Q 205,85 205,91 L 205,217 A 16,16 0 0 1 189,233 L 67,233 A 16,16 0 0 1 51,217 L 51,91 Q 51,85 56,80 L 76,60 Q 81,55 87,55 Z"
+          fill="none" stroke="#FFFFFF" stroke-opacity="0.16" stroke-width="2"/>
+    <!-- Brass collar hairline -->
+    <rect x="68" y="102" width="120" height="3.5" rx="1.75" fill="url(#vt256_brass)" opacity="0.72"/>
+    <!-- Big bold architectural white P -->
+    <path fill="#FFFFFF" fill-rule="evenodd" d="
+      M 86,118 L 143,118 A 29,29 0 0 1 143,176 L 110,176 L 110,201 A 3,3 0 0 1 107,204 L 89,204 A 3,3 0 0 1 86,201 Z
+      M 110,136 L 110,158 L 140,158 A 11,11 0 0 0 140,136 Z
+    "/>
+    <!-- Brushed-brass valet stall bar -->
+    <rect x="74" y="215" width="108" height="10" rx="5" fill="url(#vt256_brass)"/>
+  </g>
+
+  <!-- Brass eyelet grommet ring -->
+  <circle cx="128" cy="76" r="14.5" fill="none" stroke="url(#vt256_brass)" stroke-width="4.5"/>
+
+  <!-- Front arc of brass key ring passing cleanly over top collar into the eyelet (shadow clipped strictly to tag) -->
+  <path clip-path="url(#vt256_clip)" d="M 153,40 A 25,25 0 0 1 130,68"
+        fill="none" stroke="#0B162C" stroke-width="14" stroke-linecap="round" opacity="0.50"/>
+  <path d="M 153,40 A 25,25 0 0 1 128,69"
+        fill="none" stroke="url(#vt256_ringf)" stroke-width="10" stroke-linecap="round"/></svg>  <text x="540" y="290" font-family="Segoe UI" font-size="104" font-weight="700" fill="#FFFFFF">GPU Valet</text>
+  <text x="544" y="362" font-family="Segoe UI" font-size="38" fill="#D5DEEE">Parks your laptop's NVIDIA GPU,</text>
+  <text x="544" y="412" font-family="Segoe UI" font-size="38" fill="#D5DEEE">and brings it back when you ask.</text>
+  <text x="544" y="478" font-family="Segoe UI" font-size="28" font-weight="600" fill="#E2B35B">Windows 11 · free and open source</text>
+</svg>
