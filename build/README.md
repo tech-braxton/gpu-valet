@@ -78,6 +78,8 @@ job must succeed before a public repository can create the draft. Verify the che
 signatures independently. Repeat the install and recovery matrix with a real Azure certificate
 and on Windows 11 before publication. No workflow publishes the draft.
 
+The notes for the release page are in `docs/releases`. Put the commit of the draft in place of `COMMIT` before publishing.
+
 ## Driver review
 
 The Phase 0 checkout already had the new project and device property GUIDs, names and generic
