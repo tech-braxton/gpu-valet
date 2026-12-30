@@ -11,9 +11,9 @@ GPU Valet does not support desktop PCs, AMD-only laptops, external NVIDIA GPUs, 
 
 ## Steps
 
-1. Download the GPU Valet installer from the official releases page.
-2. Check the published SHA-256 checksum before running the installer.
-3. Run the installer and approve the administrator prompt.
+1. Download `GpuValetSetup.exe` from the [releases page](https://github.com/tech-braxton/gpu-valet/releases).
+2. Check it: in PowerShell, `(Get-FileHash .\GpuValetSetup.exe).Hash.ToLower()` has to show the value in `SHA256SUMS.txt`.
+3. Run the installer and approve the administrator prompt. The beta has no public certificate yet, so Windows warns about an unknown publisher.
 4. Choose whether you want GPU Valet to start with Windows (starts quietly in the notification area).
 5. Finish setup and open **GPU Valet** from the Start menu.
 
