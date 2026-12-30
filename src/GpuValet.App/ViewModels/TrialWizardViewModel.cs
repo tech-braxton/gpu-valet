@@ -41,6 +41,14 @@ public sealed class ReadinessItemViewModel
     public string NextStep { get; }
     public StatusBadgeKind Badge { get; }
     public string SeverityLabel { get; }
+    /// <summary>Leaves the list alone if it says the same already, so that asking again does not disturb the focus or a screen reader.</summary>
+    public static void Show(ObservableCollection<ReadinessItemViewModel> list, IReadOnlyList<ReadinessItem> items)
+    {
+        if (list.Select(i => (i.Item.Code, i.Item.Severity, i.Item.Subject)).SequenceEqual(items.Select(i => (i.Code, i.Severity, i.Subject)))) return;
+        list.Clear();
+        foreach (var item in items) list.Add(new ReadinessItemViewModel(item));
+    }
+
     public bool IsBlockingTrial => Item.Severity == Severity.BlocksTrial || (Item.Severity == Severity.BlocksParking && Item.Code != ReadinessCode.TrialNeeded);
 }
 
@@ -301,11 +309,7 @@ public sealed class TrialWizardViewModel : ObservableObject
     {
         _firmwareHint = readiness.Firmware;
         _readinessChecked = true;
-        ReadinessItems.Clear();
-        foreach (var item in readiness.Items)
-        {
-            ReadinessItems.Add(new ReadinessItemViewModel(item));
-        }
+        ReadinessItemViewModel.Show(ReadinessItems, readiness.Items);
 
         OnPropertyChanged(nameof(FirmwareMessage));
         OnPropertyChanged(nameof(FirmwareBadge));

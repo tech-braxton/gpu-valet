@@ -30,7 +30,8 @@ What the parts of GPU Valet agree on. **Changes go through the coordinator**, wh
 seconds to take what the service sends. Without `Subscribe`, a connection is closed after 2 idle minutes.
 
 `GetGpuUsers` is refused if there is no true answer: `Busy` while something runs, `Failed` if the NVIDIA driver does not answer. For
-parking, no answer counts as in use (`GpuUsersUnknown`).
+parking, no answer counts as in use (`GpuUsersUnknown`). The driver cannot answer yet when the GPU has only just been brought back, so
+the service asks again for up to 10 seconds first. What `GetReadiness` says can be over a moment later: ask again before relying on it.
 
 While parked, `GetReadiness` never wakes the GPU. `TrialNeeded` is only a `Notice` there, as it does not block the trial.
 

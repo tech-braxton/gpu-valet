@@ -146,25 +146,26 @@ internal sealed class Valet
     private Readiness GetReadiness()
     {
         bool busy, restart;
-        lock (_gate) (busy, restart) = (_running != null, _state == ServiceState.RestartNeeded);
+        lock (_gate) (busy, restart) = (IsBusy(), _state == ServiceState.RestartNeeded);
         var check = new ReadinessCheck(_w);
         var loaded = _w.State.Load();
-        if (loaded.Kind == StateKind.None) return check.Run(mayAskGpu: !busy);
+        if (loaded.Kind == StateKind.None) return check.Run(mayAskGpu: () => !IsBusy());
         // An empty list would say that nothing is in the way.
         if (loaded.State == null)
             throw new Refused(busy || loaded.InUse ? Refusal.Busy : restart ? Refusal.RestartNeeded : Refusal.Failed, "Something was parked, and the saved state cannot be used");
         return check.RunWhileParked(loaded.State);
     }
 
+    private bool IsBusy() { lock (_gate) return _running != null; }
+
     private GpuUsers GetGpuUsers()
     {
-        bool busy;
-        lock (_gate) busy = _running != null;
         // Never say asleep, or that nobody uses it, without having looked.
-        if (busy) throw new Refused(Refusal.Busy, "The GPU is being switched");
+        if (IsBusy()) throw new Refused(Refusal.Busy, "The GPU is being switched");
         var gpu = Card.Find(_w.Devices)?.Gpu ?? throw new Refused(Refusal.NotReady, "There is not exactly one NVIDIA GPU");
         if (gpu.RunsParkedDriver) return new GpuUsers(_w.Devices.PowerState(gpu.Id) > 0, Array.Empty<GpuUser>());      // no program can use it
-        return new GpuUserList(_w).Read(gpu.Id) ?? throw new Refused(Refusal.Failed, "The NVIDIA driver did not answer");
+        return new GpuUserList(_w).Read(gpu.Id, () => !IsBusy()) ??
+            throw (IsBusy() ? new Refused(Refusal.Busy, "The GPU is being switched") : new Refused(Refusal.Failed, "The NVIDIA driver did not answer"));
     }
 
     // ---------------------------------------------------------------- operations

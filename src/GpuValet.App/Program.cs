@@ -157,6 +157,12 @@ internal static class Program
         countdown.Tick += (_, _) => viewModel.RefreshTimeLeft();
         viewModel.StateRefreshed += () => countdown.IsEnabled = viewModel.HasActiveOperation;
 
+        // Off during a trial, and nothing is asked while nobody can see the answer.
+        var lookAgain = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(MainViewModel.LookAgainSeconds) };
+        lookAgain.Tick += (_, _) => { if (window.IsVisible && window.WindowState != WindowState.Minimized) _ = viewModel.LookAgainAsync(); };
+        viewModel.StateRefreshed += () => lookAgain.IsEnabled = viewModel.CanCheckReadiness;
+        window.Activated += (_, _) => _ = viewModel.LookAgainAsync(userCameBack: true);
+
         viewModel.Start();
 
         if (!options.StartInTray)

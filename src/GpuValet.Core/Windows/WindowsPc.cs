@@ -339,6 +339,7 @@ internal class WindowsPc : IPc
     private readonly object _smiGate = new();
     private double _smiAt = double.NegativeInfinity;
     private IReadOnlyList<GpuUser>? _smiUsers;
+    private string _smiProblem = "";
 
     /// <summary>One nvidia-smi at a time, however many programs ask, and the same answer for 2 seconds.</summary>
     public virtual IReadOnlyList<GpuUser>? GpuUsers()
@@ -359,7 +360,11 @@ internal class WindowsPc : IPc
         {
             var output = p.StandardOutput.ReadToEndAsync();
             p.BeginErrorReadLine();
-            if (!p.WaitForExit(15000) || p.ExitCode != 0 || !output.Wait(1000)) return null;
+            var ended = p.WaitForExit(15000);
+            var problem = !ended ? "nvidia-smi did not end" : p.ExitCode != 0 ? $"nvidia-smi ended with code {p.ExitCode}" : "";
+            if (problem != "" && problem != _smiProblem) _log.Write(problem);      // once: it is asked again and again
+            _smiProblem = problem;
+            if (problem != "" || !output.Wait(1000)) return null;
             return SmiTable.Processes(output.Result).Select(Describe).Where(u => u != null).Select(u => u!).ToList();
         }
         finally { _smiLeft.End(p); }

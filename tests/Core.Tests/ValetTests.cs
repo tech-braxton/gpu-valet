@@ -262,6 +262,46 @@ public class ValetTests
         Assert.AreEqual(Refusal.RestartNeeded, v.Do(Command.GetReadiness));
     }
 
+    /// <summary>Seen on a real laptop: nvidia-smi fails at once while NVIDIA's driver is still starting, after every bring back.</summary>
+    [TestMethod]
+    public void RightAfterBringingBackTheDriverGetsTimeToAnswer()
+    {
+        foreach (var command in new[] { Command.GetReadiness, Command.GetGpuUsers, Command.Park })
+        {
+            var w = Helpers.Parked();
+            var v = w.Service();
+            v.Must(Command.BringBack, ServiceState.Normal);
+            var back = w.Now;
+            (w.GpuBusyAwake, w.SmiFails) = (true, true);
+            w.OnSleep = f => { if (f.Now - back > 7) (f.SmiFails, f.GpuBusyAwake) = (false, command != Command.Park); };
+            if (command == Command.Park) v.Must(command, ServiceState.Parked);
+            else
+            {
+                var reply = v.Handle(new Request(1, command));
+                Assert.AreEqual(Refusal.None, reply.Refusal, command.ToString());
+                if (command == Command.GetReadiness) Assert.AreEqual(0, Readiness.From(reply.Data!).Items.Count);
+                Assert.IsTrue(w.Now - back < 10, "it goes on as soon as there is an answer");
+            }
+        }
+    }
+
+    [TestMethod]
+    public void ADriverThatNeverAnswersIsAskedForAWhileOnlyAndNotDuringASwitch()
+    {
+        var w = new FakeWindows { GpuBusyAwake = true, SmiFails = true };
+        var (start, runs) = (w.Now, w.SmiRuns);
+        Assert.IsNull(new GpuUserList(w.World()).Read(FakeWindows.Gpu));
+        Assert.IsTrue(w.Now - start is > 5 and <= GpuUserList.AskFor, $"{w.Now - start} s");
+        Assert.IsTrue(w.SmiRuns - runs is > 1 and <= 5, $"{w.SmiRuns - runs} times");
+
+        // Something began to switch the GPU meanwhile: asking would wake it and spoil a measurement.
+        runs = w.SmiRuns;
+        Assert.IsNull(new GpuUserList(w.World()).Read(FakeWindows.Gpu, () => false));
+        Assert.AreEqual(1, w.SmiRuns - runs);
+        var asked = 0;
+        Assert.AreEqual(0, new ReadinessCheck(w.World()).Run(() => ++asked == 1).Items.Count(i => i.Code == ReadinessCode.GpuUsersUnknown), "nobody looked, so nothing is claimed");
+    }
+
     /// <summary>One thread has read the status and is about to send it, when another one sees a change.</summary>
     [TestMethod]
     public void AnOlderStatusNeverFollowsANewerOne()

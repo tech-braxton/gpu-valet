@@ -333,6 +333,78 @@ public class BehaviorAndSafetyTests
         Assert.AreEqual("Driver missing", vm.StatusBadgeLabel);
     }
 
+    private static readonly Status NormalStatus = new() { State = ServiceState.Normal, TrialPassed = true, ServiceVersion = "0.1.0-test" };
+    private static Readiness Says(params ReadinessItem[] items) => new(FirmwareHint.LooksSupported, items);
+
+    [TestMethod]
+    public void WhatIsInTheWayGoesAwayByItselfOnceItIsOver()
+    {
+        var now = new DateTime(2026, 12, 30, 12, 0, 0, DateTimeKind.Utc);
+        var client = new StubServiceClient { NextReadiness = Says(new ReadinessItem(ReadinessCode.GpuUsersUnknown, Severity.BlocksParking)) };
+        using var vm = new MainViewModel(client, new StubScreenAwakeController(), new StubProcessCloser(), new StubExternalLauncher(), dispatch: a => a(), utcNow: () => now);
+        int Asked() => client.SentCommands.Count(c => c.Command == Command.GetReadiness);
+        void Look(bool userCameBack = false) => vm.LookAgainAsync(userCameBack).GetAwaiter().GetResult();
+        client.EmitStatus(NormalStatus);
+        Assert.IsTrue(vm.HasBlockers);
+
+        now = now.AddSeconds(3);
+        Look(userCameBack: true);
+        Assert.AreEqual(1, Asked(), "not more often than every 10 seconds");
+
+        // The same answer again: the list is not built anew under the focus or a screen reader.
+        var shown = vm.Blockers[0];
+        now = now.AddSeconds(10);
+        Look();
+        Assert.AreEqual(2, Asked());
+        Assert.AreSame(shown, vm.Blockers[0]);
+
+        // No answer: what is shown stays, and there is no alert, as nobody asked.
+        foreach (var answer in new Func<CommandReply>[] { () => new CommandReply(Refusal.Busy), () => throw new TimeoutException() })
+        {
+            client.Responder = (_, _) => answer();
+            now = now.AddSeconds(10);
+            Look();
+            Assert.IsTrue(vm.HasBlockers);
+            Assert.IsFalse(vm.HasAlertBanner);
+        }
+        client.Responder = null;
+
+        client.NextReadiness = Says();
+        now = now.AddSeconds(10);
+        Look();
+        Assert.IsFalse(vm.HasBlockers);
+
+        // Nothing is in the way: only asked when the user comes back to the window.
+        var asked = Asked();
+        client.NextReadiness = Says(new ReadinessItem(ReadinessCode.OnCharger, Severity.BlocksTrial));
+        now = now.AddSeconds(60);
+        Look();
+        Assert.AreEqual(asked, Asked());
+        Look(userCameBack: true);
+        Assert.IsTrue(vm.HasBlockers);
+
+        // Never while the GPU is switched or measured.
+        asked = Asked();
+        now = now.AddSeconds(60);
+        client.EmitStatus(new Status { State = ServiceState.Trial, Operation = OperationKind.Trial, Step = OperationStep.MeasuringNormal, TrialPassed = true, ServiceVersion = "0.1.0-test" });
+        Look(userCameBack: true);
+        Assert.AreEqual(asked, Asked());
+    }
+
+    [TestMethod]
+    public void AnOldAnswerAboutWhatIsInTheWayDoesNotReplaceANewerOne()
+    {
+        var client = new StubServiceClient { ReadinessWaits = new() };
+        using var vm = new MainViewModel(client, new StubScreenAwakeController(), new StubProcessCloser(), new StubExternalLauncher(), dispatch: a => a());
+        client.EmitStatus(NormalStatus);
+        client.EmitStatus(new Status { State = ServiceState.Parked, Parked = ParkedDetail.Off, TrialPassed = true, ServiceVersion = "0.1.0-test" });
+        client.EmitStatus(NormalStatus);
+        Assert.AreEqual(2, client.ReadinessWaits.Count);
+        client.ReadinessWaits[1].SetResult((Refusal.None, Says()));
+        client.ReadinessWaits[0].SetResult((Refusal.None, Says(new ReadinessItem(ReadinessCode.GpuUsersUnknown, Severity.BlocksParking))));
+        Assert.IsFalse(vm.HasBlockers);
+    }
+
     [TestMethod]
     public void ParkedStateHidesAppsUsingGpuAndCheckReadiness()
     {

@@ -2,6 +2,7 @@ using System;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using GpuValet.App.Copy;
 using GpuValet.App.Protocol;
@@ -47,6 +48,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private Status? _status;
     private DateTime _statusReceivedAt;
     private Readiness? _lastReadiness;
+    private int _readinessAsked, _readinessWaiting;
+    private DateTime _readinessAnsweredAt;
     private CopyMessage? _alertBanner;
     private bool _isSendingCommand;
     private bool _hasReceivedInitialStatus;
@@ -476,7 +479,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         if (!CanCheckReadiness) return;
         await AskAsync("Checking readiness", async () =>
         {
-            var (refusal, readiness) = await _client.GetReadinessAsync();
+            var (isNewest, refusal, readiness) = await AskReadinessAsync();
+            if (!isNewest) return;
             if (refusal != Refusal.None)
             {
                 AlertBanner = AppCopy.ForRefusal(refusal);
@@ -486,6 +490,47 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 ApplyReadiness(readiness);
             }
         });
+    }
+
+    /// <summary>An answer can take seconds, and the GPU can be parked and back by then. So only the one to the newest question counts.</summary>
+    private async Task<(bool IsNewest, Refusal Refusal, Readiness? Value)> AskReadinessAsync()
+    {
+        var asked = ++_readinessAsked;
+        _readinessWaiting++;
+        try
+        {
+            var (refusal, readiness) = await _client.GetReadinessAsync();
+            return (asked == _readinessAsked, refusal, readiness);
+        }
+        finally
+        {
+            _readinessWaiting--;
+            _readinessAnsweredAt = _utcNow();
+        }
+    }
+
+    /// <summary>What the service last said is in the way can be over: the battery is charged, an app has ended. Seconds between two looks.</summary>
+    public const int LookAgainSeconds = 10;
+
+    /// <summary>
+    /// Asks again without a word, if something is shown that blocks. Called now and then while the window can be seen, and when the user
+    /// comes back to it: then also if nothing was in the way. A sleeping GPU is not woken by this.
+    /// </summary>
+    public async Task LookAgainAsync(bool userCameBack = false)
+    {
+        if (!CanCheckReadiness || _status!.State != ServiceState.Normal || _readinessWaiting > 0 || ActivePage is not (AppPage.Overview or AppPage.Trial)) return;
+        if (!userCameBack && Blockers.All(b => b.Item.Severity == Severity.Notice)) return;
+        // A little less, as timers are not exact.
+        if ((_utcNow() - _readinessAnsweredAt).TotalSeconds is >= 0 and < LookAgainSeconds - 1) return;
+        try
+        {
+            var (isNewest, refusal, readiness) = await AskReadinessAsync();
+            if (isNewest && refusal == Refusal.None && readiness != null && !_disposed) ApplyReadiness(readiness);
+        }
+        catch (Exception e) when (e is TimeoutException or ProtocolException or IOException or ObjectDisposedException or OperationCanceledException)
+        {
+            // Nobody asked for this. What is shown stays, and the connection reports its own end.
+        }
     }
 
     public async Task OpenTrialAsync()
@@ -509,14 +554,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public void ApplyReadiness(Readiness readiness)
     {
         _lastReadiness = readiness;
-        Blockers.Clear();
-        if (_status == null || _status.State == ServiceState.Normal)
-        {
-            foreach (var item in readiness.Items)
-            {
-                Blockers.Add(new ReadinessItemViewModel(item));
-            }
-        }
+        ReadinessItemViewModel.Show(Blockers, _status == null || _status.State == ServiceState.Normal ? readiness.Items : Array.Empty<ReadinessItem>());
 
         Trial.ApplyReadiness(readiness);
         Help.UpdateCompatibilityPreview(_status, _lastReadiness);
