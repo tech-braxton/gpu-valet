@@ -388,6 +388,36 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>Something that was started in the tray did not work, and nobody may be looking at the window.</summary>
+    public event Action? TrayActionFailed;
+    private bool _trayWaits;
+    private DateTime? _trayFinishedBefore;
+
+    public Task ParkFromTrayAsync() => FromTrayAsync(CanPark, ParkAsync);
+    public Task BringBackFromTrayAsync() => FromTrayAsync(CanBringBack, BringBackAsync);
+
+    private async Task FromTrayAsync(bool allowed, Func<Task> action)
+    {
+        if (!allowed)
+        {
+            TrayActionFailed?.Invoke();
+            return;
+        }
+        (_trayWaits, _trayFinishedBefore) = (true, _status?.LastFinished);
+        await action();
+        LookAfterTrayAction();
+    }
+
+    /// <summary>After the answer, and after each status: a command that was accepted can still fail later.</summary>
+    private void LookAfterTrayAction()
+    {
+        if (!_trayWaits || _isSendingCommand) return;
+        var ended = _status == null || _status.Operation == OperationKind.None && _status.LastFinished != _trayFinishedBefore;
+        if (!ended && !HasAlertBanner) return;
+        _trayWaits = false;
+        if (HasAlertBanner || _status == null || _status.State is ServiceState.RestartNeeded or ServiceState.NeedsAttention) TrayActionFailed?.Invoke();
+    }
+
     public async Task BringBackAsync()
     {
         if (!CanBringBack) return;
@@ -576,6 +606,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         GpuUsers.ApplyConnectionState(state);
         Help.ApplyConnectionState(state);
         RaiseAllStateChanged();
+        LookAfterTrayAction();
     }
 
     private void ApplyStatus(Status status)
@@ -641,6 +672,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         Help.UpdateCompatibilityPreview(_status, _lastReadiness);
 
         RaiseAllStateChanged();
+        LookAfterTrayAction();
 
         // Reload readiness on initial Normal status, on every return to Normal, and whenever TrialPassed changes.
         if (status.State == ServiceState.Normal &&

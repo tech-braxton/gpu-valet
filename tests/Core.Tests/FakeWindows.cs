@@ -44,7 +44,7 @@ internal sealed class FakeWindows : IDevices, IDrivers, IPc, IClock, IStateFile,
 
     // ---------------------------------------------------------------- what goes wrong
     public bool Armed = true, Laptop = true, WindowsOk = true, Sac, BladeEco, TaskManager, RestartWanted, FilesOk = true, OnCharger, HasBattery = true, SlotDead, SlotUnknown,
-        NoWake, SmiHangs, GpuBusyAwake, LockTaken, StateWriteFails, WmiFails, TrustStays, PowerSettingStays;
+        NoWake, SmiHangs, GpuBusyAwake, LockTaken, StateWriteFails, WmiFails, TrustStays, PowerSettingStays, SmiFails;
     public string? StuckIn;
     public int Percent = 70;
     public string Bios = "1.0";
@@ -59,6 +59,8 @@ internal sealed class FakeWindows : IDevices, IDrivers, IPc, IClock, IStateFile,
 
     // ---------------------------------------------------------------- what the tests look at
     public readonly List<string> Events = new(), Lines = new(), Seen = new();
+    /// <summary>Waking the GPU and driver calls, in order.</summary>
+    public readonly List<string> Order = new();
     public int SmiRuns;
     public bool LockForever;
     public bool Awake;
@@ -228,7 +230,7 @@ internal sealed class FakeWindows : IDevices, IDrivers, IPc, IClock, IStateFile,
         }
         return new CallResult(CallOutcome.Done);
     }
-    private CallResult? Answer(string call) { Step("before " + call); Seen.Add(call); return OnCall?.Invoke(call); }
+    private CallResult? Answer(string call) { Step("before " + call); Seen.Add(call); Order.Add(call); return OnCall?.Invoke(call); }
     public IReadOnlyList<string> D3coldKeys(string id) { Alive(); return Devs.TryGetValue(id, out var d) ? d.D3cold.Distinct().ToList() : new List<string>(); }
     public void RemoveD3cold(string key) { Step("power setting removed"); if (PowerSettingStays) throw new UnauthorizedAccessException("denied"); foreach (var d in Devs.Values) d.D3cold.RemoveAll(k => k == key); }
 
@@ -255,8 +257,8 @@ internal sealed class FakeWindows : IDevices, IDrivers, IPc, IClock, IStateFile,
         return new BatteryReading { OnCharger = OnCharger, Percent = Percent, Energy = _shown, Watts = 6.04 };
     }
     private double _reported = -1;
-    public IReadOnlyList<GpuUser>? GpuUsers() { Alive(); SmiRuns++; _wokenUntil = Now + 1.5; return Users; }
-    public IGpuWaker WakeGpu() { Step("wake"); SmiRuns++; if (!NoWake && !IsParked) _wokenUntil = Now + 1.5; return new Smi(this); }
+    public IReadOnlyList<GpuUser>? GpuUsers() { Alive(); SmiRuns++; _wokenUntil = Now + 1.5; return SmiFails ? null : Users; }
+    public IGpuWaker WakeGpu() { Step("wake"); SmiRuns++; Order.Add("wake"); if (!NoWake && !IsParked) _wokenUntil = Now + 1.5; return new Smi(this); }
     private sealed class Smi : IGpuWaker
     {
         private readonly FakeWindows _w;

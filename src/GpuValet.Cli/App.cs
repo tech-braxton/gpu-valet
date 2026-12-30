@@ -328,6 +328,7 @@ Exit codes
         ReadinessCode.BatteryLow => $"charge the battery to at least {ReadinessCheck.MinBatteryPercent}%.",
         ReadinessCode.BatteryUnreadable => "the battery cannot be read, so there is nothing to measure.",
         ReadinessCode.AppsUsingGpu => $"{i.Subject} is using the GPU. Close it.",
+        ReadinessCode.GpuUsersUnknown => "the NVIDIA driver did not say which programs use the GPU. Try again in a moment, or restart.",
         ReadinessCode.TaskManagerOpen => "close Task Manager. It can crash when the GPU disappears.",
         ReadinessCode.UsbControllerOnGpu => $"{i.Subject}: whatever is plugged in there disconnects while the GPU is parked.",
         ReadinessCode.DriverFilesChanged => "the driver files are not the ones of this version. Install GPU Valet again.",

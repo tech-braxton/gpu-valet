@@ -28,6 +28,9 @@ What the parts of GPU Valet agree on. **Changes go through the coordinator**, wh
 **Limits:** 16 connections, 4 for each process. A message has to be complete within 5 seconds after it began, and a client has 5
 seconds to take what the service sends. Without `Subscribe`, a connection is closed after 2 idle minutes.
 
+`GetGpuUsers` is refused if there is no true answer: `Busy` while something runs, `Failed` if the NVIDIA driver does not answer. For
+parking, no answer counts as in use (`GpuUsersUnknown`).
+
 While parked, `GetReadiness` never wakes the GPU. `TrialNeeded` is only a `Notice` there, as it does not block the trial.
 
 `Subscribe` events and replies can arrive in any order. Only a reply has an `id`.

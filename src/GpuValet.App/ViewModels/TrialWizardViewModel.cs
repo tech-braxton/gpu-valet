@@ -271,14 +271,21 @@ public sealed class TrialWizardViewModel : ObservableObject
         else
         {
             IsMeasuring = false;
-            if (_sawActiveTrial && status.LastOperation == OperationKind.Trial)
+            if (_sawActiveTrial && status.Operation == OperationKind.None)
             {
                 _sawActiveTrial = false;
-                _verdict = status.Verdict;
+                // The verdict in the status can be that of an earlier trial, if this one did not get to an answer. After a restart of the
+                // service, the last operation may not even be a trial.
+                var ended = status.LastOperation == OperationKind.Trial;
+                _verdict = ended && status.LastOutcome is Outcome.Succeeded or Outcome.RestartNeeded ? status.Verdict : TrialVerdict.NoAnswer;
                 OnPropertyChanged(nameof(Verdict));
                 OnPropertyChanged(nameof(VerdictMessage));
                 OnPropertyChanged(nameof(VerdictBadge));
-                if (status.LastOutcome == Outcome.Failed || status.LastOutcome == Outcome.RestartNeeded)
+                if (!ended)
+                {
+                    ErrorBanner = AppCopy.ForLastOutcome(OperationKind.Trial, Outcome.Interrupted, Refusal.None);
+                }
+                else if (status.LastOutcome == Outcome.Failed || status.LastOutcome == Outcome.RestartNeeded)
                 {
                     ErrorBanner = AppCopy.ForLastOutcome(status.LastOperation, status.LastOutcome, status.LastRefusal);
                 }

@@ -46,7 +46,8 @@ public class ValetTests
             {
                 Assert.AreEqual(command == Command.Park ? ServiceState.Parking : ServiceState.BringingBack, v.GetStatus().State);
                 foreach (var other in new[] { Command.Park, Command.BringBack, Command.StartTrial, Command.PauseForUpdate }) Assert.AreEqual(Refusal.Busy, v.Do(other));
-                foreach (var read in new[] { Command.GetStatus, Command.GetReadiness, Command.GetGpuUsers, Command.GetDiagnostics }) Assert.AreEqual(Refusal.None, v.Do(read), read.ToString());
+                foreach (var read in new[] { Command.GetStatus, Command.GetReadiness, Command.GetDiagnostics }) Assert.AreEqual(Refusal.None, v.Do(read), read.ToString());
+                Assert.AreEqual(Refusal.Busy, v.Do(Command.GetGpuUsers), "it cannot be known now, and must not be made up");
                 asked++;
                 return null;
             };
@@ -333,6 +334,36 @@ public class ValetTests
         Assert.AreEqual("TrialNeeded:Notice", Ready(w => w.TrialText = null));
         Assert.AreEqual("AppsUsingGpu:BlocksParking", Ready(w => { w.GpuBusyAwake = true; w.Users.Add(new GpuUser(9, "game", false)); w.Users.Add(new GpuUser(4, "dwm", true)); }));
         Assert.AreEqual("", Ready(w => { w.GpuBusyAwake = true; w.Users.Add(new GpuUser(4, "dwm", true)); }), "parts of Windows do not count");
+        Assert.AreEqual("GpuUsersUnknown:BlocksParking", Ready(w => { w.GpuBusyAwake = true; w.SmiFails = true; }), "no answer is not the same as nobody");
+        Assert.AreEqual("", Ready(w => w.SmiFails = true), "a sleeping GPU has no users");
+    }
+
+    [TestMethod]
+    public void NoAnswerAboutTheGpusUsersIsNotNobody()
+    {
+        var w = new FakeWindows { GpuBusyAwake = true, SmiFails = true };
+        var v = w.Service();
+        Assert.AreEqual(Refusal.Failed, v.Do(Command.GetGpuUsers));
+        Assert.AreEqual(Refusal.NotReady, v.Must(Command.Park, ServiceState.Normal).LastRefusal);
+        Assert.AreEqual(0, w.Events.Count);
+
+        // Something replaced the parked driver: the GPU is awake and in use, whatever the saved state says.
+        w = Helpers.Parked();
+        v = w.Service();
+        (w.GpuBusyAwake, w.Devs[FakeWindows.Gpu].Running) = (true, "nvlddmkm");
+        w.Users.Add(new GpuUser(9, "game", false));
+        v.Poll();
+        Assert.AreEqual(ServiceState.Replaced, v.GetStatus().State);
+        var users = GpuUsers.From(v.Handle(new Request(1, Command.GetGpuUsers)).Data!);
+        Assert.AreEqual((false, "game"), (users.GpuAsleep, users.Users.Single().Name));
+
+        // While something runs, nobody looks.
+        w = new FakeWindows();
+        v = w.Service();
+        var during = Refusal.None;
+        w.OnSleep = _ => { if (during == Refusal.None) during = v.Do(Command.GetGpuUsers); };
+        v.Must(Command.StartTrial, ServiceState.Normal);
+        Assert.AreEqual(Refusal.Busy, during);
     }
 
     /// <summary>Seen on the CI machine: a related device refused to stop, so Windows asks for a restart from then on.</summary>

@@ -153,14 +153,25 @@ internal static class SafeFile
 
     private static FileStream Create(string temp, bool onlyForUs)
     {
-        // In tests an ordinary user writes, who would lock itself out.
-        if (!onlyForUs || !(Elevated.Value || IsSystem.Value)) return new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough);
+        if (!onlyForUs || RulesForUs() is not { } rules) return new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough);
         // With its permissions from the first moment. An old one would keep those it has.
-        var rules = new FileSecurity();
-        rules.SetSecurityDescriptorSddlForm(Windows.DataFolder.OnlyForUs, AccessControlSections.Access);
         File.Delete(temp);
         return new FileStream(temp, FileMode.CreateNew, FileSystemRights.Write, FileShare.None, 4096, FileOptions.WriteThrough, rules);
     }
+
+    /// <summary>Null in tests: there an ordinary user writes, who would lock itself out.</summary>
+    private static FileSecurity? RulesForUs()
+    {
+        if (!Elevated.Value && !IsSystem.Value) return null;
+        var rules = Elevated.Value ? OwnedByAdministrators() : new FileSecurity();
+        rules.SetSecurityDescriptorSddlForm(Windows.DataFolder.OnlyForUs, AccessControlSections.Access);
+        return rules;
+    }
+
+    /// <summary>An empty file that nobody else can open until this is disposed. Throws if somebody has it: see IsHeldByOthers.</summary>
+    public static FileStream Hold(string path) => RulesForUs() is { } rules
+        ? new FileStream(path, FileMode.OpenOrCreate, FileSystemRights.Write, FileShare.None, 1, FileOptions.None, rules)
+        : new FileStream(path, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
 
     private static void WriteNow(string path, string text, bool onlyForUs)
     {

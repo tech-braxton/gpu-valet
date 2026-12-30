@@ -153,10 +153,11 @@ internal sealed class Valet
     {
         bool busy;
         lock (_gate) busy = _running != null;
-        var nobody = new GpuUsers(true, Array.Empty<GpuUser>());
-        if (busy || _w.State.Load().Kind != StateKind.None) return nobody;      // a parked GPU has no users
-        var gpu = Card.Find(_w.Devices)?.Gpu;
-        return gpu == null ? nobody : new GpuUserList(_w).Read(gpu.Id);
+        // Never say asleep, or that nobody uses it, without having looked.
+        if (busy) throw new Refused(Refusal.Busy, "The GPU is being switched");
+        var gpu = Card.Find(_w.Devices)?.Gpu ?? throw new Refused(Refusal.NotReady, "There is not exactly one NVIDIA GPU");
+        if (gpu.RunsParkedDriver) return new GpuUsers(_w.Devices.PowerState(gpu.Id) > 0, Array.Empty<GpuUser>());      // no program can use it
+        return new GpuUserList(_w).Read(gpu.Id) ?? throw new Refused(Refusal.Failed, "The NVIDIA driver did not answer");
     }
 
     // ---------------------------------------------------------------- operations

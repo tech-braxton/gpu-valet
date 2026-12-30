@@ -45,8 +45,11 @@ internal sealed class ReadinessCheck
         foreach (var name in ScreensOn(_w.Devices, card.Gpu.Id)) Blocks(ReadinessCode.DisplayOnGpu, name);
 
         if (mayAskGpu)
-            foreach (var name in new GpuUserList(_w).Read(card.Gpu.Id).Users.Where(u => !u.System).Select(u => u.Name).Distinct(StringComparer.OrdinalIgnoreCase))
-                Blocks(ReadinessCode.AppsUsingGpu, name);
+        {
+            var users = new GpuUserList(_w).Read(card.Gpu.Id)?.Users;
+            if (users == null) Blocks(ReadinessCode.GpuUsersUnknown);
+            else foreach (var name in users.Where(u => !u.System).Select(u => u.Name).Distinct(StringComparer.OrdinalIgnoreCase)) Blocks(ReadinessCode.AppsUsingGpu, name);
+        }
 
         if (_w.Pc.RestartPending()) Add(ReadinessCode.RestartPending, Severity.Notice);
         if (_w.Clock.Seconds < Limits.JustStartedSeconds) Add(ReadinessCode.JustStarted, Severity.BlocksTrial);
@@ -122,12 +125,12 @@ internal sealed class GpuUserList
     private readonly World _w;
     public GpuUserList(World world) => _w = world;
 
-    /// <summary>A GPU that is powered down has no users, and asking would wake it.</summary>
-    public GpuUsers Read(string gpuId)
+    /// <summary>A GPU that is powered down has no users, and asking would wake it. Null if the driver does not say: then there may be some.</summary>
+    public GpuUsers? Read(string gpuId)
     {
         if (_w.Devices.PowerState(gpuId) > 0) return new GpuUsers(true, Array.Empty<GpuUser>());
         var users = _w.Pc.GpuUsers();
         if (users == null) _w.Log.Write("The NVIDIA driver did not say which programs use the GPU");
-        return new GpuUsers(false, users ?? Array.Empty<GpuUser>());
+        return users == null ? null : new GpuUsers(false, users);
     }
 }

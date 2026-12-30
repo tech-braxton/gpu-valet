@@ -206,6 +206,11 @@ public sealed class GpuUsersViewModel : ObservableObject
             var (refusal, users) = await _client.GetGpuUsersAsync();
             if (refusal != Refusal.None)
             {
+                // An older answer would look like a new one.
+                ClearForceConfirmation();
+                Users.Clear();
+                GpuAsleep = false;
+                StatusMessage = "GPU Valet could not check which apps use the NVIDIA GPU. Select Refresh to try again.";
                 ErrorBanner = AppCopy.ForRefusal(refusal);
             }
             else if (users != null)

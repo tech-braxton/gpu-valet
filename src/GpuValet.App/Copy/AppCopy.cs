@@ -354,6 +354,11 @@ public static class AppCopy
                 "Close programs that are using the GPU before parking or starting the trial.",
                 "Open Apps using GPU to review and close them.",
                 badge),
+            ReadinessCode.GpuUsersUnknown => new CopyMessage(
+                "GPU Valet could not check which apps use the NVIDIA GPU.",
+                "The NVIDIA driver did not answer, so an app may still be using the GPU.",
+                "Check again in a moment. If it stays like this, restart Windows.",
+                badge),
             ReadinessCode.TaskManagerOpen => new CopyMessage(
                 "Task Manager is open.",
                 "Task Manager wakes the NVIDIA GPU repeatedly to read its activity, which spoils the trial.",

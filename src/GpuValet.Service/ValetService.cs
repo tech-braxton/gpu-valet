@@ -31,7 +31,7 @@ internal sealed class ValetService : ServiceBase
         try
         {
             _log.Write($"Service {RealWorld.Version} started");
-            _lock = new EngineLock(_log);
+            _lock = new EngineLock(_log, folder.CanUse(EngineLock.FileName) ? folder.Path : null);
             var report = new WindowsReport(folder.Path, _log);
             _valet = new Valet(RealWorld.Create(folder, _log), _lock, RealWorld.Version, v => DiagnosticsReport.Build(v, report),
                 work => new Thread(() => work()) { IsBackground = true, Name = "Operation" }.Start());

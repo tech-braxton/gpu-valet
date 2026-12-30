@@ -40,8 +40,8 @@ internal sealed class TrayController : IDisposable
         _requestUserExit = requestUserExit ?? throw new ArgumentNullException(nameof(requestUserExit));
 
         _statusItem = new ToolStripMenuItem("GPU Valet") { Enabled = false };
-        _parkItem = new ToolStripMenuItem("Park GPU", null, (_, _) => _viewModel.ParkCommand.Execute(null));
-        _bringBackItem = new ToolStripMenuItem("Bring back GPU", null, (_, _) => _viewModel.BringBackCommand.Execute(null));
+        _parkItem = new ToolStripMenuItem("Park GPU", null, (_, _) => _ = _viewModel.ParkFromTrayAsync());
+        _bringBackItem = new ToolStripMenuItem("Bring back GPU", null, (_, _) => _ = _viewModel.BringBackFromTrayAsync());
         _openItem = new ToolStripMenuItem("Open GPU Valet", null, (_, _) => _openWindow());
         _exitItem = new ToolStripMenuItem("Exit", null, (_, _) => _requestUserExit());
 
@@ -67,6 +67,7 @@ internal sealed class TrayController : IDisposable
         };
 
         _viewModel.StateRefreshed += Refresh;
+        _viewModel.TrayActionFailed += _openWindow;      // it says there what went wrong
         SystemEvents.UserPreferenceChanged += OnSystemPreferenceChanged;
         SystemParameters.StaticPropertyChanged += OnSystemParametersChanged;
         Refresh();
@@ -114,6 +115,7 @@ internal sealed class TrayController : IDisposable
         if (_disposed) return;
         _disposed = true;
         _viewModel.StateRefreshed -= Refresh;
+        _viewModel.TrayActionFailed -= _openWindow;
         SystemEvents.UserPreferenceChanged -= OnSystemPreferenceChanged;
         SystemParameters.StaticPropertyChanged -= OnSystemParametersChanged;
         try

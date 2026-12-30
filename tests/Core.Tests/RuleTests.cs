@@ -42,6 +42,8 @@ public class RuleTests
         w.Service().Must(Command.Park, ServiceState.Parked);
         var swaps = w.Events.Where(e => e.StartsWith("park ")).ToList();
         Assert.AreEqual("park 0403 gpu D0,park 0C03 gpu D0,park 0300 gpu D0", string.Join(",", swaps));
+        // The first one is from before anything is changed.
+        Assert.AreEqual("wake,wake,install,wake,install,wake,install", string.Join(",", w.Order), "each swap has its own, right before it");
     }
 
     [TestMethod]
@@ -165,6 +167,24 @@ public class RuleTests
         w.OnCall = c => c == "install" ? new CallResult(CallOutcome.Done) : null;      // says it worked, but nothing changed
         var s = w.Service().Must(Command.Park, ServiceState.Normal);
         Assert.AreEqual(Outcome.Failed, s.LastOutcome);
+        Assert.AreEqual(1, w.Seen.Count(c => c == "install"), "it stops at that device");
+        w.IsClean();
+    }
+
+    /// <summary>Configured for our package, but the old driver goes on: Windows could not restart the device.</summary>
+    [TestMethod]
+    public void Rule06_AlsoWhileParkingItIsWhatRunsThatCounts()
+    {
+        var w = new FakeWindows();
+        w.OnCall = c =>
+        {
+            if (c != "install") return null;
+            w.Store.Add(FakeWindows.OurInf);
+            (w.Devs[FakeWindows.Audio].Inf, w.Devs[FakeWindows.Audio].Service) = (FakeWindows.OurInf, "WUDFRd");
+            return new CallResult(CallOutcome.Done);
+        };
+        Assert.AreEqual(Outcome.Failed, w.Service().Must(Command.Park, ServiceState.Normal).LastOutcome);
+        Assert.AreEqual(1, w.Seen.Count(c => c == "install"), "it stops at that device");
         w.IsClean();
     }
 
@@ -303,6 +323,31 @@ public class RuleTests
             Assert.AreNotEqual(ServiceState.Parked, v.GetStatus().State);
             Assert.AreNotEqual("WUDFRd", w.Devs[FakeWindows.Gpu].Running);
         }
+    }
+
+    [TestMethod]
+    public void Rule09_AWaitStartsAgainAfterThePcSlept()
+    {
+        var w = new FakeWindows();
+        var slept = false;
+        w.OnSleep = x => { if (!slept) { slept = true; x.Now += 1000; } };
+        var ready = w.Now + 1000 + 20;
+        Assert.IsTrue(Wait.Until(w, 30, () => w.Now >= ready), "20 s after waking up is within 30 s");
+        Assert.IsFalse(Wait.Until(w, 30, () => false));
+    }
+
+    /// <summary>Also one that nobody thought of, when one device is swapped already.</summary>
+    [TestMethod]
+    [DataRow(Command.Park)]
+    [DataRow(Command.StartTrial)]
+    public void Rule12_AnUnexpectedErrorEndsInBringBackAsWell(Command command)
+    {
+        var w = new FakeWindows();
+        var installs = 0;
+        w.OnCall = c => c == "install" && ++installs == 2 ? throw new InvalidOperationException("a driver call failed") : null;
+        Assert.AreEqual(Outcome.Failed, w.Service().Must(command, ServiceState.Normal).LastOutcome);
+        Assert.AreEqual(2, installs);
+        w.IsClean();
     }
 
     [TestMethod]
@@ -454,6 +499,23 @@ public class RuleTests
         w.State();
         w.Devs[FakeWindows.Audio].Works = true;
         v.Must(Command.BringBack, ServiceState.Normal);
+        w.IsClean();
+    }
+
+    /// <summary>Rule 5 as well: Windows would prefer it for the audio device.</summary>
+    [TestMethod]
+    public void Rule14_ItIsNotRestoredWhileOurPackageIsStillInstalled()
+    {
+        var w = new FakeWindows();
+        w.Devs.Remove(FakeWindows.Audio);      // so that the GPU itself is back without the package being removed
+        w.Service().Must(Command.Park, ServiceState.Parked);
+        w.OnCall = c => c.StartsWith("remove ") ? new CallResult(CallOutcome.Failed, 5) : null;
+        w.Service().Must(Command.BringBack, ServiceState.RestartNeeded);
+        Assert.IsFalse(w.IsParked);
+        Assert.IsNotNull(w.StateText);
+        w.OnCall = null;
+        w.Restart(newWindows: true);
+        Assert.AreEqual(ServiceState.Normal, w.Service().GetStatus().State);
         w.IsClean();
     }
 
@@ -707,7 +769,7 @@ public class RuleTests
         var names = new[] { @"Local\GpuValetTest" + Guid.NewGuid(), @"Local\GpuValetTest" + Guid.NewGuid() };
         var others = names.Select(n => new System.Threading.Mutex(false, n)).ToList();
         var log = new ListLog();
-        using var locks = new EngineLock(log, names);
+        using var locks = new EngineLock(log, null, names);
         Assert.AreEqual(0, log.Lines.Count);
         bool Free(System.Threading.Mutex m) => System.Threading.Tasks.Task.Run(() => { var got = m.WaitOne(0); if (got) m.ReleaseMutex(); return got; }).Result;
         using (var held = locks.TryTake(5))
@@ -729,6 +791,64 @@ public class RuleTests
         forever.KeepForever();
         forever.Dispose();
         foreach (var o in others) { Assert.IsFalse(Free(o)); o.Dispose(); }
+    }
+}
+
+/// <summary>The second lock: a file in the data folder.</summary>
+[TestClass]
+public class LockFileTests
+{
+    private readonly string _folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "GpuValetTest-" + Guid.NewGuid().ToString("N"));
+    private readonly ListLog _log = new();
+    [TestInitialize] public void Make() => System.IO.Directory.CreateDirectory(_folder);
+    [TestCleanup] public void Remove() => System.IO.Directory.Delete(_folder, true);
+    private static string[] Name() => new[] { @"Local\GpuValetTest" + Guid.NewGuid() };
+
+    /// <summary>A lock that somebody made so that we may wait for it, but not look at it. It used to end the service.</summary>
+    [TestMethod]
+    public void ALockThatAUserMadeNeitherStopsNorJoinsTheTwo()
+    {
+        var names = Name();
+        var rules = new System.Security.AccessControl.MutexSecurity();
+        using var me = System.Security.Principal.WindowsIdentity.GetCurrent();
+        rules.AddAccessRule(new System.Security.AccessControl.MutexAccessRule(me.User!, System.Security.AccessControl.MutexRights.Synchronize | System.Security.AccessControl.MutexRights.Modify, System.Security.AccessControl.AccessControlType.Allow));
+        using var planted = new System.Threading.Mutex(false, names[0], out _, rules);
+        using var service = new EngineLock(_log, _folder, names);
+        using var recover = new EngineLock(_log, _folder, names);
+        Assert.AreEqual(2, _log.Lines.Count(l => l.Contains("ordinary user")));
+        using (var held = service.TryTake(1))
+        {
+            Assert.IsNotNull(held);
+            Assert.IsNull(recover.TryTake(0.2), "the file still keeps them apart");
+        }
+        using (var held = recover.TryTake(1)) Assert.IsNotNull(held, "free again");
+    }
+
+    [TestMethod]
+    public void AfterAStuckCallTheFileStaysTaken()
+    {
+        using var one = new EngineLock(_log, _folder, Name());
+        using var other = new EngineLock(_log, _folder, Name());
+        var held = one.TryTake(1)!;
+        held.KeepForever();
+        held.Dispose();
+        Assert.IsNull(other.TryTake(0));
+        Release(held);
+    }
+    /// <summary>What the end of the process does, so that the folder can be deleted.</summary>
+    private static void Release(IHeldLock held)
+    {
+        held.GetType().GetField("_forever", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(held, false);
+        held.Dispose();
+    }
+
+    [TestMethod]
+    public void AFileThatCannotBeMadeDoesNotStopRecovery()
+    {
+        using var locks = new EngineLock(_log, System.IO.Path.Combine(_folder, "missing"), Name());
+        using var held = locks.TryTake(1);
+        Assert.IsNotNull(held);
+        Assert.IsTrue(_log.Lines.Any(l => l.StartsWith("The lock file")));
     }
 }
 
