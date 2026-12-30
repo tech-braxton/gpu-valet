@@ -178,8 +178,9 @@
 
         <!-- Compact About GPU Valet identity card (displays the full Valet Key Tag mark in Help) -->
         <Border Style="{StaticResource CardBorderStyle}" Padding="18,14">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <views:BrandMark Width="40"
+            <DockPanel VerticalAlignment="Center">
+                <views:BrandMark DockPanel.Dock="Left"
+                                 Width="40"
                                  Height="40"
                                  ShowKeyRing="True"
                                  Margin="0,0,14,0"
@@ -189,9 +190,10 @@
                                Style="{StaticResource SubheadingTextStyle}" />
                     <TextBlock Text="MIT license · Local service · No network connections of its own"
                                Style="{StaticResource CaptionTextStyle}"
+                               TextWrapping="Wrap"
                                Margin="0,2,0,0" />
                 </StackPanel>
-            </StackPanel>
+            </DockPanel>
         </Border>
     </StackPanel>
 </UserControl>
