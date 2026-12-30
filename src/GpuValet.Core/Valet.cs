@@ -153,10 +153,11 @@ internal sealed class Valet
     {
         bool busy;
         lock (_gate) busy = _running != null;
-        var nobody = new GpuUsers(true, Array.Empty<GpuUser>());
-        if (busy || _w.State.Load().Kind != StateKind.None) return nobody;      // a parked GPU has no users
-        var gpu = Card.Find(_w.Devices)?.Gpu;
-        return gpu == null ? nobody : new GpuUserList(_w).Read(gpu.Id);
+        // Never say asleep, or that nobody uses it, without having looked.
+        if (busy) throw new Refused(Refusal.Busy, "The GPU is being switched");
+        var gpu = Card.Find(_w.Devices)?.Gpu ?? throw new Refused(Refusal.NotReady, "There is not exactly one NVIDIA GPU");
+        if (gpu.RunsParkedDriver) return new GpuUsers(_w.Devices.PowerState(gpu.Id) > 0, Array.Empty<GpuUser>());      // no program can use it
+        return new GpuUserList(_w).Read(gpu.Id) ?? throw new Refused(Refusal.Failed, "The NVIDIA driver did not answer");
     }
 
     // ---------------------------------------------------------------- operations
@@ -228,7 +229,9 @@ internal sealed class Valet
             _running = null;
             _w.Log.Write($"{running.Kind} ended: {_state}, {_lastOutcome}, {_lastRefusal}");
         }
-        Look();
+        // The operation has ended, whatever Windows cannot say now. An exception here would end the service.
+        try { Look(); }
+        catch (Exception e) { _w.Log.Write($"Looking at the GPU failed: {e.GetType().Name}: {e.Message}"); }
         Announce();
     }
 
@@ -322,12 +325,12 @@ internal sealed class Valet
     private ServiceState StateFromFile()
     {
         var loaded = _w.State.Load();
+        if (_operations.Engine.IsStuck(loaded)) return ServiceState.RestartNeeded;
         return loaded.Kind switch
         {
             StateKind.None => ServiceState.Normal,
             StateKind.Newer => ServiceState.NeedsAttention,
             StateKind.Lost => ServiceState.BringingBack,
-            _ when loaded.State!.Stuck && loaded.State.BootId == _w.Pc.BootId => ServiceState.RestartNeeded,
             _ => loaded.State!.Phase == Phase.Parked ? ServiceState.Parked : ServiceState.BringingBack,
         };
     }
@@ -511,7 +514,24 @@ internal sealed class Valet
         return atStart == null ? null : (int)Math.Max(5, atStart.Value - Math.Max(0, _w.Clock.Seconds - _running.StepStarted));
     }
 
+    /// <summary>Telling others how it goes never stops the work, least of all a recovery.</summary>
     private void Announce()
+    {
+        try
+        {
+            AnnounceNow();
+            _announceProblem = "";
+        }
+        catch (Exception e)
+        {
+            var problem = $"{e.GetType().Name}: {e.Message}";
+            if (problem != _announceProblem) _w.Log.Write("The status could not be read: " + problem);      // once: this is asked every few seconds
+            _announceProblem = problem;
+        }
+    }
+    private string _announceProblem = "";
+
+    private void AnnounceNow()
     {
         Status status;
         lock (_gate)

@@ -540,6 +540,112 @@ public class BehaviorAndSafetyTests
         Assert.IsFalse(vm.GpuUsers.NeedsForceConfirmation);
     }
 
+    /// <summary>Methods and constructors of a type that call another one, or make a delegate of it.</summary>
+    private static System.Collections.Generic.IEnumerable<string> MethodsThatUse(MethodInfo wanted, Type type)
+    {
+        const BindingFlags all = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
+        foreach (var method in type.GetMethods(all).Cast<MethodBase>().Concat(type.GetConstructors(all)))
+        {
+            var il = method.GetMethodBody()?.GetILAsByteArray();
+            if (il == null) continue;
+            for (var i = 0; i <= il.Length - 5; i++)
+            {
+                var twoBytes = il[i] == 0xFE && i <= il.Length - 6 && il[i + 1] == 0x06;      // ldftn
+                if (il[i] != 0x28 && il[i] != 0x6F && !twoBytes) continue;                    // call, callvirt
+                MethodBase? used = null;
+                // These bytes may just as well be part of something else, and then name no method.
+                try { used = type.Module.ResolveMethod(BitConverter.ToInt32(il, twoBytes ? i + 2 : i + 1)); }
+                catch (Exception e) when (e is ArgumentException or BadImageFormatException) { }
+                if (used == null || used != wanted) continue;
+                yield return $"{type.FullName}.{method.Name}";
+                break;
+            }
+        }
+    }
+
+    /// <summary>Never runs. For the test of the search above.</summary>
+    private sealed class UsesTheUncheckedConnection
+    {
+        private readonly Func<string, int, CancellationToken, Task<System.IO.Pipes.NamedPipeClientStream>> _delegate;
+        private readonly Func<Task<System.IO.Pipes.NamedPipeClientStream>> _lambda = () => PipeClient.ConnectUncheckedAsync("x", 1, default);
+        public UsesTheUncheckedConnection() => _delegate = PipeClient.ConnectUncheckedAsync;
+        public Task<System.IO.Pipes.NamedPipeClientStream> Method() => _delegate == null ? _lambda() : PipeClient.ConnectUncheckedAsync("x", 1, default);
+    }
+
+    /// <summary>The service was restarted, or the lock was taken: there is no answer, and an older one must not stand in for it.</summary>
+    [TestMethod]
+    [DataRow(OperationKind.None, Outcome.None)]
+    [DataRow(OperationKind.Trial, Outcome.Failed)]
+    [DataRow(OperationKind.Trial, Outcome.Interrupted)]
+    public void ATrialThatWasCutShortEndsWithoutAnAnswer(OperationKind last, Outcome outcome)
+    {
+        var (vm, client, _, _, _) = CreateVm();
+        using var _ = vm;
+        client.EmitStatus(new Status { State = ServiceState.Trial, Operation = OperationKind.Trial, Step = OperationStep.MeasuringNormal, ServiceVersion = "0.1.0-test" });
+        Assert.AreEqual(TrialStage.Progress, vm.Trial.Stage);
+        client.EmitConnectionState(ServiceConnectionState.Disconnected);
+        client.EmitStatus(new Status
+        {
+            State = ServiceState.Normal, TrialPassed = true, Verdict = TrialVerdict.Works, LastOperation = last, LastOutcome = outcome,
+            LastRefusal = outcome == Outcome.Failed ? Refusal.Busy : Refusal.None, ServiceVersion = "0.1.0-test",
+        });
+        Assert.AreEqual((TrialStage.Result, TrialVerdict.NoAnswer), (vm.Trial.Stage, vm.Trial.Verdict));
+    }
+
+    [TestMethod]
+    public async Task AGpuUserCheckThatFailsDoesNotKeepTheOldAnswer()
+    {
+        var (vm, client, _, _, _) = CreateVm();
+        using var _ = vm;
+        client.EmitStatus(new Status { State = ServiceState.Normal, TrialPassed = true, ServiceVersion = "0.1.0-test" });
+        client.NextGpuUsers = new GpuUsers(true, Array.Empty<GpuUser>());
+        await vm.GpuUsers.RefreshAsync();
+        StringAssert.Contains(vm.GpuUsers.StatusMessage, "asleep");
+
+        client.Responder = (_, _) => new CommandReply(Refusal.Failed);
+        await vm.GpuUsers.RefreshAsync();
+        Assert.IsTrue(vm.GpuUsers.HasErrorBanner);
+        Assert.IsFalse(vm.GpuUsers.GpuAsleep || vm.GpuUsers.StatusMessage.Contains("asleep"));
+        StringAssert.Contains(vm.GpuUsers.StatusMessage, "could not check");
+    }
+
+    [TestMethod]
+    public async Task ATrayActionThatFailsOpensTheWindowAndOneThatWorksDoesNot()
+    {
+        var before = new DateTime(2026, 12, 28, 10, 0, 0, DateTimeKind.Utc);
+        Status Now(ServiceState state, Outcome outcome = Outcome.None, Refusal refusal = Refusal.None, OperationKind running = OperationKind.None, int finished = 0) => new()
+        {
+            State = state, TrialPassed = true, ServiceVersion = "0.1.0-test", Operation = running, LastOperation = OperationKind.Park, LastOutcome = outcome, LastRefusal = refusal,
+            LastFinished = before.AddMinutes(finished),
+        };
+        async Task<int> OpenedAsync(Refusal answer, params Status[] then)
+        {
+            var (vm, client, _, _, _) = CreateVm();
+            using var _ = vm;
+            var opened = 0;
+            vm.TrayActionFailed += () => opened++;
+            client.EmitStatus(Now(ServiceState.Normal));
+            client.Responder = (command, _) => command == Command.Park ? new CommandReply(answer) : new CommandReply(Refusal.Failed);
+            await vm.ParkFromTrayAsync();
+            foreach (var s in then) client.EmitStatus(s);
+            return opened;
+        }
+        var parking = Now(ServiceState.Parking, running: OperationKind.Park);
+        Assert.AreEqual(1, await OpenedAsync(Refusal.GpuInUse), "refused at once");
+        Assert.AreEqual(1, await OpenedAsync(Refusal.None, parking, Now(ServiceState.Normal, Outcome.Failed, Refusal.DisplayAttached, finished: 1), Now(ServiceState.Normal, Outcome.Failed, Refusal.DisplayAttached, finished: 1)), "failed later, and once only");
+        Assert.AreEqual(1, await OpenedAsync(Refusal.None, parking, Now(ServiceState.RestartNeeded, Outcome.RestartNeeded, Refusal.RestartNeeded, finished: 1)));
+        Assert.AreEqual(0, await OpenedAsync(Refusal.None, parking, Now(ServiceState.Parked, Outcome.Succeeded, finished: 1)));
+
+        // The same from the window opens nothing.
+        var (own, ownClient, _, _, _) = CreateVm();
+        using var __ = own;
+        own.TrayActionFailed += () => Assert.Fail("not from the tray");
+        ownClient.EmitStatus(Now(ServiceState.Normal));
+        ownClient.Responder = (_, _) => new CommandReply(Refusal.GpuInUse);
+        await own.ParkAsync();
+        Assert.IsTrue(own.HasAlertBanner);
+    }
+
     [TestMethod]
     public async Task ForceCloseLeavesOutAppsThatTheUserUntickedAfterTheWarning()
     {
@@ -929,32 +1035,13 @@ public static class Program
             "Release GpuValet.exe must not contain the --fake switch.");
 
         var uncheckedMethod = typeof(PipeClient).GetMethod(nameof(PipeClient.ConnectUncheckedAsync), BindingFlags.Public | BindingFlags.Static)!;
-        foreach (var type in appAssembly.GetTypes())
-        {
-            foreach (var method in type.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly))
-            {
-                var body = method.GetMethodBody();
-                if (body == null) continue;
-                var il = body.GetILAsByteArray();
-                if (il == null) continue;
-                for (var i = 0; i <= il.Length - 5; i++)
-                {
-                    if (il[i] == 0x28 || il[i] == 0x6F || (il[i] == 0xFE && i <= il.Length - 6 && il[i + 1] == 0x06))
-                    {
-                        var offset = il[i] == 0xFE ? i + 2 : i + 1;
-                        var token = BitConverter.ToInt32(il, offset);
-                        try
-                        {
-                            var resolved = type.Module.ResolveMethod(token);
-                            Assert.AreNotEqual(uncheckedMethod, resolved, $"Release method {type.FullName}.{method.Name} must not reference ConnectUncheckedAsync.");
-                        }
-                        catch
-                        {
-                        }
-                    }
-                }
-            }
-        }
+        var found = appAssembly.GetTypes().SelectMany(type => MethodsThatUse(uncheckedMethod, type)).ToList();
+        Assert.AreEqual("", string.Join(", ", found), "Release code must not reference ConnectUncheckedAsync.");
+
+        // The search has to be able to find one, in each kind of place.
+        var known = MethodsThatUse(uncheckedMethod, typeof(UsesTheUncheckedConnection)).Concat(typeof(UsesTheUncheckedConnection)
+            .GetNestedTypes(BindingFlags.NonPublic).SelectMany(type => MethodsThatUse(uncheckedMethod, type))).ToList();
+        Assert.AreEqual(3, known.Count, string.Join(", ", known));
 #else
         Assert.IsTrue(AppLaunchOptions.TryParse(new[] { "--fake" }, out var opts, out _));
         Assert.IsTrue(opts.UseFakeService);

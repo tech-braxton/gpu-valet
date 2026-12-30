@@ -219,6 +219,26 @@ function Test-Repair {
     Copy-Item $failedCli $cli -Force
     Install-TestBuild
     Assert-True ((Get-FileHash $cli).Hash -eq $original) 'repaired CLI after exit code 1'
+
+    # The same for the app, which setup asks to close first. Text cannot start; the other one ends as a crash does.
+    $originalApp = (Get-FileHash "$app\GpuValet.exe").Hash
+    [IO.File]::WriteAllText("$app\GpuValet.exe",'damaged executable')
+    Install-TestBuild
+    Assert-True ((Get-FileHash "$app\GpuValet.exe").Hash -eq $originalApp) 'replaced app that cannot start'
+    $crashing = "$env:RUNNER_TEMP\Crashing.exe"
+    Add-Type -TypeDefinition 'public class Crashing { public static int Main() { return -532462766; } }' -OutputAssembly $crashing -OutputType ConsoleApplication
+    Copy-Item $crashing "$app\GpuValet.exe" -Force
+    Install-TestBuild
+    Assert-True ((Get-FileHash "$app\GpuValet.exe").Hash -eq $originalApp) 'replaced app that crashes'
+}
+
+function Test-ServiceThatCannotStart {
+    # Without this variable the service of a machine-test build refuses to start.
+    [Environment]::SetEnvironmentVariable('GPUVALET_MACHINE_TEST',$null,'Machine')
+    try { Invoke-Setup -Fail }
+    finally { [Environment]::SetEnvironmentVariable('GPUVALET_MACHINE_TEST','1','Machine') }
+    Assert-True (Select-String -Path "$env:RUNNER_TEMP\setup.log" -SimpleMatch -Pattern 'Could not start GPU Valet' -Quiet) 'setup says that the service did not start'
+    Assert-True (!(Get-Service GpuValet -ErrorAction SilentlyContinue)) 'no half-installed service'
 }
 
 function Start-TrayForSetup($Action) {
@@ -272,6 +292,7 @@ $env:GPUVALET_MACHINE_TEST = '1'
 try {
     New-Pair
     $baseline = @(Get-Inventory | Sort-Object)
+    Test-ServiceThatCannotStart
     Install-TestBuild
     Test-Access
     foreach ($ext in 'dll','inf','cat') { Test-Altered $ext }

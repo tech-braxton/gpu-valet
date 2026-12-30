@@ -35,7 +35,7 @@ internal static class Program
         var folder = new DataFolder(DataFolder.Default).Secure();
         foreach (var note in folder.Notes) Console.Error.WriteLine(note);
         var log = RealWorld.LogIn(folder);
-        using var locks = new EngineLock(log);
+        using var locks = new EngineLock(log, folder.CanUse(EngineLock.FileName) ? folder.Path : null);
         return Recovery.Run(RealWorld.Create(folder, log), locks);
     }
 }

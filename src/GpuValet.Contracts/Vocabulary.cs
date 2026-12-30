@@ -98,6 +98,8 @@ public enum ReadinessCode
     OriginalPackageMissing, SmartAppControlOn, DisplayOnGpu, OtherAppActive, RestartPending, JustStarted,
     OnCharger, BatteryLow, BatteryUnreadable, AppsUsingGpu, TaskManagerOpen, UsbControllerOnGpu,
     DriverFilesChanged, TrialNeeded,
+    /// <summary>The NVIDIA driver did not say which programs use the GPU, so it may be in use.</summary>
+    GpuUsersUnknown,
 }
 
 /// <summary>How the driver of this build is signed. Fixed at build time.</summary>

@@ -44,7 +44,8 @@ internal sealed class FakeWindows : IDevices, IDrivers, IPc, IClock, IStateFile,
 
     // ---------------------------------------------------------------- what goes wrong
     public bool Armed = true, Laptop = true, WindowsOk = true, Sac, BladeEco, TaskManager, RestartWanted, FilesOk = true, OnCharger, HasBattery = true, SlotDead, SlotUnknown,
-        NoWake, SmiHangs, GpuBusyAwake, LockTaken, StateWriteFails;
+        NoWake, SmiHangs, GpuBusyAwake, LockTaken, StateWriteFails, WmiFails, TrustStays, PowerSettingStays, SmiFails;
+    public string? StuckIn;
     public int Percent = 70;
     public string Bios = "1.0";
     public double NormalWatts = 6, ParkedWatts = 5, ReportEvery = 15;
@@ -58,6 +59,8 @@ internal sealed class FakeWindows : IDevices, IDrivers, IPc, IClock, IStateFile,
 
     // ---------------------------------------------------------------- what the tests look at
     public readonly List<string> Events = new(), Lines = new(), Seen = new();
+    /// <summary>Waking the GPU and driver calls, in order.</summary>
+    public readonly List<string> Order = new();
     public int SmiRuns;
     public bool LockForever;
     public bool Awake;
@@ -227,9 +230,9 @@ internal sealed class FakeWindows : IDevices, IDrivers, IPc, IClock, IStateFile,
         }
         return new CallResult(CallOutcome.Done);
     }
-    private CallResult? Answer(string call) { Step("before " + call); Seen.Add(call); return OnCall?.Invoke(call); }
+    private CallResult? Answer(string call) { Step("before " + call); Seen.Add(call); Order.Add(call); return OnCall?.Invoke(call); }
     public IReadOnlyList<string> D3coldKeys(string id) { Alive(); return Devs.TryGetValue(id, out var d) ? d.D3cold.Distinct().ToList() : new List<string>(); }
-    public void RemoveD3cold(string key) { Step("power setting removed"); foreach (var d in Devs.Values) d.D3cold.RemoveAll(k => k == key); }
+    public void RemoveD3cold(string key) { Step("power setting removed"); if (PowerSettingStays) throw new UnauthorizedAccessException("denied"); foreach (var d in Devs.Values) d.D3cold.RemoveAll(k => k == key); }
 
     // ---------------------------------------------------------------- IPc
     public string BootId { get { Alive(); return "boot" + Boot; } }
@@ -239,7 +242,7 @@ internal sealed class FakeWindows : IDevices, IDrivers, IPc, IClock, IStateFile,
     public bool IsSupportedWindows() => WindowsOk;
     public bool SmartAppControlOn() => Sac;
     public bool NeedsNvidiaDriver => true;
-    public string BiosVersion() => Bios;
+    public string BiosVersion() => WmiFails ? throw new InvalidOperationException("WMI does not answer") : Bios;
     public bool BladeEcoActive() => BladeEco;
     public bool TaskManagerRunning() => TaskManager;
     public bool RestartPending() => RestartWanted;
@@ -254,8 +257,8 @@ internal sealed class FakeWindows : IDevices, IDrivers, IPc, IClock, IStateFile,
         return new BatteryReading { OnCharger = OnCharger, Percent = Percent, Energy = _shown, Watts = 6.04 };
     }
     private double _reported = -1;
-    public IReadOnlyList<GpuUser>? GpuUsers() { Alive(); SmiRuns++; _wokenUntil = Now + 1.5; return Users; }
-    public IGpuWaker WakeGpu() { Step("wake"); SmiRuns++; if (!NoWake && !IsParked) _wokenUntil = Now + 1.5; return new Smi(this); }
+    public IReadOnlyList<GpuUser>? GpuUsers() { Alive(); SmiRuns++; _wokenUntil = Now + 1.5; return SmiFails ? null : Users; }
+    public IGpuWaker WakeGpu() { Step("wake"); SmiRuns++; Order.Add("wake"); if (!NoWake && !IsParked) _wokenUntil = Now + 1.5; return new Smi(this); }
     private sealed class Smi : IGpuWaker
     {
         private readonly FakeWindows _w;
@@ -292,7 +295,9 @@ internal sealed class FakeWindows : IDevices, IDrivers, IPc, IClock, IStateFile,
         StateText = s.ToJson();
         Events.Add($"state {s.Phase}{(s.Stuck ? " stuck" : "")}{(s.Trust.Count > 0 ? " trust" : "")}");
     }
-    void IStateFile.Delete() { Step("state deleted"); StateText = null; Events.Add("state deleted"); }
+    void IStateFile.Delete() { Step("state deleted"); (StateText, StuckIn) = (null, null); Events.Add("state deleted"); }
+    public void NoteStuck(string bootId) { Step("stuck noted"); StuckIn = bootId; }
+    public bool IsStuckIn(string bootId) { Alive(); return StuckIn == bootId; }
     TrialResult? ITrialFile.Load()
     {
         if (TrialText?.Split('|') is not { Length: >= 3 } t) return null;
@@ -322,7 +327,7 @@ internal sealed class FakeWindows : IDevices, IDrivers, IPc, IClock, IStateFile,
     public void RemoveLeftoverKey() { Alive(); KeyLeft = false; }
     public bool Contains(TrustEntry e) { Alive(); return Trusted.Any(t => t.Store == e.Store && t.Thumbprint == e.Thumbprint); }
     public void Add(string store, byte[] certificate) { Step("certificate trusted"); Trusted.Add(new TrustEntry(store, ThumbA)); Events.Add("trust " + store); Step("certificate trusted, after"); }
-    public void Remove(TrustEntry e) { Step("certificate removed"); if (Trusted.RemoveAll(t => t.Store == e.Store && t.Thumbprint == e.Thumbprint) > 0) Events.Add("untrust " + e.Store); }
+    public void Remove(TrustEntry e) { Step("certificate removed"); if (TrustStays) throw new System.Security.Cryptography.CryptographicException("denied"); if (Trusted.RemoveAll(t => t.Store == e.Store && t.Thumbprint == e.Thumbprint) > 0) Events.Add("untrust " + e.Store); }
     public IReadOnlyList<TrustEntry> FindOurs(bool stateLost) { Alive(); return TheRoute == SigningRoute.LocalCertificate || stateLost ? Trusted.ToList() : new List<TrustEntry>(); }
     public bool WaitUntilTrusted(string catalog, double seconds) => true;
 

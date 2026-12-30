@@ -103,6 +103,7 @@ internal sealed class Operations
                 if (_engine.Inspect() != StartAction.Normal) throw new Refused(Refusal.Failed, "Something of an earlier switch is left");
                 card = CheckedCard(forTrial: true);
                 (result.HardwareId, result.Bios, result.GpuName, result.Time) = (card.Gpu.HardwareIds[0], _w.Pc.BiosVersion(), card.Gpu.Name, _w.Clock.UtcNow);
+                if (result.Bios == "") throw new Refused(Refusal.Failed, "Windows does not say which BIOS version this is, so a result could not be used");
                 if (_w.Trial.Load()?.IsFor(result.HardwareId, result.Bios) != true) _w.Trial.Save(result);      // "no answer", for now
                 progress.At(ServiceState.Trial, OperationStep.MeasuringNormal);
                 normal = measure.Normal(card, progress.Cancel);
