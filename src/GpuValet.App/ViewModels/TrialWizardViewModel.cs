@@ -58,6 +58,7 @@ public sealed class TrialWizardViewModel : ObservableObject
     private readonly Action _openGpuUsers;
     private readonly Action _openCompatibilityReport;
     private readonly Action _closeWizard;
+    private readonly Action _park;
 
     private TrialStage _stage = TrialStage.Readiness;
     private SigningRoute _signingRoute = SigningRoute.LocalCertificate;
@@ -78,17 +79,21 @@ public sealed class TrialWizardViewModel : ObservableObject
     private bool _isConnected;
     private ServiceState _serviceState = ServiceState.Normal;
     private bool _sawActiveTrial;
+    private bool _trialPassed;
+    private TrialVerdict _storedVerdict = TrialVerdict.None;
 
     public TrialWizardViewModel(
         IServiceClient client,
         Action openGpuUsers,
         Action openCompatibilityReport,
-        Action closeWizard)
+        Action closeWizard,
+        Action park)
     {
         _client = client ?? throw new ArgumentNullException(nameof(client));
         _openGpuUsers = openGpuUsers ?? throw new ArgumentNullException(nameof(openGpuUsers));
         _openCompatibilityReport = openCompatibilityReport ?? throw new ArgumentNullException(nameof(openCompatibilityReport));
         _closeWizard = closeWizard ?? throw new ArgumentNullException(nameof(closeWizard));
+        _park = park ?? throw new ArgumentNullException(nameof(park));
 
         ReadinessItems = new ObservableCollection<ReadinessItemViewModel>();
         ConsentPoints = new ObservableCollection<string>();
@@ -102,6 +107,8 @@ public sealed class TrialWizardViewModel : ObservableObject
         OpenGpuUsersCommand = new RelayCommand(() => _openGpuUsers());
         OpenCompatibilityReportCommand = new RelayCommand(() => _openCompatibilityReport());
         FinishCommand = new RelayCommand(() => _closeWizard());
+        RunAgainCommand = new AsyncRelayCommand(RunAgainAsync, () => _isConnected && _serviceState == ServiceState.Normal);
+        ResultActionCommand = new RelayCommand(RunResultAction);
     }
 
     public ObservableCollection<ReadinessItemViewModel> ReadinessItems { get; }
@@ -115,6 +122,8 @@ public sealed class TrialWizardViewModel : ObservableObject
     public RelayCommand OpenGpuUsersCommand { get; }
     public RelayCommand OpenCompatibilityReportCommand { get; }
     public RelayCommand FinishCommand { get; }
+    public AsyncRelayCommand RunAgainCommand { get; }
+    public RelayCommand ResultActionCommand { get; }
 
     public TrialStage Stage
     {
@@ -166,6 +175,8 @@ public sealed class TrialWizardViewModel : ObservableObject
         {
             if (SetProperty(ref _isLoadingReadiness, value))
             {
+                OnPropertyChanged(nameof(CheckNote));
+                OnPropertyChanged(nameof(ReadyNote));
                 RefreshCommandStates();
             }
         }
@@ -173,7 +184,13 @@ public sealed class TrialWizardViewModel : ObservableObject
 
     public bool HasBlockingItems => ReadinessItems.Any(i => i.IsBlockingTrial);
     public bool HasAppsUsingGpu => ReadinessItems.Any(i => i.Item.Code == ReadinessCode.AppsUsingGpu);
-    public bool ShowNoBlockersNote => _readinessChecked && !HasBlockingItems;
+    public bool ShowNoBlockersNote => _readinessChecked && !HasBlockingItems && !IsLoadingReadiness;
+    public string ReadyNote => ShowNoBlockersNote ? "Everything looks ready for the trial." : string.Empty;
+    /// <summary>Before the first answer, the advice about the firmware would say Unknown, which is an answer too.</summary>
+    public bool ShowFirmware => _readinessChecked;
+    public string CheckNote => IsLoadingReadiness ? "Checking this laptop..."
+        : _readinessChecked && HasBlockingItems ? "Not ready yet. Fix what is listed below to go on."
+        : string.Empty;
     public bool CanProceedToConsent => _isConnected && _serviceState == ServiceState.Normal && _readinessChecked && !HasBlockingItems && !IsLoadingReadiness;
 
     public bool ConsentAccepted
@@ -218,6 +235,75 @@ public sealed class TrialWizardViewModel : ObservableObject
     public CopyMessage VerdictMessage => AppCopy.ForTrialVerdict(_verdict, _trialNormalWatts, _trialParkedWatts, _serviceState);
     public StatusBadgeKind VerdictBadge => VerdictMessage.Badge;
     public TrialVerdict Verdict => _verdict;
+
+    /// <summary>The readings belong to the last trial that got to an answer.</summary>
+    public TrialSaving? Saving => _verdict is TrialVerdict.None or TrialVerdict.NoAnswer ? null : TrialSaving.From(_trialNormalWatts, _trialParkedWatts);
+    public bool HasSaving => Saving != null;
+
+    private enum ResultAction { Close, Park, RunAgain, Share }
+
+    /// <summary>What the next step under the result says.</summary>
+    private ResultAction NextAction => _serviceState != ServiceState.Normal ? ResultAction.Close : _verdict switch
+    {
+        TrialVerdict.Works => _trialPassed ? ResultAction.Park : ResultAction.RunAgain,
+        TrialVerdict.DoesNotWork => ResultAction.Share,
+        _ => ResultAction.RunAgain,
+    };
+    public string ResultActionLabel => NextAction switch
+    {
+        ResultAction.Park => "Park GPU",
+        ResultAction.RunAgain => "Run the trial again",
+        ResultAction.Share => "Share compatibility report",
+        _ => "Go to Overview",
+    };
+    public bool IsParkNext => NextAction == ResultAction.Park;
+    public bool ShowRunAgainAsSecondary => NextAction is ResultAction.Park or ResultAction.Share;
+    public bool ShowShareAsSecondary => NextAction is ResultAction.Park or ResultAction.RunAgain && _verdict != TrialVerdict.NoAnswer;
+    public bool ShowCloseAsSecondary => NextAction is ResultAction.Share or ResultAction.RunAgain;
+
+    private void RunResultAction()
+    {
+        switch (NextAction)
+        {
+            case ResultAction.Park: _park(); break;
+            case ResultAction.RunAgain: RunAgainCommand.Execute(null); break;
+            case ResultAction.Share: _openCompatibilityReport(); break;
+            default: _closeWizard(); break;
+        }
+    }
+
+    private async Task RunAgainAsync()
+    {
+        BeginFromScratch();
+        await RefreshReadinessAsync();
+    }
+
+    /// <summary>False if there is none to show: no trial yet, or one that passed for another GPU or BIOS version.</summary>
+    public bool ShowLastResult()
+    {
+        if (_serviceState != ServiceState.Normal) return false;
+        var last = _verdict != TrialVerdict.None ? _verdict : _storedVerdict;
+        if (last == TrialVerdict.None || last == TrialVerdict.Works && !_trialPassed) return false;
+        _verdict = last;
+        ErrorBanner = null;
+        RaiseResultChanged();
+        Stage = TrialStage.Result;
+        return true;
+    }
+
+    private void RaiseResultChanged()
+    {
+        OnPropertyChanged(nameof(Verdict));
+        OnPropertyChanged(nameof(VerdictMessage));
+        OnPropertyChanged(nameof(VerdictBadge));
+        OnPropertyChanged(nameof(Saving));
+        OnPropertyChanged(nameof(HasSaving));
+        OnPropertyChanged(nameof(ResultActionLabel));
+        OnPropertyChanged(nameof(IsParkNext));
+        OnPropertyChanged(nameof(ShowRunAgainAsSecondary));
+        OnPropertyChanged(nameof(ShowShareAsSecondary));
+        OnPropertyChanged(nameof(ShowCloseAsSecondary));
+    }
 
     public CopyMessage? ErrorBanner
     {
@@ -264,18 +350,21 @@ public sealed class TrialWizardViewModel : ObservableObject
         SigningRoute = status.Signing;
         _trialNormalWatts = status.TrialNormalWatts;
         _trialParkedWatts = status.TrialParkedWatts;
-        OnPropertyChanged(nameof(VerdictMessage));
-        OnPropertyChanged(nameof(VerdictBadge));
+        _trialPassed = status.TrialPassed;
+        _storedVerdict = status.Verdict;
+        RaiseResultChanged();
 
         if (status.State == ServiceState.Trial)
         {
+            if (!_sawActiveTrial || Stage != TrialStage.Progress) StepProgressPercent = 0;
             _sawActiveTrial = true;
             ErrorBanner = null;
             Stage = TrialStage.Progress;
             StepText = AppCopy.ForOperationStep(OperationKind.Trial, status.Step);
             TimeLeftText = AppCopy.FormatSecondsLeft(status.SecondsLeft);
             IsMeasuring = status.Step == OperationStep.MeasuringNormal || status.Step == OperationStep.MeasuringParked;
-            StepProgressPercent = ComputeProgressPercent(status.Step);
+            _step = status.Step;
+            ShowTimeLeft(status.SecondsLeft, TimeLeftText);
         }
         else
         {
@@ -287,9 +376,7 @@ public sealed class TrialWizardViewModel : ObservableObject
                 // service, the last operation may not even be a trial.
                 var ended = status.LastOperation == OperationKind.Trial;
                 _verdict = ended && status.LastOutcome is Outcome.Succeeded or Outcome.RestartNeeded ? status.Verdict : TrialVerdict.NoAnswer;
-                OnPropertyChanged(nameof(Verdict));
-                OnPropertyChanged(nameof(VerdictMessage));
-                OnPropertyChanged(nameof(VerdictBadge));
+                RaiseResultChanged();
                 if (!ended)
                 {
                     ErrorBanner = AppCopy.ForLastOutcome(OperationKind.Trial, Outcome.Interrupted, Refusal.None);
@@ -309,8 +396,13 @@ public sealed class TrialWizardViewModel : ObservableObject
     {
         _firmwareHint = readiness.Firmware;
         _readinessChecked = true;
-        ReadinessItemViewModel.Show(ReadinessItems, readiness.Items);
+        // What stops the trial comes first. That the trial is needed is why the user is here.
+        ReadinessItemViewModel.Show(ReadinessItems, readiness.Items.Where(i => i.Code != ReadinessCode.TrialNeeded)
+            .OrderBy(i => i.Severity == Severity.Notice ? 1 : 0).ToList());
 
+        OnPropertyChanged(nameof(ShowFirmware));
+        OnPropertyChanged(nameof(CheckNote));
+        OnPropertyChanged(nameof(ReadyNote));
         OnPropertyChanged(nameof(FirmwareMessage));
         OnPropertyChanged(nameof(FirmwareBadge));
         OnPropertyChanged(nameof(HasBlockingItems));
@@ -357,6 +449,7 @@ public sealed class TrialWizardViewModel : ObservableObject
         if (!CanProceedToConsent) return;
         ConsentAccepted = false;
         ErrorBanner = null;
+        StepProgressPercent = 0;
         Stage = TrialStage.Consent;
     }
 
@@ -442,9 +535,7 @@ public sealed class TrialWizardViewModel : ObservableObject
         _verdict = verdict;
         _trialNormalWatts = normalWatts;
         _trialParkedWatts = parkedWatts;
-        OnPropertyChanged(nameof(Verdict));
-        OnPropertyChanged(nameof(VerdictMessage));
-        OnPropertyChanged(nameof(VerdictBadge));
+        RaiseResultChanged();
         Stage = TrialStage.Result;
     }
 
@@ -466,19 +557,36 @@ public sealed class TrialWizardViewModel : ObservableObject
         BackToReadinessCommand.RaiseCanExecuteChanged();
         StartTrialCommand.RaiseCanExecuteChanged();
         CancelTrialCommand.RaiseCanExecuteChanged();
+        RunAgainCommand.RaiseCanExecuteChanged();
     }
 
-    private static double ComputeProgressPercent(OperationStep step) => step switch
+    private OperationStep _step;
+    private const double TrialSeconds = 480;
+
+    /// <summary>
+    /// Moves the bar with the time, and never back. A measurement can take longer than the service expects; the bar then waits where
+    /// the next step begins. Each change is a single jump every 10 seconds: nothing may animate while the trial measures.
+    /// </summary>
+    internal void ShowTimeLeft(int? secondsLeft, string text)
     {
-        OperationStep.Checking => 8,
-        OperationStep.MeasuringNormal => 25,
-        OperationStep.WakingGpu => 42,
-        OperationStep.Preparing => 48,
-        OperationStep.SwappingDriver => 55,
-        OperationStep.WaitingForPowerOff => 65,
-        OperationStep.MeasuringParked => 78,
-        OperationStep.RestoringDriver => 90,
-        OperationStep.Confirming => 96,
-        _ => 5,
+        TimeLeftText = text;
+        var leftAtNextStep = LeftAtNextStep(_step);
+        var left = Math.Max(secondsLeft ?? leftAtNextStep, leftAtNextStep);
+        var percent = Math.Max(2, Math.Min(99, 100 * (TrialSeconds - left) / TrialSeconds));
+        if (percent > StepProgressPercent) StepProgressPercent = percent;
+    }
+
+    /// <summary>As the service estimates it, see SecondsLeft in Valet.cs.</summary>
+    private static int LeftAtNextStep(OperationStep step) => step switch
+    {
+        OperationStep.MeasuringNormal => 285,
+        OperationStep.WakingGpu => 275,
+        OperationStep.Preparing => 265,
+        OperationStep.SwappingDriver => 245,
+        OperationStep.WaitingForPowerOff => 220,
+        OperationStep.MeasuringParked => 50,
+        OperationStep.RestoringDriver => 20,
+        OperationStep.Confirming => 5,
+        _ => 455,
     };
 }

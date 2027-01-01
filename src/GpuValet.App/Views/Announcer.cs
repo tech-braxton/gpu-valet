@@ -20,6 +20,14 @@ public static class Announcer
     public static string? GetText(DependencyObject element) => (string?)element.GetValue(TextProperty);
     public static void SetText(DependencyObject element, string? value) => element.SetValue(TextProperty, value);
 
+    /// <summary>Shows and says the answer to something the user just did, also if it is the same answer again.</summary>
+    internal static void Say(TextBlock block, string text)
+    {
+        block.Visibility = Visibility.Visible;
+        SetText(block, null);
+        SetText(block, text);
+    }
+
     /// <summary>For tests, which have no screen reader.</summary>
     internal static event Action<string>? Announced;
 

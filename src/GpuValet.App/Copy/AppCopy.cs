@@ -42,6 +42,12 @@ public static class AppCopy
     public const string WhatParkingDoes =
         "Some apps keep waking your NVIDIA GPU, and that uses battery. Parking stops them from waking it, so it can stay off until you bring it back.";
 
+    /// <summary>Near each button that switches the driver.</summary>
+    public const string SaveWorkFirst = "Save your work first: each switch carries a small risk of a freeze.";
+
+    public const string RestartQuestion =
+        "Windows closes all apps and restarts. Save your work first.\n\nRestart Windows now?";
+
     public static CopyMessage ForState(
         ServiceState state,
         ParkedDetail parkedDetail,
@@ -110,17 +116,17 @@ public static class AppCopy
                 {
                     ParkedDetail.Off => new CopyMessage(
                         "Your NVIDIA GPU is parked and off.",
-                        "Windows reports that the GPU and its slot are asleep.",
+                        "Windows confirms that the GPU is asleep.",
                         "Select Bring back GPU when you want to use it again.",
                         StatusBadgeKind.ParkedOff),
                     ParkedDetail.TurningOff => new CopyMessage(
                         "Your NVIDIA GPU is parked and turning off.",
-                        "The parked driver is active, and Windows has not reported the slot asleep yet.",
+                        "Windows has not confirmed yet that the GPU is asleep.",
                         "Wait a few moments for it to finish turning off, or select Bring back GPU.",
                         StatusBadgeKind.TurningOff),
                     _ => new CopyMessage(
                         "Your NVIDIA GPU is parked, but its power state is unknown.",
-                        "The parked driver is active, but Windows did not report whether the slot is asleep.",
+                        "Windows did not say whether the GPU is asleep.",
                         "Check battery draw below, or select Bring back GPU if anything looks wrong.",
                         StatusBadgeKind.Warning),
                 };
@@ -185,17 +191,29 @@ public static class AppCopy
         "Wait a moment and try again. If this keeps happening, check Diagnostics in Help.",
         StatusBadgeKind.Warning);
 
-    public static CopyMessage ForDisconnected(bool connecting) => connecting
-        ? new CopyMessage(
-            "Connecting to the GPU Valet service.",
-            "Waiting for the background service to respond.",
-            "Wait a moment. If this lasts more than a few seconds, check Help for recovery steps.",
-            StatusBadgeKind.Disconnected)
-        : new CopyMessage(
-            "Lost connection to the GPU Valet service.",
-            "The service may be restarting. GPU Valet will reconnect automatically.",
-            "Wait a few seconds, or open Help if you need to recover your GPU manually.",
-            StatusBadgeKind.Disconnected);
+    /// <param name="late">It has lasted so long that waiting is no longer good advice.</param>
+    public static CopyMessage ForDisconnected(bool connecting, bool late = false)
+    {
+        if (late)
+        {
+            return new CopyMessage(
+                "GPU Valet cannot reach its background service.",
+                "So it cannot tell whether your GPU is on, parked or off. It keeps trying.",
+                "Open the recovery steps. They work without the service.",
+                StatusBadgeKind.Disconnected);
+        }
+        return connecting
+            ? new CopyMessage(
+                "Connecting to the GPU Valet service.",
+                "Until it answers, GPU Valet cannot tell whether your GPU is on, parked or off.",
+                "This usually takes a few seconds.",
+                StatusBadgeKind.Disconnected)
+            : new CopyMessage(
+                "Lost connection to the GPU Valet service.",
+                "The service may be restarting. Until it is back, GPU Valet cannot tell whether your GPU is on, parked or off.",
+                "GPU Valet reconnects by itself, usually within seconds.",
+                StatusBadgeKind.Disconnected);
+    }
 
     public static CopyMessage ForRefusal(Refusal refusal) => refusal switch
     {
@@ -217,8 +235,8 @@ public static class AppCopy
             StatusBadgeKind.Warning),
         Refusal.TrialNeeded => new CopyMessage(
             "Run the trial before parking.",
-            "GPU Valet needs a passing trial on this GPU and BIOS version first.",
-            "Select Start trial to run the 8-minute check on battery.",
+            "GPU Valet only parks after a trial has passed on this laptop. A BIOS update or another GPU needs a new one.",
+            "Set up the trial. It takes about 8 minutes on battery.",
             StatusBadgeKind.Warning),
         Refusal.ConsentNeeded => new CopyMessage(
             "Please review and accept the current consent notice.",
@@ -238,7 +256,7 @@ public static class AppCopy
         Refusal.Busy => new CopyMessage(
             "Another GPU switch is already running.",
             "GPU Valet or BladeEco is busy with an operation right now.",
-            "Wait for the current operation to finish, then try again.",
+            "Wait until that is done, then try again.",
             StatusBadgeKind.Busy),
         Refusal.RestartNeeded => new CopyMessage(
             "Windows needs a restart first.",
@@ -251,8 +269,8 @@ public static class AppCopy
             "Bring the GPU back in BladeEco first, then try again here.",
             StatusBadgeKind.Warning),
         Refusal.SignatureProblem => new CopyMessage(
-            "The parked driver files could not be verified or signed.",
-            "GPU Valet stopped to protect your PC because the driver package did not match expected hashes or signing failed.",
+            "GPU Valet's driver files did not pass the safety check.",
+            "GPU Valet stopped to protect your PC, because its own driver files did not pass the safety check.",
             "Reinstall GPU Valet from an official release, or check Diagnostics in Help.",
             StatusBadgeKind.Error),
         Refusal.NothingToDo => new CopyMessage(
@@ -311,7 +329,7 @@ public static class AppCopy
                 badge),
             ReadinessCode.OriginalPackageMissing => new CopyMessage(
                 "The original NVIDIA driver package is missing from Windows.",
-                "GPU Valet will not park unless Windows still has the original driver stored for a safe return.",
+                "Without it there is no safe way back, so GPU Valet will not park.",
                 "Reinstall the NVIDIA driver, then check readiness again.",
                 StatusBadgeKind.Error),
             ReadinessCode.SmartAppControlOn => new CopyMessage(
@@ -384,14 +402,14 @@ public static class AppCopy
                 StatusBadgeKind.Normal),
             ReadinessCode.DriverFilesChanged => new CopyMessage(
                 "GPU Valet's driver files changed on disk.",
-                "The files no longer match the checksums built into this version.",
+                "They are not the files that belong to this version.",
                 "Reinstall GPU Valet from a verified download.",
                 StatusBadgeKind.Error),
             ReadinessCode.TrialNeeded => new CopyMessage(
                 "The 8-minute trial has not passed yet.",
-                "GPU Valet requires a passing trial on this GPU and BIOS version before parking.",
+                "GPU Valet only parks after a trial has passed on this laptop. A BIOS update or another GPU needs a new one.",
                 "Run the trial on battery to test whether parking works on this laptop.",
-                StatusBadgeKind.Normal),
+                badge),
             _ => new CopyMessage(
                 "Readiness notice.",
                 "The service reported an item that needs review.",
@@ -409,7 +427,7 @@ public static class AppCopy
             StatusBadgeKind.ParkedOff),
         FirmwareHint.LooksUnsupported => new CopyMessage(
             "Firmware pre-check: Looks unsupported",
-            "This laptop's firmware information suggests the GPU slot may not power down.",
+            "This laptop's firmware information suggests that the GPU may not turn off.",
             "This is advice only. You can still run the 8-minute trial to find out.",
             StatusBadgeKind.Warning),
         _ => new CopyMessage(
@@ -492,12 +510,12 @@ public static class AppCopy
                 currentState == ServiceState.Normal ? StatusBadgeKind.ParkedOff : StatusBadgeKind.Warning),
             TrialVerdict.DoesNotWork => new CopyMessage(
                 "Parking did not save power on this laptop.",
-                $"{returnNote}{wattsNote} On this laptop, the slot stayed awake or drew as much power as before.",
+                $"{returnNote}{wattsNote} The GPU did not turn off, or the laptop used as much power as before.",
                 nextAfterFinish ?? "Parking remains turned off. You can share a compatibility report in Help to document this laptop.",
                 StatusBadgeKind.Warning),
             TrialVerdict.Unclear => new CopyMessage(
                 "The trial result was unclear.",
-                $"{returnNote}{wattsNote} Battery draw changed too much during the test, or the slot woke up partway through.",
+                $"{returnNote}{wattsNote} Battery draw changed too much during the test, or the GPU woke up partway through.",
                 nextAfterFinish ?? "Close background apps, stay on battery, and try the trial again when the laptop is idle.",
                 StatusBadgeKind.Warning),
             TrialVerdict.NoAnswer => new CopyMessage(
@@ -508,7 +526,7 @@ public static class AppCopy
             _ => new CopyMessage(
                 "No trial result yet.",
                 "Run the 8-minute trial on battery to check whether parking works on this laptop.",
-                "Select Start trial to begin.",
+                "Set up the trial to begin.",
                 StatusBadgeKind.Normal),
         };
     }
@@ -610,7 +628,7 @@ public static class AppCopy
         if (!connected) return "Disconnected";
         return state switch
         {
-            ServiceState.Normal => "Active",
+            ServiceState.Normal => badge == StatusBadgeKind.Warning ? "Paused" : "Active",      // for an NVIDIA update
             ServiceState.Trial => "Trial running",
             ServiceState.Parking => "Parking",
             ServiceState.Parked => badge == StatusBadgeKind.Error
@@ -631,15 +649,8 @@ public static class AppCopy
 
     private static string FormatTrialReadings(double? normalWatts, double? parkedWatts)
     {
-        if (normalWatts == null && parkedWatts == null) return string.Empty;
-        if (normalWatts != null && parkedWatts != null)
-        {
-            return string.Format(
-                CultureInfo.InvariantCulture,
-                " Measured {0:0.0} W normally and {1:0.0} W while parked.",
-                normalWatts.Value,
-                parkedWatts.Value);
-        }
+        // Two of them are compared beside the text, see TrialSaving.
+        if (normalWatts == null == (parkedWatts == null)) return string.Empty;
         if (normalWatts != null)
         {
             return string.Format(CultureInfo.InvariantCulture, " Measured {0:0.0} W normally.", normalWatts.Value);

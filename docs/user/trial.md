@@ -35,6 +35,8 @@ Closing the window hides it to the notification area; the trial keeps running in
 - **Unclear:** Battery draw jumped around too much or the GPU woke up partway through. Close background apps and try again when the laptop is idle.
 - **No answer:** The trial was cancelled or stopped before finishing.
 
+The **Trial** tab keeps the last result, with the next step and **Run the trial again**.
+
 Your GPU comes back after every result. If GPU Valet asks for a restart instead, or says that the GPU needs attention, do that first: see [Recovery](recovery.md).
 
 You can share your laptop's result using **Help > Compatibility report**. It opens a filled-in GitHub issue in your browser with no personal details, and you choose whether to submit it.

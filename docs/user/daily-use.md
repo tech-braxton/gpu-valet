@@ -11,6 +11,8 @@ Open GPU Valet from the Start menu or the notification area icon.
 
 If something stops parking, GPU Valet says so right above **Park GPU**: what it is, and what to do about it. Anything else worth knowing is listed below.
 
+**Check readiness** looks again and says when it did. Below the battery draw you see what your own trial measured, normally and parked. **Show details** lists what the service reports, for those who want it.
+
 ### What the parked states mean
 
 GPU Valet only reports what Windows confirms:
@@ -30,7 +32,9 @@ If apps are still using the NVIDIA GPU, GPU Valet will refuse to park, and opens
 
 Some apps you have to close yourself: those that run as administrator or under another account, and those without a window, such as an app that only shows an icon in the notification area. GPU Valet tells you which.
 
-Windows system processes are shown for information only and cannot be closed from GPU Valet.
+Windows' own processes do not stop parking and cannot be closed from GPU Valet. They are folded away; select **Show** to see them.
+
+Once no app is in the way any more, **Park GPU** is right there.
 
 ![Apps using GPU screen showing selectable apps, non-closable system processes, and the Keep apps open warning](images/gpu-users.png)
 
@@ -55,7 +59,7 @@ Select the notification to open GPU Valet. It has to be running, in the notifica
 
 ### Planned update (recommended)
 
-1. Before running an NVIDIA installer or Windows driver update, select **Pause for NVIDIA update**.
+1. Before running an NVIDIA installer or Windows driver update, select **Updating the NVIDIA driver?**, read what will happen, and pause GPU Valet there.
 2. GPU Valet brings the GPU back and waits while you install the update.
 3. Once the new NVIDIA driver is installed and working, GPU Valet offers to **Park GPU again**.
 
@@ -81,4 +85,4 @@ GPU Valet also includes `valetctl.exe` for scripts and quick checks. It is not a
 
 ## When Windows needs a restart
 
-If GPU Valet asks you to restart Windows, choose **Restart** in the Start menu — **not Shut down**. With Windows Fast Startup, shutting down does not fully reset drivers, whereas **Restart** does.
+If GPU Valet asks you to restart Windows, save your work and select **Restart Windows...** in GPU Valet, which asks once more, or choose **Restart** in the Start menu — **not Shut down**. With Windows Fast Startup, shutting down does not fully reset drivers, whereas **Restart** does.

@@ -31,16 +31,16 @@
                     <TextBlock Text="{Binding ErrorBanner.Detail}"
                                Tag="{Binding ErrorBanner.Badge}"
                                Style="{StaticResource SemanticTextStyle}"
-                               FontSize="13"
-                               LineHeight="19"
+                               FontSize="14"
+                               LineHeight="20"
                                TextWrapping="Wrap"
                                Margin="0,4,0,0" />
                     <TextBlock Text="{Binding ErrorBanner.NextStep}"
                                Tag="{Binding ErrorBanner.Badge}"
                                Style="{StaticResource SemanticTextStyle}"
-                               FontSize="13"
+                               FontSize="14"
                                FontWeight="SemiBold"
-                               LineHeight="19"
+                               LineHeight="20"
                                TextWrapping="Wrap"
                                Margin="0,4,0,0" />
                 </StackPanel>
@@ -81,8 +81,8 @@
                     </StackPanel>
                     <TextBlock views:Announcer.Text="{Binding ForceWarningText}"
                                Foreground="{DynamicResource BadgeWarningFgBrush}"
-                               FontSize="13"
-                               LineHeight="19.5"
+                               FontSize="14"
+                               LineHeight="20"
                                TextWrapping="Wrap"
                                Margin="0,8,0,14" />
                     <WrapPanel Margin="0,0,0,-8">
@@ -92,14 +92,14 @@
                                 Command="{Binding CancelForceCloseCommand}"
                                 IsDefault="False"
                                 Margin="0,0,10,8"
-                                AutomationProperties.Name="Cancel force close and keep apps open" />
+                                AutomationProperties.Name="Keep apps open" />
                         <Button x:Name="ForceCloseAppsButton"
-                                Content="Force close selected apps"
+                                Content="{Binding ForceCloseLabel}"
                                 Style="{StaticResource SecondaryButtonStyle}"
                                 Command="{Binding ForceCloseCommand}"
                                 IsDefault="False"
                                 Margin="0,0,10,8"
-                                AutomationProperties.Name="Force close apps that did not close normally" />
+                                AutomationProperties.Name="{Binding ForceCloseLabel}" />
                     </WrapPanel>
                 </StackPanel>
             </Grid>
@@ -131,7 +131,8 @@
                             <Border CornerRadius="9"
                                     BorderThickness="1"
                                     Padding="14,11"
-                                    Margin="0,0,0,8">
+                                    Margin="0,0,0,8"
+                                    Visibility="{Binding IsShown, Converter={StaticResource BoolToVis}}">
                                 <Border.Style>
                                     <Style TargetType="Border">
                                         <Setter Property="Background" Value="{DynamicResource SurfaceSubtleBrush}" />
@@ -165,6 +166,23 @@
                                                    Style="{StaticResource CaptionTextStyle}"
                                                    FontWeight="SemiBold" />
                                     </Border>
+                                    <Image DockPanel.Dock="Left"
+                                           Width="24"
+                                           Height="24"
+                                           Margin="0,0,12,0"
+                                           VerticalAlignment="Center"
+                                           Source="{Binding ProgramPath, Converter={StaticResource ProgramIcon}}"
+                                           RenderOptions.BitmapScalingMode="HighQuality">
+                                        <Image.Style>
+                                            <Style TargetType="Image">
+                                                <Style.Triggers>
+                                                    <Trigger Property="Source" Value="{x:Null}">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                    </Trigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Image.Style>
+                                    </Image>
                                     <StackPanel VerticalAlignment="Center">
                                         <TextBlock Text="{Binding Name}"
                                                    Style="{StaticResource SubheadingTextStyle}" />
@@ -178,13 +196,40 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
 
+                <DockPanel LastChildFill="True"
+                           Visibility="{Binding HasSystemUsers, Converter={StaticResource BoolToVis}}">
+                    <Button DockPanel.Dock="Right"
+                            Content="{Binding ToggleSystemLabel}"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            Command="{Binding ToggleSystemCommand}"
+                            Margin="10,0,0,0"
+                            VerticalAlignment="Center">
+                        <AutomationProperties.Name>
+                            <Binding Path="ToggleSystemLabel" StringFormat="{}{0} the Windows processes" />
+                        </AutomationProperties.Name>
+                    </Button>
+                    <TextBlock Text="{Binding SystemUsersText}"
+                               Style="{StaticResource MutedTextStyle}"
+                               VerticalAlignment="Center" />
+                </DockPanel>
+
                 <Border Height="1"
                         Background="{DynamicResource BorderSubtleBrush}"
                         Margin="0,8,0,14" />
 
+                <!-- Once nothing is in the way any more, the way on -->
+                <Button Content="{Binding NextLabel}"
+                        Style="{StaticResource PrimaryButtonStyle}"
+                        Command="{Binding GoOnCommand}"
+                        IsDefault="False"
+                        HorizontalAlignment="Left"
+                        Visibility="{Binding CanGoOn, Converter={StaticResource BoolToVis}}"
+                        AutomationProperties.Name="{Binding NextLabel}" />
+
                 <Button Content="Ask selected apps to close"
                         Style="{StaticResource PrimaryButtonStyle}"
                         Command="{Binding CloseSelectedCommand}"
+                        Visibility="{Binding ShowCloseSelected, Converter={StaticResource BoolToVis}}"
                         IsDefault="False"
                         HorizontalAlignment="Left"
                         AutomationProperties.Name="Ask selected apps to close normally" />

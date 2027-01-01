@@ -442,7 +442,7 @@ public class BehaviorAndSafetyTests
 
         Assert.IsFalse(vm.CanPark);
         Assert.IsFalse(vm.ParkCommand.CanExecute(null));
-        Assert.AreEqual("Start 8-minute trial", vm.PrimaryActionLabel);
+        Assert.AreEqual("Set up the trial", vm.PrimaryActionLabel);
 
         await vm.ParkAsync();
         Assert.IsFalse(client.SentCommands.Any(c => c.Command == Command.Park), "Park must never be sent without a passed trial.");
@@ -942,6 +942,301 @@ public class BehaviorAndSafetyTests
     }
 
     [TestMethod]
+    public async Task ACheckSaysThatItRunsAndWhatCameOut()
+    {
+        var client = new StubServiceClient();
+        using var vm = new MainViewModel(client, new StubScreenAwakeController(), new StubProcessCloser(), new StubExternalLauncher(), dispatch: a => a());
+        client.EmitStatus(In(ServiceState.Normal));
+        Assert.AreEqual("Ready to park.", vm.ReadinessNote);
+        StringAssert.StartsWith(vm.ReadinessTime, "Checked at");
+
+        client.ReadinessWaits = new();
+        var check = vm.CheckReadinessAsync();
+        StringAssert.StartsWith(vm.ReadinessNote, "Checking");
+        Assert.AreEqual("", vm.ReadinessTime);
+        client.ReadinessWaits.Single().SetResult((Refusal.None, Says(new ReadinessItem(ReadinessCode.DisplayOnGpu, Severity.BlocksParking))));
+        await check;
+        Assert.AreEqual("Not ready yet.", vm.ReadinessNote);
+
+        // Without an answer it does not repeat an older one.
+        client.ReadinessWaits.Clear();
+        check = vm.CheckReadinessAsync();
+        client.ReadinessWaits.Single().SetResult((Refusal.Failed, null));
+        await check;
+        Assert.AreEqual("", vm.ReadinessNote);
+        client.EmitStatus(In(ServiceState.Parked));
+        Assert.AreEqual("", vm.ReadinessNote);
+
+        // The list of apps and the trial say it too.
+        client.Responder = (command, _) =>
+        {
+            if (command == Command.GetGpuUsers) StringAssert.StartsWith(vm.GpuUsers.StatusMessage, "Checking");
+            return new CommandReply(Refusal.None, client.NextGpuUsers.ToFields());
+        };
+        await vm.GpuUsers.RefreshAsync();
+        StringAssert.StartsWith(vm.GpuUsers.StatusMessage, "No apps");
+    }
+
+    [TestMethod]
+    public void TheSavingIsComparedAsMeasured()
+    {
+        var saving = TrialSaving.From(15.14, 6.21)!;
+        Assert.AreEqual(("15.1 W", "6.2 W", 1.0), (saving.NormalText, saving.ParkedText, saving.NormalShare));
+        StringAssert.Contains(saving.Summary, "8.9 W less");
+        StringAssert.Contains(TrialSaving.From(6, 7.5)!.Summary, "1.5 W more");
+        StringAssert.Contains(TrialSaving.From(6.1, 6)!.Summary, "no clear difference");
+        foreach (var (normal, parked) in new (double?, double?)[] { (null, 6), (15, null), (0, 0), (double.NaN, 6) }) Assert.IsNull(TrialSaving.From(normal, parked));
+
+        var (vm, client, _, _, _) = CreateVm();
+        using var _ = vm;
+        var status = In(ServiceState.Normal);
+        (status.Verdict, status.TrialNormalWatts, status.TrialParkedWatts) = (TrialVerdict.Works, 15.1, 6.2);
+        client.EmitStatus(status);
+        Assert.IsTrue(vm.HasSaving);
+        status.TrialPassed = false;      // the readings belong to another BIOS version or GPU
+        client.EmitStatus(status);
+        Assert.IsFalse(vm.HasSaving);
+    }
+
+    [TestMethod]
+    public async Task TheTrialTabShowsTheLastResultWithWhatComesNext()
+    {
+        async Task<MainViewModel> OpenedAsync(TrialVerdict verdict, bool passed)
+        {
+            var (vm, client, _, _, _) = CreateVm();
+            var status = In(ServiceState.Normal, trialPassed: passed);
+            status.Verdict = verdict;
+            client.EmitStatus(status);
+            await vm.OpenTrialAsync();
+            return vm;
+        }
+        foreach (var (verdict, label, again, share, close) in new[]
+        {
+            (TrialVerdict.Works, "Park GPU", true, true, false), (TrialVerdict.DoesNotWork, "Share compatibility report", true, false, true),
+            (TrialVerdict.Unclear, "Run the trial again", false, true, true), (TrialVerdict.NoAnswer, "Run the trial again", false, false, true),
+        })
+        {
+            using var vm = await OpenedAsync(verdict, verdict == TrialVerdict.Works);
+            Assert.AreEqual((TrialStage.Result, label), (vm.Trial.Stage, vm.Trial.ResultActionLabel));
+            Assert.AreEqual((again, share, close), (vm.Trial.ShowRunAgainAsSecondary, vm.Trial.ShowShareAsSecondary, vm.Trial.ShowCloseAsSecondary), label);
+        }
+        using (var none = await OpenedAsync(TrialVerdict.None, false)) Assert.AreEqual(TrialStage.Readiness, none.Trial.Stage);
+        using (var old = await OpenedAsync(TrialVerdict.Works, false)) Assert.AreEqual(TrialStage.Readiness, old.Trial.Stage, "it passed for another BIOS version");
+
+        var (own, ownClient, _, _, _) = CreateVm();
+        using var _ = own;
+        var works = In(ServiceState.Normal);
+        works.Verdict = TrialVerdict.Works;
+        ownClient.EmitStatus(works);
+        await own.OpenTrialAsync();
+        await own.Trial.RunAgainCommand.ExecuteAsync();
+        Assert.AreEqual(TrialStage.Readiness, own.Trial.Stage);
+        Assert.IsFalse(own.Trial.ConsentAccepted);
+        await own.OpenTrialAsync();
+        own.Trial.ResultActionCommand.Execute(null);
+        Assert.AreEqual(AppPage.Overview, own.ActivePage);
+        Assert.AreEqual(1, ownClient.SentCommands.Count(c => c.Command == Command.Park));
+    }
+
+    [TestMethod]
+    public void TheProgressOfTheTrialFollowsTheTimeAndNeverGoesBack()
+    {
+        var now = new DateTime(2026, 12, 28, 10, 0, 0, DateTimeKind.Utc);
+        var client = new StubServiceClient();
+        using var vm = new MainViewModel(client, new StubScreenAwakeController(), new StubProcessCloser(), new StubExternalLauncher(), dispatch: a => a(), utcNow: () => now);
+        void Step(OperationStep step, int left) => client.EmitStatus(new Status { State = ServiceState.Trial, Operation = OperationKind.Trial, Step = step, SecondsLeft = left, ServiceVersion = "0.1.0-test" });
+        Step(OperationStep.MeasuringNormal, 455);
+        var before = vm.Trial.StepProgressPercent;
+        for (var i = 0; i < 9; i++)
+        {
+            now = now.AddSeconds(10);
+            vm.RefreshTimeLeft();
+            Assert.IsTrue(vm.Trial.StepProgressPercent >= before);
+        }
+        Assert.IsTrue(vm.Trial.StepProgressPercent > before + 10, "it moves within a step");
+
+        // A measurement that takes longer waits where the next step begins.
+        now = now.AddSeconds(600);
+        vm.RefreshTimeLeft();
+        var waiting = vm.Trial.StepProgressPercent;
+        Assert.IsTrue(waiting < 50, $"{waiting}");
+        Step(OperationStep.WakingGpu, 285);
+        Assert.IsTrue(vm.Trial.StepProgressPercent >= waiting);
+    }
+
+    [TestMethod]
+    public void AtMostTwoButtonsStandBesideTheMainOne()
+    {
+        foreach (ServiceState state in Enum.GetValues(typeof(ServiceState)))
+            foreach (var missing in new[] { false, true })
+                foreach (var passed in new[] { false, true })
+                    foreach (var paused in new[] { false, true })
+                        foreach (var blocked in new[] { false, true })
+                        {
+                            var (vm, client, _, _, _) = CreateVm();
+                            using var _ = vm;
+                            client.NextReadiness = blocked ? Says(new ReadinessItem(ReadinessCode.AppsUsingGpu, Severity.BlocksParking, "Editor")) : Says();
+                            var status = In(state, missing, passed);
+                            status.PausedForUpdate = paused;
+                            client.EmitStatus(status);
+                            var beside = new[] { vm.ShowBringBackAsSecondary, vm.ShowDriverPageAsSecondary, vm.ShowRestartAsSecondary, vm.ShowRecoveryStepsAsSecondary, vm.ShowAppsButton, vm.CanOfferUpdateHelp, vm.ShowCheckReadiness };
+                            Assert.IsTrue(beside.Count(shown => shown) <= 2, $"{state}, missing {missing}, passed {passed}, blocked {blocked}");
+                        }
+    }
+
+    [TestMethod]
+    public async Task PausingForAnUpdateIsExplainedFirst()
+    {
+        var (vm, client, _, _, _) = CreateVm();
+        using var _ = vm;
+        client.EmitStatus(In(ServiceState.Normal, trialPassed: false));
+        Assert.IsFalse(vm.CanOfferUpdateHelp, "nothing to pause before the first trial");
+        client.EmitStatus(In(ServiceState.Parked));
+        vm.ToggleUpdateHelpCommand.Execute(null);
+        Assert.IsTrue(vm.IsUpdateHelpOpen);
+        Assert.IsFalse(client.SentCommands.Any(c => c.Command == Command.PauseForUpdate));
+        StringAssert.StartsWith(vm.PauseActionLabel, "Bring back GPU");
+        await vm.PauseForUpdateAsync();
+        Assert.AreEqual(1, client.SentCommands.Count(c => c.Command == Command.PauseForUpdate));
+        var paused = In(ServiceState.Normal);
+        paused.PausedForUpdate = true;
+        client.EmitStatus(paused);
+        Assert.AreEqual(("Paused", false), (vm.StatusBadgeLabel, vm.IsUpdateHelpOpen));
+    }
+
+    [TestMethod]
+    public async Task WindowsIsOnlyRestartedAfterAYes()
+    {
+        var (answer, asked) = (false, 0);
+        var client = new StubServiceClient();
+        var launcher = new StubExternalLauncher();
+        using var vm = new MainViewModel(client, new StubScreenAwakeController(), new StubProcessCloser(), launcher, dispatch: a => a(), confirm: question =>
+        {
+            StringAssert.Contains(question, "Save your work");
+            asked++;
+            return answer;
+        });
+        client.EmitStatus(In(ServiceState.RestartNeeded));
+        Assert.IsTrue(vm.CanRunPrimaryAction);
+        await vm.ExecutePrimaryActionAsync();
+        Assert.AreEqual((1, 0), (asked, launcher.Restarts));
+        answer = true;
+        await vm.ExecutePrimaryActionAsync();
+        Assert.AreEqual((2, 1), (asked, launcher.Restarts));
+
+        // Nobody to ask: no.
+        var (silent, silentClient, _, _, silentLauncher) = CreateVm();
+        using var _ = silent;
+        silentClient.EmitStatus(In(ServiceState.RestartNeeded));
+        await silent.ExecutePrimaryActionAsync();
+        Assert.AreEqual(0, silentLauncher.Restarts);
+    }
+
+    [TestMethod]
+    public async Task ALostConnectionThatLastsLeadsToTheRecoverySteps()
+    {
+        var now = new DateTime(2026, 12, 28, 10, 0, 0, DateTimeKind.Utc);
+        var client = new StubServiceClient();
+        using var vm = new MainViewModel(client, new StubScreenAwakeController(), new StubProcessCloser(), new StubExternalLauncher(), dispatch: a => a(), utcNow: () => now);
+        client.EmitStatus(In(ServiceState.Parked));
+        now = now.AddHours(1);
+        client.EmitConnectionState(ServiceConnectionState.Disconnected);
+        StringAssert.Contains(vm.StatusDetail, "cannot tell");
+        Assert.IsFalse(vm.CanRunPrimaryAction);
+        now = now.AddSeconds(MainViewModel.LateAfterSeconds);
+        client.EmitConnectionState(ServiceConnectionState.Disconnected);      // a further try does not start the time again
+        vm.RefreshTimeLeft();
+        Assert.AreEqual(("Open recovery steps", true), (vm.PrimaryActionLabel, vm.CanRunPrimaryAction));
+        await vm.ExecutePrimaryActionAsync();
+        Assert.AreEqual(AppPage.Help, vm.ActivePage);
+        client.EmitStatus(In(ServiceState.Parked));
+        Assert.AreEqual("Bring back GPU", vm.PrimaryActionLabel);
+        await vm.BringBackFromHelpCommand.ExecuteAsync();
+        Assert.AreEqual((AppPage.Overview, 1), (vm.ActivePage, client.SentCommands.Count(c => c.Command == Command.BringBack)));
+    }
+
+    [TestMethod]
+    public async Task AppsHaveTheirOwnNamesAndAfterThemTheWayGoesOn()
+    {
+        var (vm, client, _, closer, _) = CreateVm();
+        using var _ = vm;
+        closer.Inspector = (pid, name, system) => new ProcessTarget(pid, name, system ? null : name, system ? null : DateTime.UtcNow, !system) { FriendlyName = pid == 1001 ? "Photo Editor" : null };
+        client.NextGpuUsers = new GpuUsers(false, new[] { new GpuUser(1001, "phed64", false), new GpuUser(1002, "game", false), new GpuUser(4, "dwm", true) });
+        client.EmitStatus(In(ServiceState.Normal));
+        await vm.OpenGpuUsersAsync();
+        var users = vm.GpuUsers;
+        Assert.AreEqual("Photo Editor", users.Users[0].Name);
+        StringAssert.Contains(users.Users[0].KindLabel, "phed64");
+        Assert.AreEqual("game", users.Users[1].Name);
+
+        Assert.IsFalse(users.Users.Single(u => u.IsSystem).IsShown);
+        users.ToggleSystemCommand.Execute(null);
+        Assert.IsTrue(users.Users.All(u => u.IsShown));
+
+        // The button names what it closes, and that is not each app with a tick.
+        closer.GracefulHandler = targets => new CloseAttemptResult(Array.Empty<int>(), targets.Select(t => t.ProcessId).ToList());
+        users.Users[0].IsSelected = true;
+        await users.CloseSelectedNormallyAsync();
+        users.Users[1].IsSelected = true;
+        Assert.AreEqual("Force close Photo Editor", users.ForceCloseLabel);
+        await users.ForceClosePendingAsync();
+        Assert.IsFalse(users.CanGoOn, "the game is still in the way");
+
+        closer.GracefulHandler = null;
+        await users.CloseSelectedNormallyAsync();
+        Assert.AreEqual((true, "Park GPU", false), (users.CanGoOn, users.NextLabel, users.ShowCloseSelected));
+        await users.GoOnCommand.ExecuteAsync();
+        Assert.AreEqual((AppPage.Overview, 1), (vm.ActivePage, client.SentCommands.Count(c => c.Command == Command.Park)));
+
+        client.EmitStatus(In(ServiceState.Normal, trialPassed: false));
+        Assert.AreEqual("Continue with the trial", users.NextLabel);
+        await users.GoOnCommand.ExecuteAsync();
+        Assert.AreEqual(AppPage.Trial, vm.ActivePage);
+    }
+
+    [TestMethod]
+    public void AProgramCannotWriteWhatItLikesIntoTheList()
+    {
+        Assert.AreEqual("Two lines", ProgramInfo.Clean(" Two\nlines "));
+        Assert.IsNull(ProgramInfo.Clean("  \u200F "));
+        Assert.IsNull(ProgramInfo.Clean(null));
+        Assert.IsTrue(ProgramInfo.Clean(new string('x', 500))!.Length <= 60);
+        using var self = Process.GetCurrentProcess();
+        Assert.IsTrue(File.Exists(ProgramInfo.Of(self.Id).Path));
+        Assert.IsNull(ProgramInfo.Of(-1).Path);
+    }
+
+    [TestMethod]
+    public void HidingTheWindowIsExplainedOnce()
+    {
+        var key = @"Software\GpuValet.Test." + Guid.NewGuid().ToString("N");
+        try
+        {
+            Assert.IsTrue(new FirstTime(key).Is("Hiding"));
+            Assert.IsFalse(new FirstTime(key).Is("Hiding"));
+            Assert.IsTrue(new FirstTime(key).Is("SomethingElse"));
+        }
+        finally { Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(key, throwOnMissingSubKey: false); }
+    }
+
+    [TestMethod]
+    public void DetailsAreForThoseWhoAsk()
+    {
+        var (vm, client, _, _, _) = CreateVm();
+        using var _ = vm;
+        client.EmitStatus(In(ServiceState.Parked));
+        Assert.AreEqual((0, "Show details"), (vm.Details.Count, vm.DetailsLabel));
+        vm.ToggleDetailsCommand.Execute(null);
+        Assert.AreEqual("Hide details", vm.DetailsLabel);
+        Assert.IsTrue(vm.Details.Any(d => d.Value == "Parked, Off"));
+        var first = vm.Details[0];
+        client.EmitStatus(In(ServiceState.Parked));
+        Assert.AreSame(first, vm.Details[0], "the same again is not built anew under a screen reader");
+        client.EmitConnectionState(ServiceConnectionState.Disconnected);
+        Assert.AreEqual(0, vm.Details.Count);
+    }
+
+    [TestMethod]
     public async Task AnAppWithoutAWindowIsLeftToTheUser()
     {
         var closer = new StubProcessCloser { GracefulHandler = targets => new CloseAttemptResult(Array.Empty<int>(), Array.Empty<int>(), targets.Select(t => t.ProcessId).ToList()) };
@@ -997,6 +1292,7 @@ public class BehaviorAndSafetyTests
     {
         public void OpenUrl(string url) => throw new System.ComponentModel.Win32Exception(1155);
         public void OpenStartupSettings() => throw new System.ComponentModel.Win32Exception(1155);
+        public void RestartWindows() => throw new System.ComponentModel.Win32Exception(5);
     }
 
     [TestMethod]

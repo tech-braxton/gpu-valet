@@ -48,7 +48,7 @@ Steps 9 to 11 also show that the parked driver starts when its certificate is no
 | # | Do | Expect |
 |---|---|---|
 | 13 | Park, then run `GpuValetSetup.exe` again. | The GPU comes back first. Then it installs, and parking still works. |
-| 14 | Select **Pause for NVIDIA update** and install another version of the NVIDIA driver. With the same version there is nothing to notice. | The app notices the driver and offers to park again. |
+| 14 | Select **Updating the NVIDIA driver?**, pause GPU Valet there, and install another version of the NVIDIA driver. With the same version there is nothing to notice. | The app notices the driver and offers to park again. |
 | 15 | Park, then install the NVIDIA driver again. | **Driver replaced**, or still parked. Bring back works. |
 | 16 | Park, then uninstall GPU Valet. | The GPU comes back first. No parked device is left in Device Manager. |
 
@@ -58,6 +58,8 @@ Steps 9 to 11 also show that the parked driver starts when its certificate is no
 - [ ] A Windows contrast theme (`Left Alt+Left Shift+Print Screen`) keeps everything readable.
 - [ ] The tray icon is easy to see on a light and on a dark taskbar.
 - [ ] Start a trial, close the window and wait: a notification says how it ended, and selecting it opens the result.
+- [ ] Close the window for the first time: a notification says that GPU Valet is still running. The second time there is none.
+- [ ] **Apps using GPU** shows the apps with their usual names and icons.
 - [ ] A phone reads the QR code under **Help**, in the light and in the dark theme, and opens the recovery guide.
 
 ## If something fails

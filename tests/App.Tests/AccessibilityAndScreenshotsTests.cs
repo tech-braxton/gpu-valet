@@ -116,7 +116,7 @@ public class AccessibilityAndScreenshotsTests
 
                 foreach (var (name, configure) in new (string, Action<MainViewModel>)[]
                 {
-                    ("first run", ConfigureOverviewFirstRun), ("ready", ConfigureOverviewReady), ("in the way", ConfigureOverviewInTheWay), ("parked", ConfigureOverviewParkedOff), ("driver missing", ConfigureOverviewOriginalDriverMissing),
+                    ("first run", ConfigureOverviewFirstRun), ("ready", ConfigureOverviewReady), ("in the way", ConfigureOverviewInTheWay), ("all open", ConfigureOverviewAllOpen), ("connection late", ConfigureOverviewConnectionLate), ("parked", ConfigureOverviewParkedOff), ("driver missing", ConfigureOverviewOriginalDriverMissing),
                     ("replaced", ConfigureOverviewReplaced), ("update", ConfigureOverviewUpdateFinished), ("restart", ConfigureOverviewRestartNeeded), ("readiness", ConfigureTrialReadiness),
                     ("consent", m => ConfigureTrialConsent(m, SigningRoute.LocalCertificate)), ("progress", ConfigureTrialProgress), ("result", ConfigureTrialResult), ("apps", ConfigureGpuUsers), ("apps after a refusal", ConfigureGpuUsersAfterRefusal), ("help", ConfigureHelp),
                 })
@@ -141,6 +141,32 @@ public class AccessibilityAndScreenshotsTests
                     vm.ApplyStatusDirect(new Status { State = ServiceState.BringingBack, Operation = OperationKind.PauseForUpdate, Step = step, SecondsLeft = 95, ServiceVersion = "0.1.0-test" });
                     Look($"step {step}");
                 }
+            }
+            finally
+            {
+                window.CloseWithoutQuestions();
+            }
+        });
+    }
+
+    /// <summary>The report is the third card of Help, and people who ask for it should not have to look for it.</summary>
+    [TestMethod]
+    public void ShareCompatibilityReportShowsTheReport()
+    {
+        StaRunner.Run(() =>
+        {
+            using var vm = new MainViewModel(new StubServiceClient(), new StubScreenAwakeController(), new StubProcessCloser(), new StubExternalLauncher(), dispatch: a => a());
+            var window = new MainWindow(vm, hasTrayIcon: false) { WindowStartupLocation = WindowStartupLocation.Manual, Left = -9000, Top = -9000, ShowActivated = false, ShowInTaskbar = false };
+            try
+            {
+                window.Show();
+                ConfigureTrialResult(vm);
+                Pump();
+                vm.Trial.OpenCompatibilityReportCommand.Execute(null);
+                Pump();
+                window.UpdateLayout();
+                Assert.AreEqual("ReportHeading", (System.Windows.Input.FocusManager.GetFocusedElement(window) as FrameworkElement)?.Name);
+                Assert.IsTrue(((ScrollViewer)window.FindName("MainScrollViewer")!).VerticalOffset > 100);
             }
             finally
             {
@@ -454,7 +480,9 @@ public class AccessibilityAndScreenshotsTests
         var screens = new (string Name, Action<MainViewModel> Configure, int Height)[]
         {
             ("main-first-run", ConfigureOverviewFirstRun, 980),
-            ("main-normal", ConfigureOverviewReady, 590),
+            ("main-normal", ConfigureOverviewReady, 760),
+            ("main-normal-open", ConfigureOverviewAllOpen, 1120),
+            ("main-connection-late", ConfigureOverviewConnectionLate, 560),
             ("main-in-the-way", ConfigureOverviewInTheWay, 560),
             ("main-parked-off", ConfigureOverviewParkedOff, 590),
             ("main-parked-turning-off", ConfigureOverviewParkedTurningOff, 590),
@@ -464,12 +492,12 @@ public class AccessibilityAndScreenshotsTests
             ("main-restart-needed", ConfigureOverviewRestartNeeded, 660),
             ("main-disconnected", ConfigureOverviewDisconnected, 560),
             ("trial-readiness", ConfigureTrialReadiness, 820),
-            ("trial-consent-local", vm => ConfigureTrialConsent(vm, SigningRoute.LocalCertificate), 1100),
+            ("trial-consent-local", vm => ConfigureTrialConsent(vm, SigningRoute.LocalCertificate), 1260),
             ("trial-progress", ConfigureTrialProgress, 580),
-            ("trial-result", ConfigureTrialResult, 540),
+            ("trial-result", ConfigureTrialResult, 720),
             ("gpu-users", ConfigureGpuUsers, 760),
             ("gpu-users-refused", ConfigureGpuUsersAfterRefusal, 680),
-            ("help-recovery", ConfigureHelp, 1560),
+            ("help-recovery", ConfigureHelp, 1660),
         };
 
         var themes = new (string Label, AppThemeMode Mode)[]
@@ -571,6 +599,12 @@ public class AccessibilityAndScreenshotsTests
             Assert.IsFalse(
                 string.IsNullOrWhiteSpace(autoName),
                 $"Control {ctrl.GetType().Name} (Name='{ctrl.Name}') on {screenName} is missing AutomationProperties.Name.");
+
+            // Voice control: people say what they see.
+            if (ctrl is ButtonBase { Content: string { Length: > 0 } label })
+            {
+                StringAssert.StartsWith(autoName, label, $"on {screenName}");
+            }
 
             if (ctrl is ButtonBase || ctrl is TextBox)
             {
@@ -691,6 +725,19 @@ public class AccessibilityAndScreenshotsTests
             Signing = SigningRoute.PublicCertificate,
         });
         vm.ApplyReadiness(new Readiness(FirmwareHint.LooksSupported, Array.Empty<ReadinessItem>()));
+    }
+
+    private static void ConfigureOverviewAllOpen(MainViewModel vm)
+    {
+        ConfigureOverviewReady(vm);
+        if (!vm.IsUpdateHelpOpen) vm.ToggleUpdateHelpCommand.Execute(null);
+        if (!vm.AreDetailsOpen) vm.ToggleDetailsCommand.Execute(null);
+    }
+
+    private static void ConfigureOverviewConnectionLate(MainViewModel vm)
+    {
+        ConfigureOverviewDisconnected(vm);
+        vm.MakeConnectionLateForPreview();
     }
 
     private static void ConfigureOverviewInTheWay(MainViewModel vm)

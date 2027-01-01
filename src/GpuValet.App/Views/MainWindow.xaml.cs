@@ -51,6 +51,7 @@ public partial class MainWindow : Window
     }
 
     public MainViewModel ViewModel => _viewModel;
+    public event Action? HiddenToTray;
 
     public void ApplyTheme(AppThemeMode mode, bool lockTheme = false, bool useSystemHighContrastColors = true)
     {
@@ -85,6 +86,7 @@ public partial class MainWindow : Window
             case WindowCloseDecision.HideToTray:
                 e.Cancel = true;
                 Hide();
+                HiddenToTray?.Invoke();
                 return;
 
             case WindowCloseDecision.WarnTrialRunsInService:

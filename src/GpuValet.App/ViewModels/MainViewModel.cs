@@ -66,6 +66,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private Refusal _alertRefusal;
     private bool _alertCauseSeen;
     private ServiceState? _noticedState;
+    private readonly Func<string, bool> _confirm;
+    private DateTime _notConnectedSince;
+    private bool _saidLate;
+    private int _checksRunning;
+    private DateTime? _checkedAt;
+    private bool _isUpdateHelpOpen, _areDetailsOpen;
     private bool _isSendingCommand;
     private bool _hasReceivedInitialStatus;
     private bool _hasConnectedBefore;
@@ -82,13 +88,16 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         IExternalLauncher launcher,
         Action<Action>? dispatch = null,
         string appVersion = "0.1.0",
-        Func<DateTime>? utcNow = null)
+        Func<DateTime>? utcNow = null,
+        Func<string, bool>? confirm = null)
     {
         _client = client ?? throw new ArgumentNullException(nameof(client));
         _screenAwake = screenAwake ?? throw new ArgumentNullException(nameof(screenAwake));
         _launcher = launcher ?? throw new ArgumentNullException(nameof(launcher));
         _dispatch = dispatch ?? (action => action());
         _utcNow = utcNow ?? (() => DateTime.UtcNow);
+        _notConnectedSince = _utcNow();
+        _confirm = confirm ?? (_ => false);
         AppVersion = string.IsNullOrWhiteSpace(appVersion) ? "0.1.0" : appVersion;
 
         Blockers = new ObservableCollection<ReadinessItemViewModel>();
@@ -96,9 +105,15 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         Trial = new TrialWizardViewModel(
             _client,
             openGpuUsers: () => _ = OpenGpuUsersAsync(),
-            openCompatibilityReport: () => ActivePage = AppPage.Help,
-            closeWizard: () => ActivePage = AppPage.Overview);
-        GpuUsers = new GpuUsersViewModel(_client, processCloser ?? throw new ArgumentNullException(nameof(processCloser)));
+            openCompatibilityReport: () =>
+            {
+                ActivePage = AppPage.Help;
+                Help!.AskToShowReport();
+            },
+            closeWizard: () => ActivePage = AppPage.Overview,
+            park: () => _ = ParkFromOtherPageAsync());
+        GpuUsers = new GpuUsersViewModel(_client, processCloser ?? throw new ArgumentNullException(nameof(processCloser)),
+            goOn: () => _status is { State: ServiceState.Normal, TrialPassed: false } ? OpenTrialSetupAsync() : ParkFromOtherPageAsync());
         GpuUsers.UsersChanged += OnGpuUsersChanged;
         Help = new HelpViewModel(_client, _launcher, appVersion);
 
@@ -113,6 +128,22 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         ShowOverviewCommand = new RelayCommand(() => ActivePage = AppPage.Overview);
         DismissAlertCommand = new RelayCommand(() => ShowAlert(null));
         OpenDriverPageCommand = new RelayCommand(OpenDriverPage);
+        RestartWindowsCommand = new RelayCommand(RestartWindows);
+        BringBackFromHelpCommand = new AsyncRelayCommand(() =>
+        {
+            ActivePage = AppPage.Overview;      // it shows how it goes
+            return BringBackAsync();
+        }, () => CanBringBack);
+        ToggleUpdateHelpCommand = new RelayCommand(() =>
+        {
+            _isUpdateHelpOpen = !IsUpdateHelpOpen;
+            OnPropertyChanged(nameof(IsUpdateHelpOpen));
+        });
+        ToggleDetailsCommand = new RelayCommand(() =>
+        {
+            _areDetailsOpen = !_areDetailsOpen;
+            UpdateDetails();
+        });
 
         _client.ConnectionStateChanged += OnClientConnectionStateChanged;
         _client.StatusReceived += OnClientStatusReceived;
@@ -138,6 +169,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public RelayCommand ShowOverviewCommand { get; }
     public RelayCommand DismissAlertCommand { get; }
     public RelayCommand OpenDriverPageCommand { get; }
+    public RelayCommand RestartWindowsCommand { get; }
+    public AsyncRelayCommand BringBackFromHelpCommand { get; }
+    public RelayCommand ToggleUpdateHelpCommand { get; }
+    public RelayCommand ToggleDetailsCommand { get; }
 
     public event Action? StateRefreshed;
 
@@ -172,7 +207,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public CopyMessage StatusCopy => IsConnected
         ? AppCopy.ForState(_status!.State, _status.Parked, _status.TrialPassed, _status.PausedForUpdate, _status.UpdateFinished, _status.OriginalDriverMissing)
-        : AppCopy.ForDisconnected(_connectionState == ServiceConnectionState.Connecting);
+        : AppCopy.ForDisconnected(_connectionState == ServiceConnectionState.Connecting, IsConnectionLate);
+
+    /// <summary>A restart of the service takes seconds. After this long, waiting is no longer good advice.</summary>
+    public const int LateAfterSeconds = 30;
+    public bool IsConnectionLate => !IsConnected && (_utcNow() - _notConnectedSince).TotalSeconds >= LateAfterSeconds;
 
     public string StatusSentence => StatusCopy.Title;
     public string StatusDetail => StatusCopy.Detail;
@@ -199,11 +238,16 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         return left > 20 ? (int)Math.Ceiling(left / 10) * 10 : (int)Math.Max(5, left);
     }
 
-    /// <summary>Called now and then while something runs.</summary>
+    /// <summary>Called now and then while something runs, or while there is no connection.</summary>
     public void RefreshTimeLeft()
     {
         OnPropertyChanged(nameof(OperationTimeLeftText));
-        if (IsTrialActive) Trial.TimeLeftText = OperationTimeLeftText;
+        if (IsTrialActive) Trial.ShowTimeLeft(SecondsLeftNow(), OperationTimeLeftText);
+        if (IsConnectionLate && !_saidLate)
+        {
+            _saidLate = true;
+            RaiseAllStateChanged();
+        }
     }
 
     public bool HasActiveOperation => IsConnected && _status!.Operation != OperationKind.None;
@@ -258,6 +302,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// <summary>Bringing the GPU back may fail until the driver is installed again. After a replacement a working driver may be there already.</summary>
     public bool NeedsNvidiaDriver => IsConnected && _status!.OriginalDriverMissing &&
                                      _status.State is ServiceState.Parked or ServiceState.NeedsAttention or ServiceState.RestartNeeded;
+    public bool ShowRestartAsSecondary => NeedsNvidiaDriver && _status!.State == ServiceState.RestartNeeded;
+    public bool ShowRecoveryStepsAsSecondary => IsConnected && _status!.State == ServiceState.NeedsAttention && !NeedsNvidiaDriver;
+    public bool ShowCheckReadiness => IsConnected && _status!.State == ServiceState.Normal;
+    /// <summary>It is a tab too. Beside the main button only if that is what helps.</summary>
+    public bool ShowAppsButton => FirstBlocker?.Item.Code == ReadinessCode.AppsUsingGpu;
     public bool ShowDriverPageAsSecondary => IsConnected && _status!.OriginalDriverMissing && _status.State == ServiceState.Replaced;
     public bool ShowBringBackAsSecondary => IsConnected && (_status!.State == ServiceState.Replaced || NeedsNvidiaDriver && _status.State != ServiceState.RestartNeeded);
 
@@ -275,6 +324,49 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// <summary>Shown right above the main button, so that nobody has to press it to find out.</summary>
     public ReadinessItemViewModel? FirstBlocker => HasBlockers ? Blockers.FirstOrDefault(IsInTheWay) : null;
     public bool HasFirstBlocker => FirstBlocker != null;
+
+    /// <summary>Says that a check runs, and what came out, also if that is nothing new.</summary>
+    public string ReadinessNote
+    {
+        get
+        {
+            if (!ShowCheckReadiness) return string.Empty;
+            if (_checksRunning > 0) return "Checking what is in the way...";
+            if (_checkedAt == null) return string.Empty;
+            return HasFirstBlocker ? "Not ready yet." : _status!.TrialPassed ? "Ready to park." : "Ready for the trial.";
+        }
+    }
+    public string ReadinessTime => ReadinessNote.Length > 0 && _checksRunning == 0 && _checkedAt != null
+        ? $"Checked at {_checkedAt.Value.ToLocalTime().ToString("t", CultureInfo.CurrentCulture)}."
+        : string.Empty;
+
+    /// <summary>Not before the first trial, when there is nothing to pause yet.</summary>
+    public bool CanOfferUpdateHelp => IsConnected && _status!.TrialPassed && !ShowAppsButton && !NeedsNvidiaDriver &&
+                                      (_status.State == ServiceState.Parked || _status.State == ServiceState.Normal && !_status.PausedForUpdate);
+    public bool IsUpdateHelpOpen => _isUpdateHelpOpen && CanOfferUpdateHelp;
+    public string PauseActionLabel => IsConnected && _status!.State == ServiceState.Parked ? "Bring back GPU and pause" : "Pause GPU Valet";
+
+    public bool ShowSaveWorkFirst => IsConnected && !NeedsNvidiaDriver &&
+        (_status!.State is ServiceState.Parked or ServiceState.Replaced or ServiceState.NeedsAttention || _status.State == ServiceState.Normal && _status.TrialPassed);
+
+    public TrialSaving? Saving => IsConnected && _status!.TrialPassed ? TrialSaving.From(_status) : null;
+    public bool HasSaving => Saving != null;
+
+    public ObservableCollection<DetailLine> Details { get; } = new();
+    public string DetailsLabel => _areDetailsOpen ? "Hide details" : "Show details";
+    public bool AreDetailsOpen => _areDetailsOpen && IsConnected;
+
+    private void UpdateDetails()
+    {
+        var lines = AreDetailsOpen ? StatusDetails.From(_status, _lastReadiness) : Array.Empty<DetailLine>();
+        if (!lines.Select(l => (l.Label, l.Value)).SequenceEqual(Details.Select(l => (l.Label, l.Value))))
+        {
+            Details.Clear();
+            foreach (var line in lines) Details.Add(line);
+        }
+        OnPropertyChanged(nameof(DetailsLabel));
+        OnPropertyChanged(nameof(AreDetailsOpen));
+    }
     public string FirstBlockerTitle => FirstBlocker is { } first ? $"In the way: {first.Title}" : string.Empty;
     private int MoreBlockers => HasFirstBlocker ? Blockers.Count(IsInTheWay) - 1 : 0;
     public string MoreBlockersText => MoreBlockers switch
@@ -363,11 +455,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         get
         {
-            if (!IsConnected) return "Reconnecting...";
+            if (!IsConnected) return IsConnectionLate ? "Open recovery steps" : "Reconnecting...";
             if (NeedsNvidiaDriver) return "Get the NVIDIA driver";
             return _status!.State switch
             {
-                ServiceState.Normal when !_status.TrialPassed => "Start 8-minute trial",
+                ServiceState.Normal when !_status.TrialPassed => "Set up the trial",
                 ServiceState.Normal => "Park GPU",
                 ServiceState.Parked => "Bring back GPU",
                 ServiceState.Replaced => "Park GPU again",
@@ -375,7 +467,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 ServiceState.Trial => "View trial progress",
                 ServiceState.Parking => "Parking GPU...",
                 ServiceState.BringingBack => "Bringing GPU back...",
-                ServiceState.RestartNeeded => "Restart Windows required",
+                ServiceState.RestartNeeded => "Restart Windows...",
                 _ => "Park GPU",
             };
         }
@@ -385,7 +477,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         get
         {
-            if (!IsConnected || _isSendingCommand) return false;
+            if (!IsConnected) return IsConnectionLate;
+            if (_isSendingCommand) return false;
             if (NeedsNvidiaDriver) return true;
             return _status!.State switch
             {
@@ -394,6 +487,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 ServiceState.Replaced => _status.TrialPassed,
                 ServiceState.NeedsAttention => true,
                 ServiceState.Trial => true,
+                ServiceState.RestartNeeded => true,
                 _ => false,
             };
         }
@@ -459,7 +553,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public async Task ExecutePrimaryActionAsync()
     {
-        if (!IsConnected) return;
+        if (!IsConnected)
+        {
+            if (IsConnectionLate) ActivePage = AppPage.Help;
+            return;
+        }
         if (NeedsNvidiaDriver)
         {
             OpenDriverPage();
@@ -468,7 +566,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         switch (_status!.State)
         {
             case ServiceState.Normal when !_status.TrialPassed:
-                await OpenTrialAsync();
+                await OpenTrialSetupAsync();
                 break;
             case ServiceState.Normal:
             case ServiceState.Replaced:
@@ -480,6 +578,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 break;
             case ServiceState.Trial:
                 ActivePage = AppPage.Trial;
+                break;
+            case ServiceState.RestartNeeded:
+                RestartWindows();
                 break;
         }
     }
@@ -493,6 +594,24 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             ShowAlert(AppCopy.ForPageThatDidNotOpen(e.Message, "Go to nvidia.com/drivers, or to the support page of your laptop maker."));
         }
+    }
+
+    /// <summary>Only after a clear yes, and without forcing apps to close: they can still ask about unsaved work.</summary>
+    private void RestartWindows()
+    {
+        if (!_confirm(AppCopy.RestartQuestion)) return;
+        ShowAlert(null);
+        try { _launcher.RestartWindows(); }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException or InvalidOperationException)
+        {
+            ShowAlert(new CopyMessage("Windows did not restart.", e.Message, "Save your work and choose Restart in the Start menu.", StatusBadgeKind.Warning));
+        }
+    }
+
+    private async Task ParkFromOtherPageAsync()
+    {
+        ActivePage = AppPage.Overview;      // it shows how it goes
+        await ParkAsync();
     }
 
     public async Task ParkAsync()
@@ -578,25 +697,43 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public async Task PauseForUpdateAsync()
     {
         if (!CanPauseForUpdate) return;
+        _isUpdateHelpOpen = false;
         await StartOperationAsync("Pausing for NVIDIA update", () => _client.PauseForUpdateAsync());
     }
 
     public async Task CheckReadinessAsync()
     {
         if (!CanCheckReadiness) return;
-        await AskAsync("Checking readiness", async () =>
+        _checksRunning++;
+        _checkedAt = null;
+        RaiseReadinessNote();
+        try
         {
-            var (isNewest, refusal, readiness) = await AskReadinessAsync();
-            if (!isNewest) return;
-            if (refusal != Refusal.None)
+            await AskAsync("Checking readiness", async () =>
             {
-                ShowAlert(AppCopy.ForRefusal(refusal));
-            }
-            else if (readiness != null)
-            {
-                ApplyReadiness(readiness);
-            }
-        });
+                var (isNewest, refusal, readiness) = await AskReadinessAsync();
+                if (!isNewest) return;
+                if (refusal != Refusal.None)
+                {
+                    ShowAlert(AppCopy.ForRefusal(refusal));
+                }
+                else if (readiness != null)
+                {
+                    ApplyReadiness(readiness);
+                }
+            });
+        }
+        finally
+        {
+            _checksRunning--;
+            RaiseReadinessNote();
+        }
+    }
+
+    private void RaiseReadinessNote()
+    {
+        OnPropertyChanged(nameof(ReadinessNote));
+        OnPropertyChanged(nameof(ReadinessTime));
     }
 
     /// <summary>An answer can take seconds, and the GPU can be parked and back by then. So only the one to the newest question counts.</summary>
@@ -646,7 +783,19 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>The tab: shows the last result, if there is one.</summary>
     public async Task OpenTrialAsync()
+    {
+        if (!CanOpenTrial) return;
+        if (Trial.ShowLastResult())
+        {
+            ActivePage = AppPage.Trial;
+            return;
+        }
+        await OpenTrialSetupAsync();
+    }
+
+    public async Task OpenTrialSetupAsync()
     {
         if (!CanOpenTrial) return;
         Trial.BeginFromScratch();
@@ -667,6 +816,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public void ApplyReadiness(Readiness readiness)
     {
         _lastReadiness = readiness;
+        _checkedAt = _utcNow();
         ReadinessItemViewModel.Show(Blockers, _status == null || _status.State == ServiceState.Normal ? readiness.Items : Array.Empty<ReadinessItem>());
 
         Trial.ApplyReadiness(readiness);
@@ -687,6 +837,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(MoreBlockersText));
         OnPropertyChanged(nameof(HasOtherItems));
         OnPropertyChanged(nameof(OtherItemsHeading));
+        OnPropertyChanged(nameof(ShowAppsButton));
+        OnPropertyChanged(nameof(CanOfferUpdateHelp));
+        OnPropertyChanged(nameof(IsUpdateHelpOpen));
+        RaiseReadinessNote();
+        UpdateDetails();
     }
 
     public void ApplyStatusDirect(Status status)
@@ -697,6 +852,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public void ApplyDisconnectedDirect(ServiceConnectionState state = ServiceConnectionState.Disconnected)
     {
         ApplyDisconnected(state);
+    }
+
+    public void MakeConnectionLateForPreview()
+    {
+        _notConnectedSince = _utcNow().AddSeconds(-LateAfterSeconds);
+        RefreshTimeLeft();
     }
 
     private async Task HandleOperationRefusalAsync(Refusal refusal)
@@ -748,6 +909,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         _connectionState = state;
         _status = null;
+        _checkedAt = null;
+        if (_hasReceivedInitialStatus) (_notConnectedSince, _saidLate) = (_utcNow(), false);
         _hasReceivedInitialStatus = false;
         if (_hasConnectedBefore && !_disconnectedAtUtc.HasValue)
         {
@@ -762,6 +925,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         Trial.ApplyConnectionState(state);
         GpuUsers.ApplyConnectionState(state);
         Help.ApplyConnectionState(state);
+        GpuUsers.SetNext(null);
         RaiseAllStateChanged();
         LookAfterTrayAction();
     }
@@ -796,6 +960,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         if (status.State != ServiceState.Normal)
         {
             Blockers.Clear();
+            _checkedAt = null;
             if (status.State == ServiceState.Parked && ActivePage == AppPage.GpuUsers)
             {
                 ActivePage = AppPage.Overview;
@@ -835,6 +1000,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         Trial.ApplyStatus(status);
         RefreshTimeLeft();
         GpuUsers.ApplyConnectionState(ServiceConnectionState.Connected);
+        GpuUsers.SetNext(status.State != ServiceState.Normal ? null : status.TrialPassed ? "Park GPU" : "Continue with the trial");
         Help.ApplyConnectionState(ServiceConnectionState.Connected);
         Help.UpdateCompatibilityPreview(_status, _lastReadiness);
 
@@ -921,6 +1087,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(ShowPausedForUpdateBanner));
         OnPropertyChanged(nameof(NeedsNvidiaDriver));
         OnPropertyChanged(nameof(ShowDriverPageAsSecondary));
+        OnPropertyChanged(nameof(ShowRestartAsSecondary));
+        OnPropertyChanged(nameof(ShowRecoveryStepsAsSecondary));
+        OnPropertyChanged(nameof(ShowCheckReadiness));
+        OnPropertyChanged(nameof(PauseActionLabel));
+        OnPropertyChanged(nameof(ShowSaveWorkFirst));
+        OnPropertyChanged(nameof(Saving));
+        OnPropertyChanged(nameof(HasSaving));
         OnPropertyChanged(nameof(ShowBringBackAsSecondary));
         OnPropertyChanged(nameof(ShowGpuUsersAndReadinessActions));
         RaiseBlockersChanged();
@@ -936,6 +1109,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         PrimaryActionCommand.RaiseCanExecuteChanged();
         ParkCommand.RaiseCanExecuteChanged();
         BringBackCommand.RaiseCanExecuteChanged();
+        BringBackFromHelpCommand.RaiseCanExecuteChanged();
         PauseForUpdateCommand.RaiseCanExecuteChanged();
         CheckReadinessCommand.RaiseCanExecuteChanged();
         OpenTrialCommand.RaiseCanExecuteChanged();

@@ -10,6 +10,7 @@
     <t:StringNotEmptyToVisibilityConverter x:Key="StringNotEmptyToVis" />
     <t:OneBasedIndexConverter x:Key="OneBasedIndex" />
     <t:BadgeGeometryConverter x:Key="BadgeGeometry" />
+    <t:ProgramIconConverter x:Key="ProgramIcon" />
 
     <!-- Keyboard focus ring -->
     <Style x:Key="KeyboardFocusStyle" TargetType="Control">
@@ -138,7 +139,7 @@
         <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="FontSize" Value="13.5" />
+        <Setter Property="FontSize" Value="14" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="Padding" Value="20,9" />
         <Setter Property="MinHeight" Value="38" />
@@ -184,7 +185,7 @@
         <Setter Property="Foreground" Value="{DynamicResource InkPrimaryBrush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource BorderStrongBrush}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="FontSize" Value="13" />
+        <Setter Property="FontSize" Value="14" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="Padding" Value="14,7" />
         <Setter Property="MinHeight" Value="35" />
@@ -227,7 +228,7 @@
     <Style x:Key="NavButtonStyle" TargetType="views:NavButton">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="Foreground" Value="{DynamicResource InkSecondaryBrush}" />
-        <Setter Property="FontSize" Value="13" />
+        <Setter Property="FontSize" Value="14" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="Padding" Value="12,8,12,10" />
         <Setter Property="Margin" Value="0,0,4,0" />
@@ -392,21 +393,21 @@
 
     <Style x:Key="BodyTextStyle" TargetType="TextBlock">
         <Setter Property="Foreground" Value="{DynamicResource InkPrimaryBrush}" />
-        <Setter Property="FontSize" Value="13" />
-        <Setter Property="LineHeight" Value="19.5" />
+        <Setter Property="FontSize" Value="14" />
+        <Setter Property="LineHeight" Value="20" />
         <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
 
     <Style x:Key="MutedTextStyle" TargetType="TextBlock">
         <Setter Property="Foreground" Value="{DynamicResource InkSecondaryBrush}" />
-        <Setter Property="FontSize" Value="12.5" />
-        <Setter Property="LineHeight" Value="18.5" />
+        <Setter Property="FontSize" Value="14" />
+        <Setter Property="LineHeight" Value="20" />
         <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
 
     <Style x:Key="CaptionTextStyle" TargetType="TextBlock">
         <Setter Property="Foreground" Value="{DynamicResource InkSecondaryBrush}" />
-        <Setter Property="FontSize" Value="11.5" />
+        <Setter Property="FontSize" Value="12" />
         <Setter Property="LineHeight" Value="16" />
         <Setter Property="TextWrapping" Value="Wrap" />
     </Style>

@@ -161,6 +161,8 @@ internal sealed class StubExternalLauncher : IExternalLauncher
 
     public void OpenUrl(string url) => OpenedUrls.Add(url);
     public void OpenStartupSettings() => StartupSettingsOpens++;
+    public int Restarts { get; private set; }
+    public void RestartWindows() => Restarts++;
 }
 
 internal static class StaRunner

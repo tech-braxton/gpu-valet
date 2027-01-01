@@ -31,16 +31,16 @@
                     <TextBlock Text="{Binding ErrorBanner.Detail}"
                                Tag="{Binding ErrorBanner.Badge}"
                                Style="{StaticResource SemanticTextStyle}"
-                               FontSize="13"
-                               LineHeight="19"
+                               FontSize="14"
+                               LineHeight="20"
                                TextWrapping="Wrap"
                                Margin="0,4,0,0" />
                     <TextBlock Text="{Binding ErrorBanner.NextStep}"
                                Tag="{Binding ErrorBanner.Badge}"
                                Style="{StaticResource SemanticTextStyle}"
-                               FontSize="13"
+                               FontSize="14"
                                FontWeight="SemiBold"
-                               LineHeight="19"
+                               LineHeight="20"
                                TextWrapping="Wrap"
                                Margin="0,4,0,0" />
                 </StackPanel>
@@ -69,6 +69,16 @@
                     </ItemsControl>
                 </Border>
 
+                <!-- Step 2, whenever it can help -->
+                <Button Content="Bring back GPU"
+                        Style="{StaticResource PrimaryButtonStyle}"
+                        Command="{Binding DataContext.BringBackFromHelpCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                        Visibility="{Binding DataContext.CanBringBack, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}"
+                        IsDefault="False"
+                        HorizontalAlignment="Left"
+                        Margin="0,12,0,0"
+                        AutomationProperties.Name="Bring back GPU" />
+
                 <StackPanel Margin="0,12,0,0">
                     <TextBox Text="{Binding RecoveryCommandText, Mode=OneWay}"
                              Style="{StaticResource PreviewTextBoxStyle}"
@@ -84,7 +94,11 @@
                             Click="OnCopyRecoveryCommandClick"
                             HorizontalAlignment="Left"
                             Margin="0,8,0,0"
-                            AutomationProperties.Name="Copy valetctl recover command" />
+                            AutomationProperties.Name="Copy command: valetctl recover" />
+                    <TextBlock x:Name="CopyCommandResult"
+                               Style="{StaticResource CaptionTextStyle}"
+                               Margin="0,6,0,0"
+                               Visibility="Collapsed" />
                 </StackPanel>
 
                 <views:PhoneGuideView ShowOpenInBrowser="True" Margin="0,14,0,0" />
@@ -97,7 +111,7 @@
                                 Command="{Binding OpenStartupSettingsCommand}"
                                 Margin="10,0,0,0"
                                 VerticalAlignment="Center"
-                                AutomationProperties.Name="Open Windows Settings Apps Startup" />
+                                AutomationProperties.Name="Open Startup settings in Windows" />
                         <StackPanel VerticalAlignment="Center">
                             <TextBlock Text="Start with Windows" Style="{StaticResource SubheadingTextStyle}" />
                             <TextBlock Text="Manage startup in Windows Settings > Apps > Startup. If GPU Valet is not listed there, run the installer again and tick Start GPU Valet when I sign in."
@@ -131,7 +145,7 @@
                             Click="OnSaveDiagnosticsClick"
                             IsDefault="False"
                             Margin="0,0,10,8"
-                            AutomationProperties.Name="Save diagnostics preview to file" />
+                            AutomationProperties.Name="Save to file... (diagnostics preview)" />
                 </WrapPanel>
 
                 <TextBox Text="{Binding DiagnosticsPreview, Mode=OneWay}"
@@ -144,9 +158,13 @@
         </Border>
 
         <!-- Compatibility report card -->
-        <Border Style="{StaticResource CardBorderStyle}">
+        <Border x:Name="ReportCard"
+                Style="{StaticResource CardBorderStyle}">
             <StackPanel>
-                <TextBlock Text="Compatibility report"
+                <TextBlock x:Name="ReportHeading"
+                           Focusable="True"
+                           KeyboardNavigation.IsTabStop="False"
+                           Text="Compatibility report"
                            Style="{StaticResource HeadingTextStyle}" />
                 <TextBlock Text="Opens a filled-in GitHub issue in your browser. Nothing is posted until you submit it, and no personal details are included."
                            Style="{StaticResource MutedTextStyle}"
@@ -168,13 +186,17 @@
                             Command="{Binding OpenCompatibilityReportCommand}"
                             IsDefault="False"
                             Margin="0,0,10,8"
-                            AutomationProperties.Name="Open prefilled compatibility report on GitHub in browser" />
+                            AutomationProperties.Name="Open report on GitHub, filled in, in the browser" />
                     <Button Content="Copy report text"
                             Style="{StaticResource SecondaryButtonStyle}"
                             Click="OnCopyReportClick"
                             Margin="0,0,10,8"
-                            AutomationProperties.Name="Copy compatibility report text" />
+                            AutomationProperties.Name="Copy report text" />
                 </WrapPanel>
+                <TextBlock x:Name="CopyReportResult"
+                           Style="{StaticResource CaptionTextStyle}"
+                           Margin="0,10,0,0"
+                           Visibility="Collapsed" />
             </StackPanel>
         </Border>
 
