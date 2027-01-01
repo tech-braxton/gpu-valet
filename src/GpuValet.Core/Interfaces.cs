@@ -60,6 +60,8 @@ internal interface IDevices
     DeviceInfo? Read(string id);
     /// <summary>0..3 for D0..D3, -1 if unknown.</summary>
     int PowerState(string id);
+    /// <summary>As Windows calls it in its power events: what the firmware calls it, or else its ID.</summary>
+    string TraceName(string id);
 }
 
 internal enum CallOutcome
@@ -108,8 +110,6 @@ internal interface IDrivers
 internal sealed class BatteryReading
 {
     public bool OnCharger;
-    /// <summary>What is left, in mWh. One step can be 16 mWh.</summary>
-    public double Energy;
     public int Percent;
     /// <summary>Momentary, for the display only.</summary>
     public double? Watts;

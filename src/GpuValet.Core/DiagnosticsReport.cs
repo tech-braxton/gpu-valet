@@ -39,7 +39,7 @@ internal static class DiagnosticsReport
         }
 
         Add("GPU Valet", () => new[] { $"Version {s.ServiceVersion}, signing {s.Signing}", $"State {s.State} {s.Parked}, now {s.Operation} {s.Step}",
-            $"Last: {s.LastOperation}, {s.LastOutcome}, {s.LastRefusal}, {s.LastFinished:u}", $"Trial passed: {s.TrialPassed}, verdict {s.Verdict}, normal {s.TrialNormalWatts} W, parked {s.TrialParkedWatts} W",
+            $"Last: {s.LastOperation}, {s.LastOutcome}, {s.LastRefusal}, {s.LastFinished:u}", $"Trial passed: {s.TrialPassed}, verdict {s.Verdict}, turned off {s.TrialTurnedOff}, called {s.TrialAsked} times, woke {s.TrialWoke} times",
             $"Paused for update: {s.PausedForUpdate}, finished {s.UpdateFinished}, original driver missing: {s.OriginalDriverMissing}",
             "Data folder: " + (w.Problem ?? "in order") });
         Add("PC", () => source.Facts().Select(f => f.Key + ": " + f.Value).Concat(new[] { "BIOS: " + w.Pc.BiosVersion(), $"Windows has been on for {w.Clock.Seconds / 60:0} minutes" }));

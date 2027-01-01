@@ -91,9 +91,7 @@ internal sealed class Operations
     {
         progress.At(ServiceState.Trial, OperationStep.Checking);
         var result = new TrialResult { Verdict = TrialVerdict.NoAnswer };
-        var measure = new Measurement(_w);
         Card card;
-        Reading normal;
         _w.Pc.KeepAwake(true);
         try
         {
@@ -105,12 +103,10 @@ internal sealed class Operations
                 (result.HardwareId, result.Bios, result.GpuName, result.Time) = (card.Gpu.HardwareIds[0], _w.Pc.BiosVersion(), card.Gpu.Name, _w.Clock.UtcNow);
                 if (result.Bios == "") throw new Refused(Refusal.Failed, "Windows does not say which BIOS version this is, so a result could not be used");
                 if (_w.Trial.Load()?.IsFor(result.HardwareId, result.Bios) != true) _w.Trial.Save(result);      // "no answer", for now
-                progress.At(ServiceState.Trial, OperationStep.MeasuringNormal);
-                normal = measure.Normal(card, progress.Cancel);
-                result.NormalWatts = normal.Watts;
-                ReadinessCheck.RefuseIfChanged(_w.Devices, card);      // the measurement took minutes
                 progress.At(ServiceState.Trial, OperationStep.WakingGpu);
+                // This also shows that the call does turn the GPU on while NVIDIA's driver is there. The parked GPU gets the same one.
                 _engine.WakeGpu(card.Gpu.Id, progress.Cancel);
+                ReadinessCheck.RefuseIfChanged(_w.Devices, card);      // the check can take a while, as the NVIDIA driver is asked more than once
                 progress.Cancel.ThrowIfCancellationRequested();
             }
             catch (Exception e)
@@ -123,7 +119,7 @@ internal sealed class Operations
             OperationResult end;
             try
             {
-                result.Verdict = MeasureParked(card, normal, measure, result, progress);
+                result.Verdict = CheckParked(card, result, progress);
                 end = Restore(ServiceState.Trial, progress, new OperationResult(ServiceState.Normal, Outcome.Succeeded));
             }
             catch (Exception e) { end = Undo(e, ServiceState.Trial, progress); }
@@ -160,24 +156,30 @@ internal sealed class Operations
         catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException) { _w.Log.Write("The end of the trial could not be noted: " + e.Message); }
     }
 
-    private TrialVerdict MeasureParked(Card card, Reading normal, Measurement measure, TrialResult result, Progress progress)
+    private TrialVerdict CheckParked(Card card, TrialResult result, Progress progress)
     {
         var state = _engine.SwapToParked(card, keepParked: false, ServiceState.Trial, progress);
         progress.At(ServiceState.Trial, OperationStep.WaitingForPowerOff);
         switch (_engine.WaitForPowerOff(state, card.SlotId, progress.Cancel))
         {
-            case PowerOff.StayedOn: return TrialVerdict.DoesNotWork;
+            case PowerOff.StayedOn: result.TurnedOff = false; return TrialVerdict.DoesNotWork;
             case PowerOff.SlotUnknown: return TrialVerdict.Unclear;
             case PowerOff.SettingsRefused: throw new Refused(Refusal.Failed, "The parked driver could not set its power settings");
             case PowerOff.Later: throw new Refused(Refusal.NotReady, "Windows started only moments ago");
         }
         _w.Points.Reached(Points.Parked);
         WaitForExtraCycle(card.Gpu.Id, progress.Cancel);
-        progress.At(ServiceState.Trial, OperationStep.MeasuringParked);
-        var parked = measure.Run("Parked", card, true, progress.Cancel);
-        if (_engine.IsReplaced(state)) throw new Refused(Refusal.Failed, "Something replaced the parked driver during the measurement");
-        result.ParkedWatts = parked.Watts;
-        return Verdicts.Of(normal, parked);
+        result.TurnedOff = true;
+        var check = new ParkCheck(_w, state, card.SlotId, progress.Cancel);
+        progress.At(ServiceState.Trial, OperationStep.WatchingSleep);
+        if (check.StaysOff() is { } verdict) return Checked(verdict);
+        progress.At(ServiceState.Trial, OperationStep.CallingGpu);
+        var asked = check.StaysOffWhenAsked();
+        (result.Asked, result.Woke) = (asked.Asked, asked.Woke);
+        return Checked(asked.Verdict);
+
+        TrialVerdict Checked(TrialVerdict v) =>
+            _engine.IsReplaced(state) ? throw new Refused(Refusal.Failed, "Something replaced the parked driver during the trial") : v;
     }
 
     /// <summary>Our driver turns the GPU on and off once more after about 20 seconds, as some firmware ignores the first power-off.</summary>

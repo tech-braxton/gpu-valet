@@ -11,7 +11,7 @@ Open GPU Valet from the Start menu or the notification area icon.
 
 If something stops parking, GPU Valet says so right above **Park GPU**: what it is, and what to do about it. Anything else worth knowing is listed below.
 
-**Check readiness** looks again and says when it did. Below the battery draw you see what your own trial measured, normally and parked. **Show details** lists what the service reports, for those who want it.
+**Check readiness** looks again and says when it did. **Show details** lists what the service reports, for those who want it.
 
 ### What the parked states mean
 
@@ -37,6 +37,10 @@ Windows' own processes do not stop parking and cannot be closed from GPU Valet. 
 Once no app is in the way any more, **Park GPU** is right there.
 
 ![Apps using GPU screen showing selectable apps, non-closable system processes, and the Keep apps open warning](images/gpu-users.png)
+
+## What wakes the GPU
+
+The **Wakes** page counts how often the GPU is turned on, normally and parked, and by what. See [See what wakes your GPU](wakes.md).
 
 ## Notification area icon
 
@@ -81,6 +85,7 @@ GPU Valet also includes `valetctl.exe` for scripts and quick checks. It is not a
 & "C:\Program Files\GPU Valet\valetctl.exe" park
 & "C:\Program Files\GPU Valet\valetctl.exe" back
 & "C:\Program Files\GPU Valet\valetctl.exe" pause
+& "C:\Program Files\GPU Valet\valetctl.exe" wakes
 ```
 
 ## When Windows needs a restart

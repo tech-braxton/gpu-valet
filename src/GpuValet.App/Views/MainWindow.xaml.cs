@@ -115,7 +115,7 @@ public partial class MainWindow : Window
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(MainViewModel.IsMeasuringTrial) && _viewModel.IsMeasuringTrial)
+        if (e.PropertyName == nameof(MainViewModel.IsCheckingParkedGpu) && _viewModel.IsCheckingParkedGpu)
         {
             MotionHelper.StopAnimations(PageHost, PageSlideTransform);
             MotionHelper.StopAnimations(HeaderStatusBadge);

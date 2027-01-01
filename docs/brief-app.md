@@ -34,7 +34,7 @@ rights and changes nothing itself. It asks the service.
 
 ## Watch out for
 
-- During the trial's measurement, stop animations and polling, and keep the screen on. The app must not spoil the result.
+- While the trial checks the parked GPU, stop animations and polling, and keep the screen on. The app must not spoil the result.
 - Check that the pipe really belongs to the service before sending anything.
 - The service can stop or restart at any moment. Reconnect, and never show an old state as the current one.
 

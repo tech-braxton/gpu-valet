@@ -17,10 +17,11 @@ internal sealed class App
 
   valetctl status        what is going on
   valetctl check         is anything in the way? Changes nothing
-  valetctl trial         find out in about 8 minutes whether parking works on this laptop
+  valetctl trial         find out in about 3 minutes whether parking works on this laptop
   valetctl park          park the GPU
   valetctl back          bring the GPU back
   valetctl pause         bring the GPU back for an NVIDIA update
+  valetctl wakes         what turned the GPU on, and how often, normally and parked
   valetctl diagnostics   text for a bug report. It is not sent anywhere
   valetctl recover       bring the GPU back without the service. Needs administrator rights
 
@@ -28,6 +29,7 @@ Options
   --json                 one JSON object, for scripts
   --no-wait              do not wait until the GPU has been switched
   trial --accept <n>     you have read version <n> of the notes that 'valetctl trial' shows
+  wakes --reset          start that count anew
 
 Exit codes
   0  done, or there was nothing to do
@@ -46,7 +48,7 @@ Exit codes
     private readonly bool _canAsk;
     private readonly TextReader _in;
     private readonly TextWriter _out, _err;
-    private bool _json, _noWait;
+    private bool _json, _noWait, _reset;
     private int? _accept;
 
     public App(Func<Task<Stream>> connect, Func<int> recover, Func<bool> isElevated, bool canAsk, TextReader input, TextWriter output, TextWriter error) =>
@@ -88,6 +90,7 @@ Exit codes
             {
                 case "--json": break;
                 case "--no-wait": _noWait = true; break;
+                case "--reset": _reset = true; break;
                 case "--accept":
                     if (++i >= args.Length || !int.TryParse(args[i], NumberStyles.None, CultureInfo.InvariantCulture, out var n)) return null;
                     _accept = n;
@@ -98,8 +101,9 @@ Exit codes
                     break;
             }
         if (_accept != null && command != "trial") return null;
+        if (_reset && command != "wakes") return null;
         if (_noWait && command is not ("trial" or "park" or "back" or "pause")) return null;
-        return command is "status" or "check" or "trial" or "park" or "back" or "pause" or "diagnostics" or "recover" ? command : null;
+        return command is "status" or "check" or "trial" or "park" or "back" or "pause" or "wakes" or "diagnostics" or "recover" ? command : null;
     }
 
     private End Do(string command) => command switch
@@ -108,6 +112,7 @@ Exit codes
         "check" => Ask(Command.GetReadiness, d => Describe(Readiness.From(d))),
         "diagnostics" => Ask(Command.GetDiagnostics, d => string.Join("\n\n", Diagnostics.From(d).Sections.Select(s => $"== {s.Key}\n{s.Value}"))),
         "recover" => Recover(),
+        "wakes" => _reset ? ResetWakes() : Ask(Command.GetWakes, d => Describe(WakeReport.From(d))),
         "trial" => Trial(),
         "park" => Operate(Command.Park),
         "back" => Operate(Command.BringBack),
@@ -119,6 +124,13 @@ Exit codes
         using var link = Open();
         var reply = link.Ask(new Request(link.NextId(), command));
         return reply.Ok && reply.Data != null ? new End { Data = reply.Data, Text = describe(reply.Data) } : Refused(reply.Refusal, null);
+    }
+
+    private End ResetWakes()
+    {
+        using var link = Open();
+        var reply = link.Ask(new Request(link.NextId(), Command.ResetWakes));
+        return reply.Ok ? new End { Text = "The count starts anew." } : Refused(reply.Refusal, null);
     }
 
     // ---------------------------------------------------------------- operations
@@ -251,12 +263,12 @@ Exit codes
     private static string Describe(OperationStep step) => step switch
     {
         OperationStep.Checking => "Checking...",
-        OperationStep.MeasuringNormal => "Measuring with the NVIDIA driver. Please don't use the laptop...",
         OperationStep.WakingGpu => "Waking the GPU...",
         OperationStep.Preparing => "Preparing the driver...",
         OperationStep.SwappingDriver => "Switching the driver...",
         OperationStep.WaitingForPowerOff => "Waiting for the GPU to turn off...",
-        OperationStep.MeasuringParked => "Measuring with the GPU parked. Please don't use the laptop...",
+        OperationStep.WatchingSleep => "Checking that the GPU stays off...",
+        OperationStep.CallingGpu => "Calling the GPU, to see that it stays off...",
         OperationStep.RestoringDriver => "Bringing the GPU back...",
         _ => "Checking that everything is back...",
     };
@@ -306,7 +318,7 @@ Exit codes
                 TrialVerdict.DoesNotWork => "Trial: parking does not work on this laptop.",
                 TrialVerdict.Unclear => "Trial: the result is unclear. Close other programs and try once more.",
                 _ => "Trial: it stopped before there was an answer.",
-            } + (s.TrialParkedWatts != null ? FormattableString.Invariant($" {s.TrialNormalWatts:0.0} W normally, {s.TrialParkedWatts:0.0} W parked.") : ""));
+            } + (s.TrialAsked is > 0 ? $" Called directly {s.TrialAsked} times, the parked GPU woke up {s.TrialWoke} times." : s.TrialTurnedOff == false ? " The GPU did not turn off." : ""));
         else lines.Add("No trial has run with this GPU and BIOS version.");
         if (s.PausedForUpdate) lines.Add(s.UpdateFinished ? "The NVIDIA update is finished. You can park the GPU again." : "Paused for an NVIDIA update.");
         if (s.OnCharger == false && s.Watts != null) lines.Add(FormattableString.Invariant($"The battery gives {s.Watts:0.0} W, {s.BatteryPercent}% left."));
@@ -325,6 +337,39 @@ Exit codes
         return string.Join("\n", lines);
     }
 
+    private static string Describe(WakeReport r)
+    {
+        var lines = new List<string>();
+        if (!r.Watching) lines.Add("Nothing is being counted now: Windows does not say when the GPU turns on. If this stays so, 'valetctl diagnostics' shows why.");
+        lines.Add(FormattableString.Invariant($"Since {r.Since.ToLocalTime():yyyy-MM-dd HH:mm}:"));
+        foreach (GpuMode mode in Enum.GetValues(typeof(GpuMode)))
+        {
+            var t = r.Of(mode);
+            var hours = t.SecondsWatched / 3600;
+            lines.Add(hours < 0.01 ? $"{Name(mode)}: not watched yet"
+                : FormattableString.Invariant($"{Name(mode)}: {t.Count} wakes in {hours:0.0} h ({t.Count / hours:0.0} per hour), on for {100 * t.SecondsAwake / t.SecondsWatched:0.0}% of the time"));
+            lines.AddRange(r.Reasons.Where(x => x.Mode == mode).Take(10).Select(x => $"  {x.Count,5}  {Describe(x.Cause, x.Name)}"));
+        }
+        if (r.Log.Count > 0) lines.Add("Last wakes:");
+        lines.AddRange(r.Log.Take(20).Select(e => FormattableString.Invariant($"  {e.Time.ToLocalTime():yyyy-MM-dd HH:mm:ss}  {Name(e.Mode),-6}  {(e.Seconds == null ? "" : FormattableString.Invariant($"{e.Seconds:0} s")),6}  {Describe(e.Cause, e.Name)}")));
+        return string.Join("\n", lines);
+    }
+
+    private static string Name(GpuMode mode) => mode == GpuMode.Parked ? "Parked" : "Normal";
+
+    private static string Describe(WakeCause cause, string? name) => cause switch
+    {
+        WakeCause.Program => name ?? "a program",
+        WakeCause.WindowsManagement => (name ?? "a program") + ", through Windows Management",
+        WakeCause.Windows => "Windows itself",
+        WakeCause.DeviceScan => "Windows, looking for changed hardware",
+        WakeCause.Driver => name == null ? "a driver" : $"a driver: {name}",
+        WakeCause.ParkedDriver => "GPU Valet's parked driver, which turns the GPU off a second time",
+        WakeCause.PcWokeUp => "the laptop woke up",
+        WakeCause.GpuValet => "GPU Valet, to see which programs use the GPU (not counted)",
+        _ => name == null ? "not known" : $"not known. {name} was active just before",
+    };
+
     private static string Describe(ReadinessItem i) => i.Code switch
     {
         ReadinessCode.UnsupportedWindows => "this needs 64-bit Windows 11.",
@@ -339,9 +384,6 @@ Exit codes
         ReadinessCode.OtherAppActive => "BladeEco has the GPU off. Bring it back there first.",
         ReadinessCode.RestartPending => i.Subject == null ? "Windows is waiting for a restart." : $"Windows asks for a restart because of {i.Subject}.",
         ReadinessCode.JustStarted => "Windows has just started. Wait until it has been on for 6 minutes.",
-        ReadinessCode.OnCharger => "unplug the charger. The trial measures on battery.",
-        ReadinessCode.BatteryLow => $"charge the battery to at least {ReadinessCheck.MinBatteryPercent}%.",
-        ReadinessCode.BatteryUnreadable => "the battery cannot be read, so there is nothing to measure.",
         ReadinessCode.AppsUsingGpu => $"{i.Subject} is using the GPU. Close it.",
         ReadinessCode.GpuUsersUnknown => "the NVIDIA driver did not say which programs use the GPU. Try again in a moment, or restart.",
         ReadinessCode.TaskManagerOpen => "close Task Manager. It can crash when the GPU disappears.",

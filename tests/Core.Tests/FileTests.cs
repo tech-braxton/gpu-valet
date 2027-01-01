@@ -168,11 +168,15 @@ public class FileTests
     {
         var trial = new TrialFile(_folder, _log);
         Assert.IsNull(trial.Load());
-        trial.Save(new TrialResult { HardwareId = "HW", Bios = "B \"1\"", GpuName = "G", Verdict = TrialVerdict.Works, NormalWatts = 6.25, Time = DateTime.UtcNow });
+        trial.Save(new TrialResult { HardwareId = "HW", Bios = "B \"1\"", GpuName = "G", Verdict = TrialVerdict.Works, TurnedOff = true, Asked = 4, Woke = 1, Time = DateTime.UtcNow });
         var t = trial.Load()!;
-        Assert.AreEqual(("HW", "B \"1\"", "G", TrialVerdict.Works, 6.25, (double?)null), (t.HardwareId, t.Bios, t.GpuName, t.Verdict, t.NormalWatts!.Value, t.ParkedWatts));
+        Assert.AreEqual(("HW", "B \"1\"", "G", TrialVerdict.Works, (bool?)true, (int?)4, (int?)1), (t.HardwareId, t.Bios, t.GpuName, t.Verdict, t.TurnedOff, t.Asked, t.Woke));
         Assert.IsTrue(t.Passed("hw", "B \"1\""));
         Assert.IsFalse(t.Passed("HW", "2") || t.Passed("H", "B \"1\"") || new TrialResult { Verdict = TrialVerdict.Works }.Passed("", ""));
+        // Up to version 0.1.2, the trial measured power. That trial still counts.
+        File.WriteAllText(Path.Combine(_folder, "trial.json"), "{\"format\":1,\"hardwareId\":\"HW\",\"bios\":\"1\",\"verdict\":\"Works\",\"normalWatts\":6.25,\"parkedWatts\":5.1,\"time\":\"2026-12-30T10:00:00.0000000Z\"}");
+        Assert.IsTrue(trial.Load()!.Passed("HW", "1"));
+        Assert.AreEqual((null, null, null), (trial.Load()!.TurnedOff, trial.Load()!.Asked, trial.Load()!.Woke));
         File.WriteAllText(Path.Combine(_folder, "trial.json"), "{");
         Assert.IsNull(trial.Load());
 

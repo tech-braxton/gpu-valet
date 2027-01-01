@@ -23,6 +23,8 @@ An administrator can already do everything that we can, so we do not defend agai
 
 - A program running as the user can park the GPU or bring it back. That can close nothing and loses no data, but it can be a
   nuisance. The service allows one operation at a time and waits 5 seconds between two.
+- A program running as the user can read the wake count, which names programs that woke the GPU, also those of other users of this PC, and can start it
+  anew. `GetGpuUsers` names programs as well.
 - A crash of the firmware while the GPU powers on cannot be prevented by software. It can be survived: recovery runs at the
   next start.
 
@@ -48,4 +50,5 @@ An administrator can already do everything that we can, so we do not defend agai
 | Certificate trusted for longer than needed | Trusted only during a swap; checked again when the service starts | Machine tests |
 | Service settings changed by a user | Default service permissions, checked after installing | Machine tests |
 | Release job signs something it should not | Protected environment with approval by hand; pinned actions | Review |
+| Names of programs in the wake count | Without their folder, in a file for administrators only, and not in the diagnostics. The user who asked Windows Management is in the event, but is not read | Engine tests |
 | Personal details in diagnostics | Left out, and shown to the user before saving | Engine tests |

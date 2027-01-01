@@ -38,6 +38,6 @@ code; this page is the contract, because the machine tests and support read the 
 If bringing back fails, the state is `RestartNeeded`. If it fails again after a new Windows start, it is `NeedsAttention`. With the
 saved state lost, it is `NeedsAttention` once nothing of ours is left and the GPU still does not run the NVIDIA driver.
 
-Beside it: `stuck.json` (`format` and `bootId`; stands in for `stuck` if a step ran out of time without a readable saved state), `trial.json` (GPU hardware ID, BIOS version, verdict, both readings, time), `pause.json` (the NVIDIA driver from
+Beside it: `stuck.json` (`format` and `bootId`; stands in for `stuck` if a step ran out of time without a readable saved state), `trial.json` (GPU hardware ID, BIOS version, verdict, whether it turned off, how often it was called and woke up, time), `wakes.json` (the wake count and its log; deleted only with the folder), `pause.json` (the NVIDIA driver from
 before an update, and the time; deleted when parking starts, or after 7 days) and `service.log`. Only SYSTEM and administrators
 may read the `.json` files and `engine.lock`, which the service and `valetctl recover` hold while they switch the GPU: whoever can open one can keep the service from reading or replacing it. Users may read the log.

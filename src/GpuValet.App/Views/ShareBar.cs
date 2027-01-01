@@ -4,12 +4,12 @@ using System.Windows.Media;
 namespace GpuValet.App.Views;
 
 /// <summary>A bar that fills a share of its width. The number stands beside it, so screen readers pass over the bar.</summary>
-public sealed class PowerBar : FrameworkElement
+public sealed class ShareBar : FrameworkElement
 {
     public static readonly DependencyProperty ShareProperty = DependencyProperty.Register(
-        nameof(Share), typeof(double), typeof(PowerBar), new FrameworkPropertyMetadata(0.0, FrameworkPropertyMetadataOptions.AffectsRender));
+        nameof(Share), typeof(double), typeof(ShareBar), new FrameworkPropertyMetadata(0.0, FrameworkPropertyMetadataOptions.AffectsRender));
     public static readonly DependencyProperty FillProperty = DependencyProperty.Register(
-        nameof(Fill), typeof(Brush), typeof(PowerBar), new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+        nameof(Fill), typeof(Brush), typeof(ShareBar), new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
 
     public double Share { get => (double)GetValue(ShareProperty); set => SetValue(ShareProperty, value); }
     public Brush? Fill { get => (Brush?)GetValue(FillProperty); set => SetValue(FillProperty, value); }

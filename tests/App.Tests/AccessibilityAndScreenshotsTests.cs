@@ -63,7 +63,7 @@ public class AccessibilityAndScreenshotsTests
                 ConfigureTrialProgress(vm);
                 AssertAccessibilityAndKeyboard(root, "Trial-Progress");
                 var progress = FindVisualChildren<ProgressBar>(root).Single();
-                Assert.IsFalse(progress.IsIndeterminate, "Trial progress bar must not animate during measurement.");
+                Assert.IsFalse(progress.IsIndeterminate, "Trial progress bar must not animate.");
 
                 ConfigureTrialResult(vm);
                 AssertAccessibilityAndKeyboard(root, "Trial-Result");
@@ -77,6 +77,9 @@ public class AccessibilityAndScreenshotsTests
                 Assert.AreEqual(root.FindResource("AccentBrush"), keepBtn.Background, "Keep apps open must render with the accent highlight.");
                 Assert.AreNotEqual(root.FindResource("AccentBrush"), forceBtn.Background, "Force close must not use the primary accent highlight.");
                 Assert.IsFalse(forceBtn.IsDefault, "Force close button must not be default.");
+
+                ConfigureWakes(vm);
+                AssertAccessibilityAndKeyboard(root, "Wakes");
 
                 ConfigureHelp(vm);
                 AssertAccessibilityAndKeyboard(root, "Help");
@@ -118,7 +121,7 @@ public class AccessibilityAndScreenshotsTests
                 {
                     ("first run", ConfigureOverviewFirstRun), ("ready", ConfigureOverviewReady), ("in the way", ConfigureOverviewInTheWay), ("all open", ConfigureOverviewAllOpen), ("connection late", ConfigureOverviewConnectionLate), ("parked", ConfigureOverviewParkedOff), ("driver missing", ConfigureOverviewOriginalDriverMissing),
                     ("replaced", ConfigureOverviewReplaced), ("update", ConfigureOverviewUpdateFinished), ("restart", ConfigureOverviewRestartNeeded), ("readiness", ConfigureTrialReadiness),
-                    ("consent", m => ConfigureTrialConsent(m, SigningRoute.LocalCertificate)), ("progress", ConfigureTrialProgress), ("result", ConfigureTrialResult), ("apps", ConfigureGpuUsers), ("apps after a refusal", ConfigureGpuUsersAfterRefusal), ("help", ConfigureHelp),
+                    ("consent", m => ConfigureTrialConsent(m, SigningRoute.LocalCertificate)), ("progress", ConfigureTrialProgress), ("result", ConfigureTrialResult), ("apps", ConfigureGpuUsers), ("apps after a refusal", ConfigureGpuUsersAfterRefusal), ("wakes", ConfigureWakes), ("first wakes", ConfigureWakesFirst), ("help", ConfigureHelp),
                 })
                 {
                     configure(vm);
@@ -497,6 +500,8 @@ public class AccessibilityAndScreenshotsTests
             ("trial-result", ConfigureTrialResult, 720),
             ("gpu-users", ConfigureGpuUsers, 760),
             ("gpu-users-refused", ConfigureGpuUsersAfterRefusal, 680),
+            ("wakes", ConfigureWakes, 1200),
+            ("wakes-first", ConfigureWakesFirst, 640),
             ("help-recovery", ConfigureHelp, 1660),
         };
 
@@ -716,8 +721,9 @@ public class AccessibilityAndScreenshotsTests
             GpuName = "NVIDIA GeForce RTX 4070 Laptop GPU",
             TrialPassed = true,
             Verdict = TrialVerdict.Works,
-            TrialNormalWatts = 14.8,
-            TrialParkedWatts = 6.1,
+            TrialTurnedOff = true,
+            TrialAsked = 3,
+            TrialWoke = 0,
             OnCharger = false,
             BatteryPercent = 76,
             Watts = 14.3,
@@ -884,7 +890,7 @@ public class AccessibilityAndScreenshotsTests
         vm.Trial.BeginFromScratch();
         vm.ApplyReadiness(new Readiness(FirmwareHint.LooksSupported, new[]
         {
-            new ReadinessItem(ReadinessCode.OnCharger, Severity.BlocksTrial),
+            new ReadinessItem(ReadinessCode.TaskManagerOpen, Severity.BlocksTrial),
             new ReadinessItem(ReadinessCode.UsbControllerOnGpu, Severity.Notice),
         }));
         vm.ActivePage = AppPage.Trial;
@@ -915,7 +921,7 @@ public class AccessibilityAndScreenshotsTests
         {
             State = ServiceState.Trial,
             Operation = OperationKind.Trial,
-            Step = OperationStep.MeasuringParked,
+            Step = OperationStep.CallingGpu,
             SecondsLeft = 115,
             GpuName = "NVIDIA GeForce RTX 4070 Laptop GPU",
             OnCharger = false,
@@ -933,8 +939,9 @@ public class AccessibilityAndScreenshotsTests
             State = ServiceState.Normal,
             TrialPassed = true,
             Verdict = TrialVerdict.Works,
-            TrialNormalWatts = 15.1,
-            TrialParkedWatts = 6.2,
+            TrialTurnedOff = true,
+            TrialAsked = 3,
+            TrialWoke = 0,
             GpuName = "NVIDIA GeForce RTX 4070 Laptop GPU",
             OnCharger = false,
             BatteryPercent = 75,
@@ -942,7 +949,7 @@ public class AccessibilityAndScreenshotsTests
             ServiceVersion = "0.1.0",
             Signing = SigningRoute.LocalCertificate,
         });
-        vm.Trial.SetResultForPreview(TrialVerdict.Works, 15.1, 6.2);
+        vm.Trial.SetResultForPreview(TrialVerdict.Works, true, 3, 0);
         vm.ActivePage = AppPage.Trial;
     }
 
@@ -983,6 +990,35 @@ public class AccessibilityAndScreenshotsTests
         });
     }
 
+    private static void ConfigureWakes(MainViewModel vm)
+    {
+        ConfigureOverviewReady(vm);
+        var noon = new DateTime(2026, 12, 28, 12, 0, 0, DateTimeKind.Utc);
+        vm.Wakes.Apply(new WakeReport
+        {
+            Watching = true, Since = noon.AddHours(-9),
+            Normal = new WakeTotals { Count = 41, SecondsWatched = 5 * 3600, SecondsAwake = 620 },
+            Parked = new WakeTotals { Count = 2, SecondsWatched = 4 * 3600, SecondsAwake = 27 },
+            Reasons = new[]
+            {
+                new WakeReason(GpuMode.Normal, WakeCause.Program, "PhotoEditor", 29), new WakeReason(GpuMode.Normal, WakeCause.WindowsManagement, "HardwareMonitor", 12),
+                new WakeReason(GpuMode.Parked, WakeCause.ParkedDriver, null, 1), new WakeReason(GpuMode.Parked, WakeCause.Unknown, null, 1),
+            },
+            Log = new[]
+            {
+                new WakeEntry(noon.AddMinutes(-50), GpuMode.Parked, WakeCause.Unknown, "SetupHost", 13.5), new WakeEntry(noon.AddMinutes(-239), GpuMode.Parked, WakeCause.ParkedDriver, null, 13.4),
+                new WakeEntry(noon.AddMinutes(-250), GpuMode.Normal, WakeCause.Program, "PhotoEditor", 15.2), new WakeEntry(noon.AddMinutes(-261), GpuMode.Normal, WakeCause.GpuValet, null, 13.5),
+            },
+        });
+        vm.ActivePage = AppPage.Wakes;
+    }
+
+    private static void ConfigureWakesFirst(MainViewModel vm)
+    {
+        ConfigureWakes(vm);
+        vm.Wakes.Apply(new WakeReport { Watching = false, Since = new DateTime(2026, 12, 28, 12, 0, 0, DateTimeKind.Utc), Normal = new WakeTotals { Count = 1, SecondsWatched = 700, SecondsAwake = 14 } });
+    }
+
     private static void ConfigureHelp(MainViewModel vm)
     {
         vm.ApplyStatusDirect(new Status
@@ -990,8 +1026,9 @@ public class AccessibilityAndScreenshotsTests
             State = ServiceState.Normal,
             TrialPassed = true,
             Verdict = TrialVerdict.Works,
-            TrialNormalWatts = 15.1,
-            TrialParkedWatts = 6.2,
+            TrialTurnedOff = true,
+            TrialAsked = 3,
+            TrialWoke = 0,
             GpuName = "NVIDIA GeForce RTX 4070 Laptop GPU",
             ServiceVersion = "0.1.0",
             Signing = SigningRoute.PublicCertificate,

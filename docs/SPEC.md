@@ -30,7 +30,7 @@ Not planned: AMD GPUs, desktops, external GPUs, Arm, overclocking, fan control, 
 
 1. Readiness check: says in plain words what is in the way. Changes nothing.
 2. Firmware pre-check: *looks supported*, *unknown* or *looks unsupported*. Advice only; the trial decides.
-3. Guided trial: about 8 minutes on battery. Always brings the GPU back.
+3. Guided trial: about 3 minutes. Always brings the GPU back.
 4. Park and Bring back, from the window, the tray and the command line.
 5. The apps that are using the GPU, with an offer to close the ones the user picks.
 6. Pause for NVIDIA update: brings the GPU back, and offers to park again once the update is finished.
@@ -38,6 +38,7 @@ Not planned: AMD GPUs, desktops, external GPUs, Arm, overclocking, fan control, 
 8. Recovery: automatic after a crash, and one button or command by hand.
 9. Diagnostics file, shown to the user before it is saved. Never sent anywhere.
 10. Compatibility report: opens a filled-in GitHub issue in the browser. The user decides whether to post it.
+11. Wake count: how often the GPU is turned on, normally and parked, and by what. So users can compare the two themselves.
 
 **Later:** automatic parking on battery (off by default, never closes apps), a "this game needs the GPU" prompt, battery
 history, update notices, winget, translations.
@@ -85,6 +86,8 @@ Length-prefixed UTF-8 JSON, at most 64 KB per message, version 1.
 | `GetReadiness` | none | No, but it can wake the GPU |
 | `GetGpuUsers` | none | No, but it can wake the GPU |
 | `GetDiagnostics` | none | No |
+| `GetWakes` | none | No |
+| `ResetWakes` | none | No. It deletes the wake count |
 | `StartTrial` | version of the consent text that was shown | Yes |
 | `CancelTrial` | none | Yes: brings the GPU back |
 | `Park` | none | Yes |
@@ -138,19 +141,41 @@ These come from faults already found in BladeEco. Each one needs a test.
 
 ### Trial result
 
-Limits from `Get-ParkVerdict`. Each reading is a stretch of at least 120 seconds in which nothing woke the GPU. If there is none
-within 200 seconds, it is the one in which the slot slept most. If power use was uneven, it goes on for up to 330 seconds to find a calmer one. *Extra* is parked minus normal; *saved* is the
-opposite. The first line that fits counts.
+The trial answers one question: does the parked GPU turn off, and stay off also when a program calls it directly? It does not measure power, as that
+depends on everything else that the laptop does.
 
-| Situation | Condition | Result |
-|---|---|---|
-| Any | Slot never slept | Does not work |
-| Any | Slot slept less than 90% of the time | Unclear |
-| Slot slept at least 90% of the time with the normal driver, even if the GPU woke now and then | Extra at most 1.5 W, noise at most 3 W | Works |
-| | Extra above 6 W and above 2 x noise | Does not work |
-| It slept less than that | Saved at least 5 W and above 2 x noise | Works |
-| | Saved below 2 W, noise at most 2 W | Does not work |
-| | Anything else | Unclear |
+*Off* means that Windows reports every device of the card in D3 and the slot asleep. *Called* means that the service runs `nvidia-smi`. Right before
+parking, the same call has to turn the GPU on (rule 2), so it is known to work. The first line that fits counts.
+
+| Situation | Result |
+|---|---|
+| Not off within 45 seconds after the swap | Does not work |
+| The GPU is off, but Windows does not say anything about the slot | Unclear |
+| It was off, and then stays on for 45 seconds | Does not work |
+| Not off for 20 seconds in a row within 2 minutes, after the parked driver's own extra cycle | Unclear |
+| Called, and watched for 5 seconds each time: off all the time, 3 times in a row | Works |
+| Called 6 times without that: it woke up each time | Does not work |
+| Called 6 times without that: it woke up sometimes | Unclear |
+
+If the PC sleeps meanwhile, the step starts again. A result of version 0.1.2 or older, which measured power, still counts.
+
+### Wake count
+
+The service listens to Windows' power events (`Kernel-Power`, `DxgKrnl`, `Kernel-Process`, `Kernel-PnP`, `WMI-Activity`) in a trace session of its own, `GpuValetWakes`.
+It never asks the GPU anything.
+
+- A wake begins when the GPU or its slot turns on, and ends when both are off. Where the slot never sleeps, the GPU counts alone.
+- It counts for the state at that moment, `Normal` or `Parked`. Switches, the trial and the time that the PC sleeps count for neither.
+- The cause is the program that asked Windows for the GPU up to half a second before. If that was Windows Management, it is the program that asked there.
+  Without one it is the first of these that fits: the PC waking up, the parked driver's own extra cycle, a look for new hardware on the card or its slot
+  up to 3 seconds before, the driver that asked for the first device of the card, or *not known*. Windows' own parts that pass on every request (`pci`, `ACPI` and so on) are not named.
+- The program in whose process Windows noted the request, or else one that started up to 2 seconds before, is a hint only: Windows may use any process.
+- The part of the card that was needed first is kept with each wake. For the last 20 wakes while parked that stay *not known*, so are the process, the latest look for
+  new hardware, and the list of drivers and offsets that led to the request, without memory addresses. The app shows these only in the copied log.
+- What GPU Valet wakes itself, to list the apps on the GPU, is in the log but not in the totals. The parked driver's extra cycle does count.
+- The comparison needs 30 minutes of each state, and a difference larger than twice the statistical spread of the two counts.
+- Names of programs are stored without their folder, on this PC only, and are not in the diagnostics.
+- If it fails, everything else goes on, and the app says that nothing is counted.
 
 ## 7. Security
 

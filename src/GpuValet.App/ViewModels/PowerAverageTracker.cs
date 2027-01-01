@@ -7,7 +7,7 @@ namespace GpuValet.App.ViewModels;
 
 /// <summary>
 /// Tracks live battery power draw and a rolling average for the current GPU state while on battery.
-/// Resets on disconnect, charger change, or state change, and pauses updates while a trial measures.
+/// Resets on disconnect, charger change, or state change, and pauses updates while a trial checks the parked GPU.
 /// </summary>
 public sealed class PowerAverageTracker
 {
@@ -38,9 +38,9 @@ public sealed class PowerAverageTracker
     {
         if (status == null) throw new ArgumentNullException(nameof(status));
 
-        // Do not update live readings while the trial is actively measuring.
+        // Do not update live readings while the trial checks the parked GPU.
         if (status.State == ServiceState.Trial &&
-            (status.Step == OperationStep.MeasuringNormal || status.Step == OperationStep.MeasuringParked))
+            (status.Step == OperationStep.WatchingSleep || status.Step == OperationStep.CallingGpu))
         {
             return;
         }

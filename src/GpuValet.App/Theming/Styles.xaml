@@ -340,7 +340,7 @@
         </Setter>
     </Style>
 
-    <!-- Static non-animated rounded ProgressBar (zero composition loop during trial measurement) -->
+    <!-- Static non-animated rounded ProgressBar (zero composition loop during the trial) -->
     <Style x:Key="StaticProgressBarStyle" TargetType="ProgressBar">
         <Setter Property="Height" Value="10" />
         <Setter Property="Background" Value="{DynamicResource SurfaceSubtleBrush}" />

@@ -99,7 +99,7 @@ public class CrashTests
     [TestMethod]
     public void TrialCutAfterEachStep()
     {
-        // The measurements are hundreds of equal looks at the clock, so only every fifth of those is a case.
+        // Watching the parked GPU is hundreds of equal looks at the clock, so only every fifth of those is a case.
         foreach (var then in AllThens)
         {
             var dry = New(SigningRoute.LocalCertificate);

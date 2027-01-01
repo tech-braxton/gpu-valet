@@ -71,11 +71,11 @@ public class CliTests
         Assert.AreEqual(0, Run(w, "status --json"));
         var s = Status.From(Json.OptionalObject("data")!);
         Assert.AreEqual((ServiceState.Normal, "1.2.3"), (s.State, s.ServiceVersion));
-        w.OnCharger = true;
+        w.TaskManager = true;
         Assert.AreEqual(0, Run(w, "check"));
-        StringAssert.Contains(_out, "unplug the charger");
+        StringAssert.Contains(_out, "close Task Manager");
         Assert.AreEqual(0, Run(w, "--json check"));
-        Assert.AreEqual(ReadinessCode.OnCharger, Readiness.From(Json.OptionalObject("data")!).Items.Single().Code);
+        Assert.AreEqual(ReadinessCode.TaskManagerOpen, Readiness.From(Json.OptionalObject("data")!).Items.Single().Code);
         Assert.AreEqual(0, Run(w, "diagnostics"));
         StringAssert.Contains(_out, "== Title");
         Assert.AreEqual(0, Run(w, "diagnostics --json"));
@@ -240,9 +240,19 @@ public class CliTests
         Assert.AreEqual(0, w.Events.Count);
         Assert.AreEqual(0, Run(w, "trial", answer: "AGREE"));
         StringAssert.Contains(_out, "parking works");
-        Assert.AreEqual(8, Run(new FakeWindows { ParkedWatts = 25 }, $"trial --accept {Consent.Version} --json"));
+        StringAssert.Contains(_out, "Called directly 3 times, the parked GPU woke up 0 times.");
+        Assert.AreEqual(8, Run(new FakeWindows { CallsWakeParked = true }, $"trial --accept {Consent.Version} --json"));
         Assert.AreEqual("DoesNotWork", Json.OptionalObject("data")!.Text("verdict"));
         Assert.AreEqual("Succeeded", Json.Text("outcome"));
+    }
+
+    [TestMethod]
+    public void ReadsAndResetsTheWakeCount()
+    {
+        Assert.AreEqual(1, Run(new FakeWindows(), "wakes"), "a service that cannot count");
+        Assert.AreEqual(2, Run(null, "status --reset"));
+        Assert.AreEqual(0, Run(new FakeWindows(), "wakes --reset"));
+        StringAssert.Contains(_out, "starts anew");
     }
 
     [TestMethod]

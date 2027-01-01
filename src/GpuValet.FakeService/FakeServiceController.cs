@@ -17,7 +17,7 @@ public enum FakeScenario
     Replaced,
     PausedForUpdate,
     UpdateFinished,
-    TrialMeasuring,
+    TrialChecking,
     RestartNeeded,
     NeedsAttention,
     GpuInUse,
@@ -32,6 +32,7 @@ public sealed class FakeServiceController
     private Readiness _readiness;
     private GpuUsers _gpuUsers;
     private Diagnostics _diagnostics;
+    private WakeReport _wakes = CreateDefaultWakes();
     private readonly Dictionary<Command, Refusal> _forcedRefusals = new();
     private int _expectedConsentVersion = Consent.Version;
 
@@ -106,8 +107,7 @@ public sealed class FakeServiceController
                     _status.State = ServiceState.Normal;
                     _status.TrialPassed = true;
                     _status.Verdict = TrialVerdict.Works;
-                    _status.TrialNormalWatts = 14.8;
-                    _status.TrialParkedWatts = 6.2;
+                    (_status.TrialTurnedOff, _status.TrialAsked, _status.TrialWoke) = (true, 3, 0);
                     _status.Watts = 14.5;
                     break;
 
@@ -116,8 +116,7 @@ public sealed class FakeServiceController
                     _status.Parked = ParkedDetail.Off;
                     _status.TrialPassed = true;
                     _status.Verdict = TrialVerdict.Works;
-                    _status.TrialNormalWatts = 14.8;
-                    _status.TrialParkedWatts = 6.2;
+                    (_status.TrialTurnedOff, _status.TrialAsked, _status.TrialWoke) = (true, 3, 0);
                     _status.Watts = 6.1;
                     _gpuUsers = new GpuUsers(true, Array.Empty<GpuUser>());
                     break;
@@ -172,11 +171,11 @@ public sealed class FakeServiceController
                     _status.Watts = 13.9;
                     break;
 
-                case FakeScenario.TrialMeasuring:
+                case FakeScenario.TrialChecking:
                     _status.State = ServiceState.Trial;
                     _status.Operation = OperationKind.Trial;
-                    _status.Step = OperationStep.MeasuringNormal;
-                    _status.SecondsLeft = 290;
+                    _status.Step = OperationStep.WatchingSleep;
+                    _status.SecondsLeft = 100;
                     _status.Watts = 15.2;
                     break;
 
@@ -279,12 +278,12 @@ public sealed class FakeServiceController
         lock (_gate) _forcedRefusals.Clear();
     }
 
-    public bool IsMeasuringTrial()
+    public bool IsCheckingTrial()
     {
         lock (_gate)
         {
             return _status.State == ServiceState.Trial &&
-                   (_status.Step == OperationStep.MeasuringNormal || _status.Step == OperationStep.MeasuringParked);
+                   (_status.Step == OperationStep.WatchingSleep || _status.Step == OperationStep.CallingGpu);
         }
     }
 
@@ -315,6 +314,13 @@ public sealed class FakeServiceController
 
                 case Command.GetDiagnostics:
                     return Reply.Accept(request.Id, _diagnostics.ToFields());
+
+                case Command.GetWakes:
+                    return Reply.Accept(request.Id, _wakes.ToFields());
+
+                case Command.ResetWakes:
+                    _wakes = new WakeReport { Watching = true, Since = DateTime.UtcNow };
+                    return Reply.Accept(request.Id);
 
                 case Command.StartTrial:
                     reply = HandleStartTrialLocked(request, out changedStatus, out postReplyWork);
@@ -382,7 +388,7 @@ public sealed class FakeServiceController
         _status.Parked = ParkedDetail.None;
         _status.Operation = OperationKind.Trial;
         _status.Step = OperationStep.Checking;
-        _status.SecondsLeft = 480;
+        _status.SecondsLeft = 180;
         _status.PausedForUpdate = false;
         _status.UpdateFinished = false;
         changedStatus = CloneStatus(_status);
@@ -625,12 +631,13 @@ public sealed class FakeServiceController
     {
         var steps = new (OperationStep Step, int Seconds)[]
         {
-            (OperationStep.MeasuringNormal, 300),
-            (OperationStep.SwappingDriver, 210),
-            (OperationStep.WaitingForPowerOff, 180),
-            (OperationStep.MeasuringParked, 120),
-            (OperationStep.RestoringDriver, 30),
-            (OperationStep.Confirming, 10),
+            (OperationStep.WakingGpu, 165),
+            (OperationStep.SwappingDriver, 150),
+            (OperationStep.WaitingForPowerOff, 130),
+            (OperationStep.WatchingSleep, 100),
+            (OperationStep.CallingGpu, 75),
+            (OperationStep.RestoringDriver, 50),
+            (OperationStep.Confirming, 20),
         };
 
         foreach (var (step, seconds) in steps)
@@ -658,8 +665,7 @@ public sealed class FakeServiceController
             s.SecondsLeft = null;
             s.TrialPassed = true;
             s.Verdict = TrialVerdict.Works;
-            s.TrialNormalWatts = 15.1;
-            s.TrialParkedWatts = 6.3;
+            (s.TrialTurnedOff, s.TrialAsked, s.TrialWoke) = (true, 3, 0);
             s.LastOperation = OperationKind.Trial;
             s.LastOutcome = Outcome.Succeeded;
             s.LastRefusal = Refusal.None;
@@ -691,6 +697,27 @@ public sealed class FakeServiceController
         Signing = signing,
     };
 
+    private static WakeReport CreateDefaultWakes()
+    {
+        var now = DateTime.UtcNow;
+        return new WakeReport
+        {
+            Watching = true, Since = now.AddHours(-9),
+            Normal = new WakeTotals { Count = 41, SecondsWatched = 5 * 3600, SecondsAwake = 620 },
+            Parked = new WakeTotals { Count = 2, SecondsWatched = 4 * 3600, SecondsAwake = 27 },
+            Reasons = new[]
+            {
+                new WakeReason(GpuMode.Normal, WakeCause.Program, "PhotoEditor", 29), new WakeReason(GpuMode.Normal, WakeCause.WindowsManagement, "HardwareMonitor", 12),
+                new WakeReason(GpuMode.Parked, WakeCause.ParkedDriver, null, 1), new WakeReason(GpuMode.Parked, WakeCause.Unknown, null, 1),
+            },
+            Log = new[]
+            {
+                new WakeEntry(now.AddMinutes(-50), GpuMode.Parked, WakeCause.Unknown, "SetupHost", 13.5), new WakeEntry(now.AddMinutes(-239), GpuMode.Parked, WakeCause.ParkedDriver, null, 13.4),
+                new WakeEntry(now.AddMinutes(-250), GpuMode.Normal, WakeCause.Program, "PhotoEditor", 15.2), new WakeEntry(now.AddMinutes(-261), GpuMode.Normal, WakeCause.WindowsManagement, "HardwareMonitor", 13.5),
+            },
+        };
+    }
+
     private static Diagnostics CreateDefaultDiagnostics() => new(new[]
     {
         new KeyValuePair<string, string>("Summary", "GPU Valet fake service 0.1.0-fake\nGPU: NVIDIA GeForce RTX 4070 Laptop GPU\nNo personal details are included."),
@@ -711,8 +738,9 @@ public sealed class FakeServiceController
         GpuName = s.GpuName,
         TrialPassed = s.TrialPassed,
         Verdict = s.Verdict,
-        TrialNormalWatts = s.TrialNormalWatts,
-        TrialParkedWatts = s.TrialParkedWatts,
+        TrialTurnedOff = s.TrialTurnedOff,
+        TrialAsked = s.TrialAsked,
+        TrialWoke = s.TrialWoke,
         PausedForUpdate = s.PausedForUpdate,
         UpdateFinished = s.UpdateFinished,
         OriginalDriverMissing = s.OriginalDriverMissing,

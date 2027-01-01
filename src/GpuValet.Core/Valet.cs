@@ -24,6 +24,8 @@ internal sealed class Valet
     private readonly Action<Action> _background;
     private readonly Func<Valet, Diagnostics> _diagnostics;
     private readonly string _version;
+    private readonly WakeTracker? _wakes;
+    private bool _cardTold;
 
     private readonly object _gate = new();
     private ServiceState _state = ServiceState.Normal;
@@ -55,8 +57,8 @@ internal sealed class Valet
         public bool InTrial => Kind == OperationKind.Trial;
     }
 
-    public Valet(World world, IEngineLock engineLock, string version, Func<Valet, Diagnostics> diagnostics, Action<Action> background) =>
-        (_w, _lock, _version, _diagnostics, _background, _operations) = (world, engineLock, version, diagnostics, background, new Operations(world));
+    public Valet(World world, IEngineLock engineLock, string version, Func<Valet, Diagnostics> diagnostics, Action<Action> background, WakeTracker? wakes = null) =>
+        (_w, _lock, _version, _diagnostics, _background, _wakes, _operations) = (world, engineLock, version, diagnostics, background, wakes, new Operations(world));
 
     /// <summary>After every change of the status, and with new battery values.</summary>
     public event Action<Status>? StatusChanged;
@@ -79,6 +81,10 @@ internal sealed class Valet
                 case Command.GetReadiness: return Reply.Accept(r.Id, GetReadiness().ToFields());
                 case Command.GetGpuUsers: return Reply.Accept(r.Id, GetGpuUsers().ToFields());
                 case Command.GetDiagnostics: return Reply.Accept(r.Id, _diagnostics(this).ToFields());
+                case Command.GetWakes: return _wakes == null ? Reply.Refuse(r.Id, Refusal.Failed) : Reply.Accept(r.Id, _wakes.Read().ToFields());
+                case Command.ResetWakes:
+                    _wakes?.Reset();
+                    return Reply.Accept(r.Id);
                 default:
                     var refusal = Start(r.Command, r.Consent);
                     return refusal == Refusal.None ? Reply.Accept(r.Id) : Reply.Refuse(r.Id, refusal);
@@ -182,6 +188,7 @@ internal sealed class Valet
             OperationKind.BringBack => ServiceState.BringingBack,
             _ => _state,
         };
+        _wakes?.SetMode(null);
         _background(() => Run(running, work, lockSeconds));
     }
 
@@ -302,6 +309,7 @@ internal sealed class Valet
     /// </summary>
     public void Resumed()
     {
+        _wakes?.PcWokeUp();
         lock (_gate)
         {
             _graceEnds = GraceFromNow();
@@ -312,6 +320,9 @@ internal sealed class Valet
         _w.Log.Write("The PC woke up");
         Poll();
     }
+
+    /// <summary>The PC goes to sleep. Nothing is counted until it is awake again.</summary>
+    public void Suspending() => _wakes?.PcSleeps();
 
     /// <summary>Asks a running operation to stop, which brings the GPU back, and waits for its end.</summary>
     public bool Stop(TimeSpan atMost)
@@ -409,7 +420,28 @@ internal sealed class Valet
                 _noteOff = false;
             }
             LookForUpdate();
+            TellWakes();
         }
+    }
+
+    /// <summary>Which of the two states it is, if either, and how Windows calls the card. Call with the gate held.</summary>
+    private void TellWakes()
+    {
+        if (_wakes == null) return;
+        if (!_cardTold)
+            try
+            {
+                if (Card.Find(_w.Devices) is { } card)
+                {
+                    _wakes.SetCard(card.Functions.Select(f => new CardDevice(Card.KindOf(f) switch
+                    {
+                        DeviceKind.Gpu => CardPart.Gpu, DeviceKind.Audio => CardPart.Audio, DeviceKind.Usb => CardPart.Usb, _ => CardPart.Other,
+                    }, f.Id, _w.Devices.TraceName(f.Id))).Concat(new[] { new CardDevice(CardPart.Slot, card.SlotId, _w.Devices.TraceName(card.SlotId)) }).ToList());
+                    _cardTold = true;
+                }
+            }
+            catch (Refused) { }      // half-described: look again later
+        _wakes.SetMode(_state switch { ServiceState.Normal => GpuMode.Normal, ServiceState.Parked => GpuMode.Parked, _ => null });
     }
 
     /// <summary>Never says off unless Windows reports the whole card and its slot asleep.</summary>
@@ -467,7 +499,7 @@ internal sealed class Valet
 
     private void ReadBattery()
     {
-        lock (_gate) if (_running?.InTrial == true) return;      // it would spoil the measurement
+        lock (_gate) if (_running?.InTrial == true) return;      // nothing else should go on then
         var battery = _w.Pc.Battery();
         lock (_gate) _battery = battery;
     }
@@ -488,14 +520,14 @@ internal sealed class Valet
         {
             var passed = TrialPassed(out var trial);
             var verdict = _verdictNow ?? (trial == null ? TrialVerdict.None : trial.NoAnswerSince ? TrialVerdict.NoAnswer : trial.Verdict);
-            var measured = verdict == TrialVerdict.NoAnswer ? null : trial;      // readings belong to the verdict beside them
+            var last = verdict == TrialVerdict.NoAnswer ? null : trial;      // what it found belongs to the verdict beside them
             var s = new Status
             {
                 State = _state, Parked = _state == ServiceState.Parked ? _detail == ParkedDetail.None ? ParkedDetail.TurningOff : _detail : ParkedDetail.None,
                 Operation = _running?.Kind ?? OperationKind.None, Step = _running?.Step ?? OperationStep.None, SecondsLeft = SecondsLeft(),
                 LastOperation = _lastOperation, LastOutcome = _lastOutcome, LastRefusal = _lastRefusal, LastFinished = _lastFinished,
                 GpuName = GpuName(trial), TrialPassed = passed, Verdict = verdict,
-                TrialNormalWatts = Round(measured?.NormalWatts), TrialParkedWatts = Round(measured?.ParkedWatts),
+                TrialTurnedOff = last?.TurnedOff, TrialAsked = last?.Asked, TrialWoke = last?.Woke,
                 PausedForUpdate = _w.Pause.Load() != null, UpdateFinished = _updateFinished, OriginalDriverMissing = _missing,
                 ServiceVersion = _version, Signing = _w.Package.Route, Order = ++_order,
             };
@@ -513,13 +545,13 @@ internal sealed class Valet
         var trial = _running.InTrial;
         int? atStart = _running.Step switch
         {
-            OperationStep.Checking => trial ? 465 : _running.Kind == OperationKind.Park ? 60 : null,
-            OperationStep.MeasuringNormal => 455,
-            OperationStep.WakingGpu => trial ? 285 : 50,
-            OperationStep.Preparing => trial ? 275 : 45,
-            OperationStep.SwappingDriver => trial ? 265 : 35,
-            OperationStep.WaitingForPowerOff => trial ? 245 : 20,
-            OperationStep.MeasuringParked => 220,
+            OperationStep.Checking => trial ? 180 : _running.Kind == OperationKind.Park ? 60 : null,
+            OperationStep.WakingGpu => trial ? 165 : 50,
+            OperationStep.Preparing => trial ? 160 : 45,
+            OperationStep.SwappingDriver => trial ? 150 : 35,
+            OperationStep.WaitingForPowerOff => trial ? 130 : 20,
+            OperationStep.WatchingSleep => 100,
+            OperationStep.CallingGpu => 75,
             OperationStep.RestoringDriver => 50,
             OperationStep.Confirming => 20,
             _ => null,

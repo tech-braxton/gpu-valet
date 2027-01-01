@@ -8,6 +8,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using GpuValet.App.Copy;
 using GpuValet.App.Protocol;
 using GpuValet.App.SystemIntegration;
 using GpuValet.App.ViewModels;
@@ -251,7 +252,7 @@ public class BehaviorAndSafetyTests
         {
             State = ServiceState.Trial,
             Operation = OperationKind.Trial,
-            Step = OperationStep.MeasuringNormal,
+            Step = OperationStep.WatchingSleep,
             TrialPassed = false,
             ServiceVersion = "0.1.0-test",
         });
@@ -377,7 +378,7 @@ public class BehaviorAndSafetyTests
 
         // Nothing is in the way: only asked when the user comes back to the window.
         var asked = Asked();
-        client.NextReadiness = Says(new ReadinessItem(ReadinessCode.OnCharger, Severity.BlocksTrial));
+        client.NextReadiness = Says(new ReadinessItem(ReadinessCode.TaskManagerOpen, Severity.BlocksTrial));
         now = now.AddSeconds(60);
         Look();
         Assert.AreEqual(asked, Asked());
@@ -387,7 +388,7 @@ public class BehaviorAndSafetyTests
         // Never while the GPU is switched or measured.
         asked = Asked();
         now = now.AddSeconds(60);
-        client.EmitStatus(new Status { State = ServiceState.Trial, Operation = OperationKind.Trial, Step = OperationStep.MeasuringNormal, TrialPassed = true, ServiceVersion = "0.1.0-test" });
+        client.EmitStatus(new Status { State = ServiceState.Trial, Operation = OperationKind.Trial, Step = OperationStep.WatchingSleep, TrialPassed = true, ServiceVersion = "0.1.0-test" });
         Look(userCameBack: true);
         Assert.AreEqual(asked, Asked());
     }
@@ -486,7 +487,7 @@ public class BehaviorAndSafetyTests
     }
 
     [TestMethod]
-    public void TrialMeasurementStopsAnimationsKeepsScreenOnAndPausesPowerAveraging()
+    public void CheckingTheParkedGpuStopsAnimationsKeepsScreenOnAndPausesPowerAveraging()
     {
         var (vm, client, awake, _, _) = CreateVm();
         using var _ = vm;
@@ -508,7 +509,7 @@ public class BehaviorAndSafetyTests
         {
             State = ServiceState.Trial,
             Operation = OperationKind.Trial,
-            Step = OperationStep.MeasuringNormal,
+            Step = OperationStep.WatchingSleep,
             SecondsLeft = 300,
             OnCharger = false,
             Watts = 22.5,
@@ -517,18 +518,19 @@ public class BehaviorAndSafetyTests
         });
 
         Assert.IsTrue(vm.IsTrialActive);
-        Assert.IsTrue(vm.IsMeasuringTrial);
+        Assert.IsTrue(vm.IsCheckingParkedGpu);
         Assert.IsFalse(vm.AreAnimationsAllowed);
         Assert.IsTrue(awake.IsKeepingScreenOn);
-        Assert.AreEqual(("Paused", "Paused"), (vm.BatteryNowText, vm.BatteryAverageText), "neither the value that spoils the trial, nor an old one as if it were new");
+        Assert.AreEqual(("Paused", "Paused"), (vm.BatteryNowText, vm.BatteryAverageText), "not an old value as if it were new");
 
         client.EmitStatus(new Status
         {
             State = ServiceState.Normal,
             TrialPassed = true,
             Verdict = TrialVerdict.Works,
-            TrialNormalWatts = 14.2,
-            TrialParkedWatts = 6.1,
+            TrialTurnedOff = true,
+            TrialAsked = 3,
+            TrialWoke = 0,
             LastOperation = OperationKind.Trial,
             LastOutcome = Outcome.Succeeded,
             OnCharger = false,
@@ -538,7 +540,7 @@ public class BehaviorAndSafetyTests
         });
 
         Assert.IsFalse(vm.IsTrialActive);
-        Assert.IsFalse(vm.IsMeasuringTrial);
+        Assert.IsFalse(vm.IsCheckingParkedGpu);
         Assert.IsTrue(vm.AreAnimationsAllowed);
         Assert.IsFalse(awake.IsKeepingScreenOn);
         Assert.AreEqual(TrialStage.Result, vm.Trial.Stage);
@@ -658,7 +660,7 @@ public class BehaviorAndSafetyTests
     {
         var (vm, client, _, _, _) = CreateVm();
         using var _ = vm;
-        client.EmitStatus(new Status { State = ServiceState.Trial, Operation = OperationKind.Trial, Step = OperationStep.MeasuringNormal, ServiceVersion = "0.1.0-test" });
+        client.EmitStatus(new Status { State = ServiceState.Trial, Operation = OperationKind.Trial, Step = OperationStep.WatchingSleep, ServiceVersion = "0.1.0-test" });
         Assert.AreEqual(TrialStage.Progress, vm.Trial.Stage);
         client.EmitConnectionState(ServiceConnectionState.Disconnected);
         client.EmitStatus(new Status
@@ -738,12 +740,12 @@ public class BehaviorAndSafetyTests
             new ReadinessItem(ReadinessCode.UsbControllerOnGpu, Severity.Notice),
             new ReadinessItem(ReadinessCode.AppsUsingGpu, Severity.BlocksParking, "PhotoEditor"),
             new ReadinessItem(ReadinessCode.DisplayOnGpu, Severity.BlocksParking, "Monitor"),
-            new ReadinessItem(ReadinessCode.OnCharger, Severity.BlocksTrial));
+            new ReadinessItem(ReadinessCode.TaskManagerOpen, Severity.BlocksTrial));
         client.EmitStatus(In(ServiceState.Normal));
         StringAssert.Contains(vm.FirstBlockerTitle, "PhotoEditor");
         StringAssert.StartsWith(vm.MoreBlockersText, "1 more thing");      // the charger is only in the way of a trial
         Assert.AreEqual("Also in the way", vm.OtherItemsHeading);
-        CollectionAssert.AreEqual(new[] { ReadinessCode.UsbControllerOnGpu, ReadinessCode.DisplayOnGpu, ReadinessCode.OnCharger }, vm.OtherItems.Select(i => i.Item.Code).ToList(), "nothing is said twice");
+        CollectionAssert.AreEqual(new[] { ReadinessCode.UsbControllerOnGpu, ReadinessCode.DisplayOnGpu, ReadinessCode.TaskManagerOpen }, vm.OtherItems.Select(i => i.Item.Code).ToList(), "nothing is said twice");
 
         // Nothing is in the way, and no other state shows it.
         vm.ApplyReadiness(Says(new ReadinessItem(ReadinessCode.UsbControllerOnGpu, Severity.Notice)));
@@ -753,9 +755,9 @@ public class BehaviorAndSafetyTests
         Assert.IsFalse(vm.HasFirstBlocker || vm.HasOtherItems);
 
         // Before the trial, what stops the trial counts. That it is needed is what the state says already.
-        client.NextReadiness = Says(new ReadinessItem(ReadinessCode.OnCharger, Severity.BlocksTrial), new ReadinessItem(ReadinessCode.TrialNeeded, Severity.Notice));
+        client.NextReadiness = Says(new ReadinessItem(ReadinessCode.TaskManagerOpen, Severity.BlocksTrial), new ReadinessItem(ReadinessCode.TrialNeeded, Severity.Notice));
         client.EmitStatus(In(ServiceState.Normal, trialPassed: false));
-        StringAssert.Contains(vm.FirstBlockerTitle, "plugged in");
+        StringAssert.Contains(vm.FirstBlockerTitle, "Task Manager");
         Assert.IsFalse(vm.HasOtherItems);
         client.EmitConnectionState(ServiceConnectionState.Disconnected);
         Assert.IsFalse(vm.HasFirstBlocker);
@@ -862,7 +864,7 @@ public class BehaviorAndSafetyTests
             Assert.AreEqual(2, After(c => { c.EmitStatus(In(state)); c.EmitStatus(In(ServiceState.Normal)); c.EmitStatus(In(state)); }).Count, $"{state} a second time");
         }
 
-        var running = new Status { State = ServiceState.Trial, Operation = OperationKind.Trial, Step = OperationStep.MeasuringNormal, ServiceVersion = "0.1.0-test" };
+        var running = new Status { State = ServiceState.Trial, Operation = OperationKind.Trial, Step = OperationStep.WatchingSleep, ServiceVersion = "0.1.0-test" };
         var ended = In(ServiceState.Normal, last: OperationKind.Trial, outcome: Outcome.Succeeded);
         ended.Verdict = TrialVerdict.Works;
         var trial = After(c => { c.EmitStatus(ended); c.EmitStatus(ended); }, running).Single();
@@ -977,25 +979,71 @@ public class BehaviorAndSafetyTests
         StringAssert.StartsWith(vm.GpuUsers.StatusMessage, "No apps");
     }
 
-    [TestMethod]
-    public void TheSavingIsComparedAsMeasured()
+    private static WakeReport Counted(int normal, double normalHours, int parked, double parkedHours) => new()
     {
-        var saving = TrialSaving.From(15.14, 6.21)!;
-        Assert.AreEqual(("15.1 W", "6.2 W", 1.0), (saving.NormalText, saving.ParkedText, saving.NormalShare));
-        StringAssert.Contains(saving.Summary, "8.9 W less");
-        StringAssert.Contains(TrialSaving.From(6, 7.5)!.Summary, "1.5 W more");
-        StringAssert.Contains(TrialSaving.From(6.1, 6)!.Summary, "no clear difference");
-        foreach (var (normal, parked) in new (double?, double?)[] { (null, 6), (15, null), (0, 0), (double.NaN, 6) }) Assert.IsNull(TrialSaving.From(normal, parked));
+        Watching = true, Since = new DateTime(2026, 12, 28, 8, 0, 0, DateTimeKind.Utc),
+        Normal = new WakeTotals { Count = normal, SecondsWatched = normalHours * 3600, SecondsAwake = normal * 13.5 },
+        Parked = new WakeTotals { Count = parked, SecondsWatched = parkedHours * 3600, SecondsAwake = parked * 13.5 },
+        Reasons = new[] { new WakeReason(GpuMode.Normal, WakeCause.Program, "PhotoEditor", normal) },
+        Log = new[] { new WakeEntry(new DateTime(2026, 12, 28, 9, 0, 0, DateTimeKind.Utc), GpuMode.Normal, WakeCause.Program, "PhotoEditor", 13.5) },
+    };
 
-        var (vm, client, _, _, _) = CreateVm();
-        using var _ = vm;
-        var status = In(ServiceState.Normal);
-        (status.Verdict, status.TrialNormalWatts, status.TrialParkedWatts) = (TrialVerdict.Works, 15.1, 6.2);
-        client.EmitStatus(status);
-        Assert.IsTrue(vm.HasSaving);
-        status.TrialPassed = false;      // the readings belong to another BIOS version or GPU
-        client.EmitStatus(status);
-        Assert.IsFalse(vm.HasSaving);
+    [TestMethod]
+    public void WakesAreComparedPerHourAndOnlyWithEnoughOfBoth()
+    {
+        var c = WakeComparison.From(Counted(40, 5, 2, 4))!;
+        Assert.AreEqual(("8.0 per hour", "0.5 per hour", 1.0), (c.NormalText, c.ParkedText, c.NormalShare));
+        StringAssert.Contains(c.Summary, "less often");
+        StringAssert.Contains(WakeComparison.From(Counted(2, 4, 40, 4))!.Summary, "more often");
+        StringAssert.Contains(WakeComparison.From(Counted(3, 1, 1, 1))!.Summary, "No clear difference", "two wakes are chance");
+        StringAssert.Contains(WakeComparison.From(Counted(0, 1, 0, 1))!.Summary, "No clear difference");
+        Assert.IsNull(WakeComparison.From(Counted(40, 5, 0, 0.4)));
+        Assert.IsNull(WakeComparison.From(null));
+    }
+
+    [TestMethod]
+    public async Task TheWakesPageShowsTheCountAndStartsAnewOnlyAfterAYes()
+    {
+        var client = new StubServiceClient { NextWakes = Counted(40, 5, 0, 0) };
+        var answer = false;
+        using var vm = new MainViewModel(client, new StubScreenAwakeController(), new StubProcessCloser(), new StubExternalLauncher(), dispatch: a => a(), confirm: _ => answer);
+        client.EmitStatus(In(ServiceState.Parked));
+        await vm.LookAtWakesAsync();
+        Assert.AreEqual(0, client.SentCommands.Count(c => c.Command == Command.GetWakes), "nobody looks");
+        await vm.OpenWakesAsync();
+        Assert.IsTrue(vm.IsWakesPage);
+        Assert.AreEqual(("40 wakes", "Not watched yet"), (vm.Wakes.Normal!.Count, vm.Wakes.Parked!.Detail));
+        StringAssert.Contains(vm.Wakes.Normal.Detail, "8.0 per hour over 5 h 0 min");
+        StringAssert.Contains(vm.Wakes.Hint, "30 minutes");
+        Assert.AreEqual("PhotoEditor", vm.Wakes.Wakes.Single().Text);
+        StringAssert.Contains(vm.Wakes.AsText(), "\tNormal\t13.5\tPhotoEditor\t\t");
+        vm.Wakes.Apply(new WakeReport { Log = new[] { new WakeEntry(DateTime.UtcNow, GpuMode.Parked, WakeCause.Driver, "HDAudBus", 13.5, CardPart.Audio), new WakeEntry(DateTime.UtcNow, GpuMode.Parked, WakeCause.Unknown, null, 13.5, CardPart.Slot, "no stack") } });
+        StringAssert.Contains(vm.Wakes.AsText(), "\tA driver: HDAudBus\tSound\t");
+        StringAssert.Contains(vm.Wakes.AsText(), "\tNot known\tSlot\tno stack");
+        Assert.IsFalse(vm.Wakes.Wakes.Any(w => w.Text.Contains("stack")), "only in the copied log");
+
+        await vm.Wakes.ResetCommand.ExecuteAsync();
+        Assert.AreEqual(0, client.SentCommands.Count(c => c.Command == Command.ResetWakes));
+        (answer, client.NextWakes) = (true, new WakeReport { Watching = false, Since = DateTime.UtcNow });
+        await vm.Wakes.ResetCommand.ExecuteAsync();
+        Assert.AreEqual(1, client.SentCommands.Count(c => c.Command == Command.ResetWakes));
+        Assert.AreEqual(("0 wakes", false), (vm.Wakes.Normal!.Count, vm.Wakes.HasWakes));
+        StringAssert.Contains(vm.Wakes.WatchingNote, "Nothing is being counted");
+
+        client.Responder = (_, _) => throw new TimeoutException();
+        await vm.LookAtWakesAsync();
+        Assert.IsTrue(vm.Wakes.HasErrorBanner);
+    }
+
+    [TestMethod]
+    public void TheTrialSaysWhatItChecked()
+    {
+        string Text(bool? off, int? asked, int? woke) => string.Join("|", TrialCheck.From(off, asked, woke).Select(c => (c.Badge == StatusBadgeKind.ParkedOff ? "+" : "-") + c.Text));
+        Assert.AreEqual("+The parked GPU turned off.|+It stayed off each of the 3 times it was called directly.", Text(true, 3, 0));
+        Assert.AreEqual("+The parked GPU turned off.|-It woke up 6 of the 6 times it was called directly.", Text(true, 6, 6));
+        Assert.AreEqual("+The parked GPU turned off.|-It did not stay off by itself.", Text(true, null, null));
+        Assert.AreEqual("-The parked GPU did not turn off.", Text(false, null, null));
+        Assert.AreEqual("", Text(null, null, null), "a trial of an older version");
     }
 
     [TestMethod]
@@ -1045,9 +1093,9 @@ public class BehaviorAndSafetyTests
         var client = new StubServiceClient();
         using var vm = new MainViewModel(client, new StubScreenAwakeController(), new StubProcessCloser(), new StubExternalLauncher(), dispatch: a => a(), utcNow: () => now);
         void Step(OperationStep step, int left) => client.EmitStatus(new Status { State = ServiceState.Trial, Operation = OperationKind.Trial, Step = step, SecondsLeft = left, ServiceVersion = "0.1.0-test" });
-        Step(OperationStep.MeasuringNormal, 455);
+        Step(OperationStep.WaitingForPowerOff, 130);
         var before = vm.Trial.StepProgressPercent;
-        for (var i = 0; i < 9; i++)
+        for (var i = 0; i < 3; i++)
         {
             now = now.AddSeconds(10);
             vm.RefreshTimeLeft();
@@ -1055,12 +1103,12 @@ public class BehaviorAndSafetyTests
         }
         Assert.IsTrue(vm.Trial.StepProgressPercent > before + 10, "it moves within a step");
 
-        // A measurement that takes longer waits where the next step begins.
+        // A step that takes longer waits where the next step begins.
         now = now.AddSeconds(600);
         vm.RefreshTimeLeft();
         var waiting = vm.Trial.StepProgressPercent;
         Assert.IsTrue(waiting < 50, $"{waiting}");
-        Step(OperationStep.WakingGpu, 285);
+        Step(OperationStep.WatchingSleep, 100);
         Assert.IsTrue(vm.Trial.StepProgressPercent >= waiting);
     }
 
@@ -1344,7 +1392,7 @@ public class BehaviorAndSafetyTests
         var now = new DateTime(2026, 12, 28, 10, 0, 0, DateTimeKind.Utc);
         var client = new StubServiceClient();
         using var vm = new MainViewModel(client, new StubScreenAwakeController(), new StubProcessCloser(), new StubExternalLauncher(), dispatch: a => a(), utcNow: () => now);
-        client.EmitStatus(new Status { State = ServiceState.Trial, Operation = OperationKind.Trial, Step = OperationStep.MeasuringNormal, SecondsLeft = 450, ServiceVersion = "0.1.0-test" });
+        client.EmitStatus(new Status { State = ServiceState.Trial, Operation = OperationKind.Trial, Step = OperationStep.WatchingSleep, SecondsLeft = 450, ServiceVersion = "0.1.0-test" });
         Assert.AreEqual(("About 7 min 30 s left", "About 7 min 30 s left"), (vm.OperationTimeLeftText, vm.Trial.TimeLeftText));
         now = now.AddSeconds(91);
         vm.RefreshTimeLeft();
@@ -1607,7 +1655,7 @@ public static class Program
         {
             State = ServiceState.Trial,
             Operation = OperationKind.Trial,
-            Step = OperationStep.MeasuringParked,
+            Step = OperationStep.CallingGpu,
             SecondsLeft = 90,
             ServiceVersion = "0.1.0-test",
         });
@@ -1721,8 +1769,9 @@ public static class Program
             State = ServiceState.Normal,
             GpuName = "NVIDIA GeForce RTX 4070 Laptop GPU",
             Verdict = TrialVerdict.Works,
-            TrialNormalWatts = 15.1,
-            TrialParkedWatts = 6.2,
+            TrialTurnedOff = true,
+            TrialAsked = 3,
+            TrialWoke = 0,
             ServiceVersion = "0.1.0-test",
             Signing = SigningRoute.PublicCertificate,
         });
@@ -1743,7 +1792,7 @@ public static class Program
 
         var hugeReadiness = new Readiness(
             FirmwareHint.LooksSupported,
-            Enumerable.Range(0, 20).Select(i => new ReadinessItem((ReadinessCode)(i % 20), Severity.Notice, new string('X', 500))).ToList());
+            Enumerable.Range(0, 20).Select(i => new ReadinessItem((ReadinessCode)(i % 17), Severity.Notice, new string('X', 500))).ToList());
         var report = CompatibilityReportBuilder.Build(
             new Status { GpuName = "NVIDIA GeForce RTX 4070 Laptop GPU", Verdict = TrialVerdict.Works, ServiceVersion = "0.1.0" },
             hugeReadiness,

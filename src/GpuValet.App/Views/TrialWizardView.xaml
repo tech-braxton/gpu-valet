@@ -322,7 +322,7 @@
                         <TextBlock Text="{x:Static copy:AppCopy.WhatParkingDoes}"
                                    Style="{StaticResource BodyTextStyle}"
                                    Margin="0,8,0,0" />
-                        <TextBlock Text="The trial takes about 8 minutes on battery. GPU Valet measures normal battery draw, parks the NVIDIA GPU, measures again, and always brings the GPU back at the end."
+                        <TextBlock Text="The trial takes about 3 minutes. GPU Valet parks the NVIDIA GPU, checks that it turns off and stays off when a program calls it, and always brings the GPU back at the end."
                                    Style="{StaticResource BodyTextStyle}"
                                    Margin="0,8,0,0" />
 
@@ -613,8 +613,8 @@
                             <CheckBox x:Name="ConsentCheckBox"
                                       Style="{StaticResource ModernCheckBoxStyle}"
                                       IsChecked="{Binding ConsentAccepted, Mode=TwoWay}"
-                                      AutomationProperties.Name="I have read every point above, saved my work, and agree to start the 8-minute trial.">
-                                <TextBlock Text="I have read every point above, saved my work, and agree to start the 8-minute trial."
+                                      AutomationProperties.Name="I have read every point above, saved my work, and agree to start the 3-minute trial.">
+                                <TextBlock Text="I have read every point above, saved my work, and agree to start the 3-minute trial."
                                            Style="{StaticResource BodyTextStyle}"
                                            FontWeight="SemiBold" />
                             </CheckBox>
@@ -623,12 +623,12 @@
                         <!-- Start trial button is explicitly NOT default -->
                         <WrapPanel Margin="0,0,0,-8">
                             <Button x:Name="StartTrialButton"
-                                    Content="Start 8-minute trial"
+                                    Content="Start 3-minute trial"
                                     Style="{StaticResource PrimaryButtonStyle}"
                                     Command="{Binding StartTrialCommand}"
                                     IsDefault="False"
                                     Margin="0,0,10,8"
-                                    AutomationProperties.Name="Start 8-minute trial" />
+                                    AutomationProperties.Name="Start 3-minute trial" />
                             <Button Content="Back"
                                     Style="{StaticResource SecondaryButtonStyle}"
                                     Command="{Binding BackToReadinessCommand}"
@@ -639,7 +639,7 @@
                 </Border>
             </StackPanel>
 
-            <!-- STAGE 3: PROGRESS (Zero animations during measurement) -->
+            <!-- STAGE 3: PROGRESS (no animations) -->
             <StackPanel Visibility="{Binding IsProgressStage, Converter={StaticResource BoolToVis}}">
                 <Border Background="{DynamicResource SurfaceCardBrush}"
                         BorderBrush="{DynamicResource BorderSubtleBrush}"
@@ -707,8 +707,8 @@
 
                             <Border Style="{StaticResource SubtlePanelStyle}"
                                     Padding="16,13"
-                                    Visibility="{Binding IsMeasuring, Converter={StaticResource BoolToVis}}">
-                                <TextBlock Text="Measuring battery draw right now. Keep the laptop on battery and avoid opening apps. GPU Valet is keeping the screen awake and has paused animations so the reading stays accurate."
+                                    Visibility="{Binding IsCheckingParked, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="Checking the parked GPU right now. Avoid opening apps until this is done. GPU Valet is keeping the screen awake."
                                            Style="{StaticResource BodyTextStyle}" />
                             </Border>
 
@@ -782,9 +782,27 @@
                                        Style="{StaticResource BodyTextStyle}"
                                        Margin="0,14,0,0" />
 
-                            <views:TrialSavingView DataContext="{Binding Saving}"
-                                                   Margin="0,16,0,0"
-                                                   Visibility="{Binding DataContext.HasSaving, RelativeSource={RelativeSource AncestorType=StackPanel}, Converter={StaticResource BoolToVis}}" />
+                            <ItemsControl ItemsSource="{Binding Checks}"
+                                          Margin="0,12,0,0"
+                                          Visibility="{Binding HasChecks, Converter={StaticResource BoolToVis}}"
+                                          AutomationProperties.Name="What the trial checked">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel Margin="0,4,0,0">
+                                            <Path DockPanel.Dock="Left"
+                                                  Width="15"
+                                                  Height="15"
+                                                  Tag="{Binding Badge}"
+                                                  Style="{StaticResource SemanticGlyphPathStyle}"
+                                                  Data="{Binding Badge, Converter={StaticResource BadgeGeometry}, ConverterParameter=Outcome}"
+                                                  Margin="0,3,10,0"
+                                                  VerticalAlignment="Top" />
+                                            <TextBlock Text="{Binding Text}"
+                                                       Style="{StaticResource BodyTextStyle}" />
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
 
                             <Border Style="{StaticResource SubtlePanelStyle}"
                                     Padding="14,12"

@@ -8,13 +8,10 @@ namespace GpuValet.Core;
 /// <summary>Everything that is in the way of parking or the trial. Changes nothing.</summary>
 internal sealed class ReadinessCheck
 {
-    /// <summary>Windows may turn on energy saver at 30%, which would spoil the comparison.</summary>
-    public const int MinBatteryPercent = 40;
-
     private readonly World _w;
     public ReadinessCheck(World world) => _w = world;
 
-    /// <param name="mayAskGpu">False while something is running: asking wakes the GPU and would spoil a measurement. That can change meanwhile.</param>
+    /// <param name="mayAskGpu">False while something is running: asking wakes the GPU and would spoil a trial. That can change meanwhile.</param>
     public Readiness Run(Func<bool>? mayAskGpu = null)
     {
         var items = new List<ReadinessItem>();
@@ -55,13 +52,6 @@ internal sealed class ReadinessCheck
         if (_w.Pc.RestartPending()) Add(ReadinessCode.RestartPending, Severity.Notice);
         if (_w.Clock.Seconds < Limits.JustStartedSeconds) Add(ReadinessCode.JustStarted, Severity.BlocksTrial);
         if (_w.Pc.TaskManagerRunning()) Add(ReadinessCode.TaskManagerOpen, Severity.BlocksTrial);      // it can crash when the GPU disappears
-        var battery = _w.Pc.Battery();
-        if (battery == null) Add(ReadinessCode.BatteryUnreadable, Severity.BlocksTrial);
-        else
-        {
-            if (battery.OnCharger) Add(ReadinessCode.OnCharger, Severity.BlocksTrial);
-            if (battery.Percent < MinBatteryPercent) Add(ReadinessCode.BatteryLow, Severity.BlocksTrial);
-        }
         if (_w.Trial.Load()?.Passed(card.Gpu.HardwareIds[0], _w.Pc.BiosVersion()) != true) Add(ReadinessCode.TrialNeeded, Severity.Notice);
         return new Readiness(_w.Pc.Firmware(card.Gpu, _w.Devices.Read(card.SlotId)), items);
     }

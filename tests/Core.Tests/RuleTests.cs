@@ -869,7 +869,7 @@ public class RuleTests
         Refuses(Refusal.NotReady, w => w.Sac = true);
     }
 
-    /// <summary>The trial measures for minutes before it changes anything. What was true at the check may not be true any more.</summary>
+    /// <summary>The check and waking the GPU take time. What was true at the check may not be true any more.</summary>
     [TestMethod]
     public void Rule19_AScreenOrAnotherDriverDuringTheTrialStopsItBeforeAnyChange()
     {
@@ -878,7 +878,7 @@ public class RuleTests
             var w = new FakeWindows();
             var start = w.Now;
             var done = false;
-            w.OnSleep = x => { if (!done && x.Now > start + 50) { done = true; change(x); } };
+            w.OnSleep = x => { if (!done && x.Now > start) { done = true; change(x); } };
             var s = w.Service().Must(Command.StartTrial, ServiceState.Normal);
             Assert.IsTrue(done);
             Assert.AreEqual((Outcome.Failed, why, TrialVerdict.NoAnswer), (s.LastOutcome, s.LastRefusal, s.Verdict));

@@ -94,6 +94,11 @@
                                      IsCurrent="{Binding IsGpuUsersPage, Mode=OneWay}"
                                      Visibility="{Binding ShowGpuUsersAndReadinessActions, Converter={StaticResource BoolToVis}}"
                                      AutomationProperties.Name="Apps using GPU" />
+                    <views:NavButton Content="Wakes"
+                                     Style="{StaticResource NavButtonStyle}"
+                                     Command="{Binding OpenWakesCommand}"
+                                     IsCurrent="{Binding IsWakesPage, Mode=OneWay}"
+                                     AutomationProperties.Name="Wakes" />
                     <views:NavButton Content="Help"
                                      Style="{StaticResource NavButtonStyle}"
                                      Command="{Binding OpenHelpCommand}"
@@ -193,6 +198,9 @@
                 <views:GpuUsersView Grid.Row="1"
                                     DataContext="{Binding GpuUsers}"
                                     Visibility="{Binding DataContext.IsGpuUsersPage, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
+                <views:WakesView Grid.Row="1"
+                                 DataContext="{Binding Wakes}"
+                                 Visibility="{Binding DataContext.IsWakesPage, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
                 <views:HelpView Grid.Row="1"
                                 DataContext="{Binding Help}"
                                 Visibility="{Binding DataContext.IsHelpPage, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />

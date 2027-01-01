@@ -158,7 +158,7 @@ internal static class Program
         instance.ActivateRequested += () => app.Dispatcher.BeginInvoke(new Action(window.BringToFront));
         instance.StartWatchingSignals();
 
-        // The service does not say how the time goes by. Every 10 seconds is enough, and hardly uses the battery that a trial measures.
+        // The service does not say how the time goes by. Every 10 seconds is enough, and hardly uses the battery.
         var countdown = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
         countdown.Tick += (_, _) => viewModel.RefreshTimeLeft();
         // It also notices when a lost connection has lasted too long.
@@ -169,6 +169,10 @@ internal static class Program
         var lookAgain = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(MainViewModel.LookAgainSeconds) };
         lookAgain.Tick += (_, _) => { if (window.IsVisible && window.WindowState != WindowState.Minimized) _ = viewModel.LookAgainAsync(); };
         viewModel.StateRefreshed += () => lookAgain.IsEnabled = viewModel.CanCheckReadiness;
+        // While the wakes are shown. The service has them in its memory, so this costs next to nothing.
+        var wakes = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
+        wakes.Tick += (_, _) => { if (window.IsVisible && window.WindowState != WindowState.Minimized) _ = viewModel.LookAtWakesAsync(); };
+        viewModel.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MainViewModel.ActivePage)) wakes.IsEnabled = viewModel.IsWakesPage; };
         window.Activated += (_, _) => _ = viewModel.LookAgainAsync(userCameBack: true);
 
         viewModel.Start();

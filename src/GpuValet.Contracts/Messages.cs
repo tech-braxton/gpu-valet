@@ -86,8 +86,11 @@ public sealed class Status
     /// <summary>True if a trial passed with this GPU and this BIOS version.</summary>
     public bool TrialPassed { get; set; }
     public TrialVerdict Verdict { get; set; }
-    public double? TrialNormalWatts { get; set; }
-    public double? TrialParkedWatts { get; set; }
+    /// <summary>In the trial that the verdict is from: did the parked GPU and its slot turn off? Null if not known, as with a trial of an older version.</summary>
+    public bool? TrialTurnedOff { get; set; }
+    /// <summary>How often the parked GPU was called directly, and how often that turned it on.</summary>
+    public int? TrialAsked { get; set; }
+    public int? TrialWoke { get; set; }
 
     /// <summary>The GPU was brought back for an NVIDIA update.</summary>
     public bool PausedForUpdate { get; set; }
@@ -119,7 +122,7 @@ public sealed class Status
         .Set("operation", Operation).Set("step", Step).Set("secondsLeft", SecondsLeft)
         .Set("lastOperation", LastOperation).Set("lastOutcome", LastOutcome).Set("lastRefusal", LastRefusal).Set("lastFinished", LastFinished)
         .Set("gpuName", GpuName).Set("trialPassed", TrialPassed).Set("verdict", Verdict)
-        .Set("trialNormalWatts", TrialNormalWatts).Set("trialParkedWatts", TrialParkedWatts)
+        .Set("trialTurnedOff", TrialTurnedOff).Set("trialAsked", TrialAsked).Set("trialWoke", TrialWoke)
         .Set("pausedForUpdate", PausedForUpdate).Set("updateFinished", UpdateFinished)
         .Set("originalDriverMissing", OriginalDriverMissing)
         .Set("onCharger", OnCharger).Set("batteryPercent", BatteryPercent).Set("watts", Watts)
@@ -132,7 +135,7 @@ public sealed class Status
         LastOperation = f.Enum<OperationKind>("lastOperation"), LastOutcome = f.Enum<Outcome>("lastOutcome"),
         LastRefusal = f.Enum<Refusal>("lastRefusal"), LastFinished = f.OptionalTime("lastFinished"),
         GpuName = f.OptionalText("gpuName"), TrialPassed = f.Bool("trialPassed"), Verdict = f.Enum<TrialVerdict>("verdict"),
-        TrialNormalWatts = f.OptionalNumber("trialNormalWatts"), TrialParkedWatts = f.OptionalNumber("trialParkedWatts"),
+        TrialTurnedOff = f.Has("trialTurnedOff") ? f.Bool("trialTurnedOff") : null, TrialAsked = f.OptionalInt("trialAsked"), TrialWoke = f.OptionalInt("trialWoke"),
         PausedForUpdate = f.Bool("pausedForUpdate"), UpdateFinished = f.Bool("updateFinished"),
         OriginalDriverMissing = f.Bool("originalDriverMissing"),
         OnCharger = f.Has("onCharger") ? f.Bool("onCharger") : null,
