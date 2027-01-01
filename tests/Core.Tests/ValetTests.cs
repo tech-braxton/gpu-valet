@@ -543,4 +543,74 @@ public class ValetTests
         Assert.AreEqual("Audio,Usb,Gpu", string.Join(",", w.State().Devices.Select(d => d.Kind)));
         Assert.AreEqual("HDAudBus", w.Devs[@"PCI\VEN_10DE&DEV_1111&SUBSYS_1&REV_A1\8"].Running);
     }
+
+    [TestMethod]
+    public void WakeTrackingCommandsWorkInEveryStateAndAnnounceStatus()
+    {
+        // Without a wake tracker, both commands are refused and TracksWakes stays false.
+        var without = new FakeWindows().Service();
+        Assert.IsFalse(without.GetStatus().TracksWakes);
+        Assert.AreEqual(Refusal.Failed, without.Do(Command.TrackWakes));
+        Assert.AreEqual(Refusal.Failed, without.Do(Command.StopTrackingWakes));
+
+        Valet WithTracker(FakeWindows fake, out WakeTests.FakeEvents trace)
+        {
+            trace = new WakeTests.FakeEvents();
+            return fake.Service(new WakeTracker(trace, new WakeTests.MemoryFile(), fake, () => fake.UtcNow, _ => null, 1));
+        }
+
+        // Normal: toggle on and off, harmless when repeated, announces each change to subscribers.
+        var w = new FakeWindows();
+        var v = WithTracker(w, out var events);
+        var sent = new List<Status>();
+        v.StatusChanged += sent.Add;
+        Assert.IsFalse(v.GetStatus().TracksWakes);
+        Assert.AreEqual(Refusal.None, v.Do(Command.TrackWakes));
+        Assert.IsTrue(v.GetStatus().TracksWakes);
+        Assert.IsTrue(events.IsRunning);
+        Assert.AreEqual((1, true), (sent.Count, sent[0].TracksWakes));
+        Assert.AreEqual(Refusal.None, v.Do(Command.TrackWakes));
+        Assert.AreEqual(1, sent.Count, "already on");
+        Assert.AreEqual(Refusal.None, v.Do(Command.StopTrackingWakes));
+        Assert.IsFalse(v.GetStatus().TracksWakes);
+        Assert.IsFalse(events.IsRunning);
+        Assert.AreEqual((2, false), (sent.Count, sent[1].TracksWakes));
+        Assert.AreEqual(Refusal.None, v.Do(Command.StopTrackingWakes));
+        Assert.AreEqual(2, sent.Count, "already off");
+
+        // Works in Parked, Replaced, NeedsAttention, and RestartNeeded.
+        foreach (var (state, make) in new (ServiceState, Func<FakeWindows>)[]
+        {
+            (ServiceState.Parked, Helpers.Parked),
+            (ServiceState.Replaced, Replaced),
+            (ServiceState.NeedsAttention, () => { var f = Helpers.Parked(); f.StateText = "{\"format\":9}"; return f; }),
+            (ServiceState.RestartNeeded, () => { var f = Helpers.Parked(); f.StateText = "broken"; f.FailAt = Points.RestoreStarted; return f; }),
+        })
+        {
+            var svc = WithTracker(make(), out _);
+            Assert.AreEqual(state, svc.GetStatus().State);
+            Assert.AreEqual(Refusal.None, svc.Do(Command.TrackWakes));
+            Assert.IsTrue(svc.GetStatus().TracksWakes);
+            Assert.AreEqual(Refusal.None, svc.Do(Command.StopTrackingWakes));
+            Assert.IsFalse(svc.GetStatus().TracksWakes);
+        }
+
+        // Also works while an operation is running.
+        w = new FakeWindows();
+        var during = WithTracker(w, out _);
+        var toggled = false;
+        w.OnCall = _ =>
+        {
+            if (toggled) return null;
+            toggled = true;
+            Assert.AreEqual(ServiceState.Parking, during.GetStatus().State);
+            Assert.AreEqual(Refusal.None, during.Do(Command.TrackWakes));
+            Assert.IsTrue(during.GetStatus().TracksWakes);
+            Assert.AreEqual(Refusal.None, during.Do(Command.StopTrackingWakes));
+            Assert.IsFalse(during.GetStatus().TracksWakes);
+            return null;
+        };
+        during.Must(Command.Park, ServiceState.Parked);
+        Assert.IsTrue(toggled);
+    }
 }

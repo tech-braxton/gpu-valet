@@ -6,8 +6,12 @@ public enum Command
 {
     GetStatus, Subscribe, GetReadiness, GetGpuUsers, GetDiagnostics, GetWakes,
     StartTrial, CancelTrial, Park, BringBack, PauseForUpdate,
-    /// <summary>Starts the wake count anew. Changes nothing else.</summary>
+    /// <summary>Starts the wake count anew. Keeps the tracking switch as it is.</summary>
     ResetWakes,
+    /// <summary>Turns wake tracking on. Accepted in every state; harmless if already on.</summary>
+    TrackWakes,
+    /// <summary>Turns wake tracking off, keeping what was counted. Accepted in every state; harmless if already off.</summary>
+    StopTrackingWakes,
 }
 
 public enum ServiceState

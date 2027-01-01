@@ -12,11 +12,12 @@ namespace GpuValet.Core.Tests;
 [TestClass]
 public class WakeTests
 {
-    private sealed class FakeEvents : IPowerEvents
+    internal sealed class FakeEvents : IPowerEvents
     {
         public Action<PowerEvent>? Seen;
-        public bool Refuses;
-        public int Starts;
+        public bool Refuses, StopFails;
+        public int Starts, Stops;
+        public Action? OnStop;
         public bool IsRunning { get; set; }
         public void Start(Action<PowerEvent> seen)
         {
@@ -25,10 +26,16 @@ public class WakeTests
             (Seen, IsRunning) = (seen, true);
         }
         public void Flush() { }
-        public void Stop() => IsRunning = false;
+        public void Stop()
+        {
+            Stops++;
+            if (StopFails) throw new System.ComponentModel.Win32Exception(5);
+            OnStop?.Invoke();
+            IsRunning = false;
+        }
     }
 
-    private sealed class MemoryFile : IWakeFile
+    internal sealed class MemoryFile : IWakeFile
     {
         public WakeReport? Saved;
         public int Saves;
@@ -46,19 +53,27 @@ public class WakeTests
         public readonly WakeTracker Tracker;
         public readonly List<string> Lines = new();
         public DateTime Now = new(2026, 12, 31, 12, 0, 0, DateTimeKind.Utc);
-        public Laptop(MemoryFile? file = null, GpuMode? mode = GpuMode.Normal, bool slotSleeps = true)
+        public Laptop(MemoryFile? file = null, GpuMode? mode = GpuMode.Normal, bool slotSleeps = true, bool tracking = true)
         {
             File = file ?? new();
             Tracker = new WakeTracker(Events, File, this, () => Now, pid => pid == 50 ? "Photos" : pid == 60 ? "WmiPrvSE" : pid == 61 ? "WUDFHost" : null, Own,
                 stack => stack.Select(at => Places[at]).ToList());
             Tracker.SetCard(new[] { new CardDevice(CardPart.Audio, @"PCI\AUDIO", "AUDIO"), new CardDevice(CardPart.Gpu, @"PCI\GPU", "GPU"), new CardDevice(CardPart.Slot, @"PCI\SLOT", "SLOT") });
             Tracker.SetMode(mode);
+            if (tracking && !Tracker.Tracking) Tracker.StartTracking();
             Tracker.Tick();
+            if (tracking)
+            {
+                TellDevices(slotSleeps);
+                Pass(20);
+            }
+        }
+        public void TellDevices(bool slotSleeps = true)
+        {
             Tell(PowerEventKind.Device, 1, 3, name: "GPU");
             Tell(PowerEventKind.Device, 2, slotSleeps ? 3 : 0, name: "SLOT");
             Tell(PowerEventKind.Device, 3, 0, name: "OTHER");
             Tell(PowerEventKind.Device, 4, 3, name: "AUDIO");
-            Pass(20);
         }
         public void Write(string text) => Lines.Add(text);
         public void Tell(PowerEventKind kind, ulong device = 0, int state = 0, int pid = 0, string name = "", int parent = 0) =>
@@ -412,6 +427,7 @@ public class WakeTests
         var v = w.Service(tracker);
         void Turn(int state) => events.Seen!(new PowerEvent(PowerEventKind.Power, w.UtcNow) { Device = 2, State = state });
         void Pass(int seconds) { for (var i = 0; i < seconds; i++) { w.Now++; tracker.Tick(); } }
+        Assert.AreEqual(Refusal.None, v.Do(Command.TrackWakes));
         tracker.Tick();
         events.Seen!(new PowerEvent(PowerEventKind.Device, w.UtcNow) { Device = 2, State = 3, Name = "SLOT" });
         Pass(30); Turn(0); Pass(5); Turn(3);
@@ -424,6 +440,219 @@ public class WakeTests
         Assert.AreEqual(0, WakeReport.From(v.Handle(new Request(3, Command.GetWakes)).Data!).Parked.Count);
         Assert.AreEqual(ServiceState.Parked, v.GetStatus().State);
         Assert.AreEqual(Refusal.Failed, w.Service().Do(Command.GetWakes), "a service that cannot count");
+    }
+
+    [TestMethod]
+    public void OffByDefaultAndStopsALeftoverSessionOnce()
+    {
+        var events = new FakeEvents();
+        var file = new MemoryFile();
+        var now = new DateTime(2026, 12, 31, 12, 0, 0, DateTimeKind.Utc);
+        var tracker = new WakeTracker(events, file, new ListLog(), () => now, _ => null, 1);
+        Assert.IsFalse(tracker.Tracking);
+        var r = tracker.Read();
+        Assert.AreEqual((false, (DateTime?)null, false, 0, 0, 0), (r.Tracking, r.TrackingSince, r.Watching, events.Starts, events.Stops, file.Saves));
+
+        tracker.Tick();
+        Assert.AreEqual((0, 1, 0), (events.Starts, events.Stops, file.Saves), "leftover stopped once");
+        for (var i = 0; i < 20; i++)
+        {
+            now = now.AddSeconds(30);
+            tracker.SetMode(i % 2 == 0 ? GpuMode.Parked : GpuMode.Normal);
+            tracker.Tick();
+        }
+        r = tracker.Read();
+        Assert.AreEqual((false, false, 0, 1, 0), (r.Tracking, r.Watching, events.Starts, events.Stops, file.Saves));
+        Assert.AreEqual((0.0, 0.0), (r.Normal.SecondsWatched, r.Parked.SecondsWatched));
+    }
+
+    [TestMethod]
+    public void AFileFromZeroTwoZeroLoadsAsOffWithItsCounts()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "gpuvalet-wakes-020-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var since = new DateTime(2026, 12, 30, 8, 0, 0, DateTimeKind.Utc);
+            var json = $"{{\"format\":1,\"watching\":true,\"since\":\"{since:o}\",\"normal\":{{\"count\":4,\"secondsWatched\":1200,\"secondsAwake\":60}},\"parked\":{{\"count\":1,\"secondsWatched\":600,\"secondsAwake\":12}},\"reasons\":[{{\"mode\":\"Normal\",\"cause\":\"Program\",\"name\":\"Photos\",\"count\":4}}],\"log\":[{{\"time\":\"{since.AddMinutes(1):o}\",\"mode\":\"Normal\",\"cause\":\"Program\",\"name\":\"Photos\",\"seconds\":15}}]}}";
+            File.WriteAllText(Path.Combine(folder, "wakes.json"), json);
+
+            var events = new FakeEvents();
+            var log = new ListLog();
+            var tracker = new WakeTracker(events, new WakeFile(folder, log), log, () => since.AddHours(2), _ => null, 1);
+            Assert.IsFalse(tracker.Tracking);
+            var r = tracker.Read();
+            Assert.AreEqual((false, (DateTime?)null, false, since, 4, 1200.0, 1), (r.Tracking, r.TrackingSince, r.Watching, r.Since, r.Normal.Count, r.Normal.SecondsWatched, r.Parked.Count));
+            Assert.AreEqual(((string?)"Photos", 1), (r.Reasons.Single().Name, r.Log.Count));
+            tracker.Tick();
+            Assert.AreEqual((0, 1), (events.Starts, events.Stops));
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+
+    [TestMethod]
+    public void SwitchingOnOffAndOnAddsUpWithoutCountingTheGap()
+    {
+        var l = new Laptop(tracking: false);
+        l.Pass(100);
+        Assert.AreEqual((0, 1, 0), (l.Events.Starts, l.Events.Stops, l.File.Saves));
+
+        var firstOn = l.Now;
+        l.Tracker.StartTracking();
+        Assert.AreEqual((true, (DateTime?)firstOn, 1, true, 1), (l.Tracker.Tracking, l.File.Saved!.TrackingSince, l.Events.Starts, l.Events.IsRunning, l.File.Saves));
+        l.TellDevices();
+        l.Pass(60);
+        l.Wake(50);
+        l.Pass(30);
+
+        // An event handed over while Stop() drains the trace is still counted.
+        var atWake = l.Now;
+        l.Tell(PowerEventKind.Ask, pid: 50);
+        l.Tell(PowerEventKind.Power, 2, 0);
+        l.Now = l.Now.AddSeconds(4);
+        l.Events.OnStop = () => l.Events.Seen!(new PowerEvent(PowerEventKind.Power, atWake.AddSeconds(3)) { Device = 2, State = 3 });
+        l.Tracker.StopTracking();
+        l.Events.OnStop = null;
+        var afterOff = l.Tracker.Read();
+        Assert.AreEqual((false, (DateTime?)null, false, false), (afterOff.Tracking, afterOff.TrackingSince, afterOff.Watching, l.Events.IsRunning));
+        Assert.AreEqual((2, (double?)3.0), (afterOff.Normal.Count, afterOff.Log[0].Seconds), "the buffered end event was counted");
+        var savesWhenOff = l.File.Saves;
+        var watchedBeforeGap = afterOff.Normal.SecondsWatched;
+
+        // While off: ticks, reads, mode changes, and late events change nothing and never start the trace.
+        l.Pass(500);
+        l.Tracker.SetMode(GpuMode.Parked);
+        l.Tracker.SetMode(GpuMode.Normal);
+        l.Events.Seen!(new PowerEvent(PowerEventKind.Power, l.Now) { Device = 2, State = 0 });
+        var duringOff = l.Tracker.Read();
+        Assert.AreEqual((1, savesWhenOff, 2, watchedBeforeGap), (l.Events.Starts, l.File.Saves, duringOff.Normal.Count, duringOff.Normal.SecondsWatched));
+
+        var secondOn = l.Now;
+        l.Tracker.StartTracking();
+        Assert.AreEqual((true, (DateTime?)secondOn, 2, true), (l.Tracker.Tracking, l.File.Saved!.TrackingSince, l.Events.Starts, l.Events.IsRunning));
+        l.TellDevices();
+        l.Pass(60);
+        l.Wake(50);
+        l.Pass(30);
+        var r = l.Read();
+        Assert.AreEqual((true, (DateTime?)secondOn, 3), (r.Tracking, r.TrackingSince, r.Normal.Count));
+        Assert.AreEqual(watchedBeforeGap + 106, r.Normal.SecondsWatched, WakeTracker.Late + 4, "the 500 s off gap is not watched");
+    }
+
+    [TestMethod]
+    public void AnOpenWakeWhenSwitchedOffKeepsNullSeconds()
+    {
+        var l = new Laptop();
+        l.Tell(PowerEventKind.Ask, pid: 50);
+        l.Tell(PowerEventKind.Power, 2, 0);
+        l.Pass(10);
+        l.Tracker.StopTracking();
+        var off = l.Tracker.Read();
+        Assert.AreEqual((1, (double?)null), (off.Normal.Count, off.Log[0].Seconds));
+        var awakeBefore = off.Normal.SecondsAwake;
+        Assert.AreEqual(10, awakeBefore, 1);
+
+        l.Pass(200);
+        l.Tracker.StartTracking();
+        l.Tell(PowerEventKind.Device, 1, 0, name: "GPU");
+        l.Tell(PowerEventKind.Device, 2, 0, name: "SLOT");
+        l.Pass(5);
+        l.Tell(PowerEventKind.Power, 1, 3);
+        l.Tell(PowerEventKind.Power, 2, 3);
+        var r = l.Read();
+        Assert.AreEqual((1, (double?)null), (r.Normal.Count, r.Log[0].Seconds), "old open wake stays open");
+        Assert.AreEqual(awakeBefore + 5, r.Normal.SecondsAwake, 2, "time off did not become awake time");
+    }
+
+    [TestMethod]
+    public void TheSwitchSurvivesARestartAndResetKeepsIt()
+    {
+        var file = new MemoryFile();
+        var l = new Laptop(file);
+        var turnedOn = l.Tracker.Read().TrackingSince;
+        Assert.IsNotNull(turnedOn);
+        l.Wake(50);
+        l.Pass(20);
+        l.Tracker.Stop();
+        Assert.IsTrue(file.Saved!.Tracking);
+
+        // New tracker on the same file: starts on and keeps TrackingSince.
+        var events2 = new FakeEvents();
+        var now = l.Now.AddSeconds(60);
+        var t2 = new WakeTracker(events2, file, new ListLog(), () => now, _ => null, 1);
+        Assert.IsTrue(t2.Tracking);
+        Assert.AreEqual((true, turnedOn, 1), (t2.Read().Tracking, t2.Read().TrackingSince, t2.Read().Normal.Count));
+        t2.Tick();
+        Assert.AreEqual((1, 0), (events2.Starts, events2.Stops));
+
+        // Reset keeps the switch and TrackingSince while on.
+        now = now.AddSeconds(30);
+        t2.Reset();
+        var afterReset = t2.Read();
+        Assert.AreEqual((true, turnedOn, now, 0, 0), (afterReset.Tracking, afterReset.TrackingSince, afterReset.Since, afterReset.Normal.Count, afterReset.Log.Count));
+        Assert.AreEqual((true, turnedOn), (file.Saved!.Tracking, file.Saved.TrackingSince));
+
+        // Switch off, restart, and Reset while off.
+        t2.StopTracking();
+        t2.Stop();
+        var events3 = new FakeEvents();
+        var t3 = new WakeTracker(events3, file, new ListLog(), () => now.AddSeconds(10), _ => null, 1);
+        Assert.IsFalse(t3.Tracking);
+        t3.Tick();
+        Assert.AreEqual((0, 1), (events3.Starts, events3.Stops));
+        t3.Reset();
+        Assert.AreEqual((false, (DateTime?)null, 0), (t3.Read().Tracking, t3.Read().TrackingSince, events3.Starts));
+        Assert.IsFalse(file.Saved!.Tracking);
+    }
+
+    [TestMethod]
+    public void FailingStartOrStopDoesNotThrowAndRetries()
+    {
+        // Failing leftover stop at start: logs once, never throws out of Tick, retries until it succeeds.
+        var events = new FakeEvents { StopFails = true };
+        var file = new MemoryFile();
+        var log = new ListLog();
+        var now = new DateTime(2026, 12, 31, 12, 0, 0, DateTimeKind.Utc);
+        var tracker = new WakeTracker(events, file, log, () => now, _ => null, 1);
+        tracker.Tick();
+        tracker.Tick();
+        Assert.AreEqual((2, 1), (events.Stops, log.Lines.Count(s => s.Contains("could not be stopped"))));
+        events.StopFails = false;
+        tracker.Tick();
+        tracker.Tick();
+        Assert.AreEqual(3, events.Stops, "stops retrying once clean");
+
+        // Failing Start on switch-on: stays on, logs once, waits 300 s for Tick, but off/on tries right away.
+        events.Refuses = true;
+        tracker.StartTracking();
+        Assert.AreEqual((true, false, true, 1), (tracker.Tracking, tracker.Read().Watching, file.Saved!.Tracking, events.Starts));
+        Assert.AreEqual(1, log.Lines.Count(s => s.Contains("cannot be counted")));
+        now = now.AddSeconds(50);
+        tracker.Tick();
+        Assert.AreEqual(1, events.Starts);
+        now = now.AddSeconds(260);
+        tracker.Tick();
+        Assert.AreEqual((2, 1), (events.Starts, log.Lines.Count(s => s.Contains("cannot be counted"))));
+        tracker.StopTracking();
+        now = now.AddSeconds(5);
+        tracker.StartTracking();
+        Assert.AreEqual(3, events.Starts, "switching on skips the 300 s retry delay");
+
+        // Failing Stop on switch-off: switch still turns off, saves, and Tick retries stopping while off.
+        events.Refuses = false;
+        tracker.StopTracking();
+        tracker.StartTracking();
+        Assert.IsTrue(events.IsRunning);
+        events.StopFails = true;
+        var stopsBefore = events.Stops;
+        tracker.StopTracking();
+        Assert.AreEqual((false, false, stopsBefore + 1), (tracker.Tracking, file.Saved!.Tracking, events.Stops));
+        tracker.Tick();
+        Assert.AreEqual(stopsBefore + 2, events.Stops);
+        events.StopFails = false;
+        tracker.Tick();
+        tracker.Tick();
+        Assert.AreEqual(stopsBefore + 3, events.Stops);
     }
 
     // ---------------------------------------------------------------- the layout of Windows' events
