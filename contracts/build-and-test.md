@@ -32,14 +32,16 @@ internal static class DriverPins
 | `--json` | One JSON object on standard output and nothing else there. Progress goes to standard error. |
 | `--no-wait` | Return as soon as the operation has started. Without it, wait for the end. |
 | `trial --accept <n>` | The user has read version *n* of the consent text. Without it, show the text and ask. If nobody can answer, refuse. |
-| `wakes --reset` | Start the wake count anew. |
+| `wakes --on` | Switch wake tracking on. |
+| `wakes --off` | Switch wake tracking off, keeping earlier results. |
+| `wakes --reset` | Start the wake count anew, without changing whether tracking is on. At most one of `--on`, `--off`, `--reset`. |
 
 ```json
 { "ok": true, "exitCode": 0, "refusal": "None", "outcome": "Succeeded", "data": { } }
 ```
 
 `refusal` and `outcome` use the words of `Vocabulary.cs`. `data` is the contract object of the last answer: `Readiness` for `check`,
-`Diagnostics` for `diagnostics`, `WakeReport` for `wakes`, nothing for `recover` and `wakes --reset`, and `Status` for the rest. It is left out if there is none.
+`Diagnostics` for `diagnostics`, `WakeReport` for `wakes`, nothing for `recover`, `wakes --on`, `wakes --off` and `wakes --reset`, and `Status` for the rest. It is left out if there is none.
 
 | Exit code | Meaning |
 |---|---|

@@ -57,7 +57,8 @@ Steps 9 to 11 also show that the parked driver starts when its certificate is no
 - [ ] Narrator (`Ctrl+Win+Enter`) reads the buttons, the battery values and the parked state, and says by itself how parking goes.
 - [ ] A Windows contrast theme (`Left Alt+Left Shift+Print Screen`) keeps everything readable.
 - [ ] The tray icon is easy to see on a light and on a dark taskbar.
-- [ ] **Wakes**: start the count anew, open an app that wakes the GPU, and see it there by name within 20 seconds. Then park, wait a minute, and see GPU Valet's own second power-off under **Parked**. While still parked, scan for hardware changes in Device Manager, and see it named if it wakes the GPU. Copy the log: a parked wake that is not known has technical details with a stack.
+- [ ] **Wake tracking switch**: with tracking off, run `logman query GpuValetWakes -ets` in **Terminal (Admin)** and check that it finds no such session. Switch tracking on and run it again: `GpuValetWakes` is listed. **Restart** the PC: tracking is still on and the session is still there. Switch tracking off and **Restart** again: tracking is still off, earlier results are kept, and `logman query GpuValetWakes -ets` finds no such session.
+- [ ] **Wakes**: with tracking on, select **Clear**, open an app that wakes the GPU, and see it there by name within 20 seconds. Then park, wait a minute, and see GPU Valet's own second power-off under **Parked**. While still parked, scan for hardware changes in Device Manager, and see it named if it wakes the GPU. Copy the log: a parked wake that is not known has technical details with a stack. Switch tracking off again afterwards.
 - [ ] Start a trial, close the window and wait: a notification says how it ended, and selecting it opens the result.
 - [ ] Close the window for the first time: a notification says that GPU Valet is still running. The second time there is none.
 - [ ] **Apps using GPU** shows the apps with their usual names and icons.
