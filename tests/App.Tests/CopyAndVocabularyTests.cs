@@ -192,6 +192,8 @@ public class CopyAndVocabularyTests
             AssertValidCopy(msg, $"TrialVerdict={verdict}");
             Assert.IsFalse(msg.Detail.IndexOf("hours", StringComparison.OrdinalIgnoreCase) >= 0,
                 $"Trial verdict must not promise hours of battery life: {msg.Detail}");
+            Assert.IsFalse(msg.NextStep.IndexOf("shows over time whether it helps", StringComparison.OrdinalIgnoreCase) >= 0,
+                $"Trial verdict must not imply wakes are always counted or give a verdict: {msg.NextStep}");
         }
     }
 
@@ -318,6 +320,9 @@ public class CopyAndVocabularyTests
 
         foreach (WakeCause cause in Enum.GetValues(typeof(WakeCause)))
             foreach (var name in new[] { null, "App" }) texts.Add(AppCopy.ForWakeCause(cause, name));
+        texts.Add(AppCopy.ClearWakesQuestion);
+        texts.Add(WakesViewModel.OffEmptyNote);
+        texts.Add(WakesViewModel.CompareNote);
 
         foreach (var text in texts)
         {

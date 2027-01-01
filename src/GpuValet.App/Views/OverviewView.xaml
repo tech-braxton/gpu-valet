@@ -255,6 +255,16 @@
                         <TextBlock Text="{Binding ReadinessTime}"
                                    Style="{StaticResource CaptionTextStyle}" />
                     </WrapPanel>
+
+                    <!-- Quiet reminder while wake tracking is on; opens the Wakes page -->
+                    <Button x:Name="TrackingWakesLink"
+                            Content="Tracking wakes"
+                            Style="{StaticResource QuietLinkButtonStyle}"
+                            Command="{Binding OpenWakesCommand}"
+                            HorizontalAlignment="Left"
+                            Margin="0,10,0,0"
+                            Visibility="{Binding TracksWakes, Converter={StaticResource BoolToVis}}"
+                            AutomationProperties.Name="Tracking wakes, open Wakes" />
                 </StackPanel>
             </StackPanel>
         </Border>

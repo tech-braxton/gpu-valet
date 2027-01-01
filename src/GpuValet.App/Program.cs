@@ -169,10 +169,12 @@ internal static class Program
         var lookAgain = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(MainViewModel.LookAgainSeconds) };
         lookAgain.Tick += (_, _) => { if (window.IsVisible && window.WindowState != WindowState.Minimized) _ = viewModel.LookAgainAsync(); };
         viewModel.StateRefreshed += () => lookAgain.IsEnabled = viewModel.CanCheckReadiness;
-        // While the wakes are shown. The service has them in its memory, so this costs next to nothing.
+        // Only while the Wakes page is shown and tracking is on. Reading the report wakes nothing.
         var wakes = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
         wakes.Tick += (_, _) => { if (window.IsVisible && window.WindowState != WindowState.Minimized) _ = viewModel.LookAtWakesAsync(); };
-        viewModel.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MainViewModel.ActivePage)) wakes.IsEnabled = viewModel.IsWakesPage; };
+        void UpdateWakesTimer() => wakes.IsEnabled = viewModel.IsWakesPage && viewModel.TracksWakes;
+        viewModel.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MainViewModel.ActivePage)) UpdateWakesTimer(); };
+        viewModel.StateRefreshed += UpdateWakesTimer;
         window.Activated += (_, _) => _ = viewModel.LookAgainAsync(userCameBack: true);
 
         viewModel.Start();

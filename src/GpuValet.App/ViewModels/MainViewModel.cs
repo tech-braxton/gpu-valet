@@ -79,6 +79,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private DateTime? _disconnectedAtUtc;
     private ServiceState? _previousState;
     private bool? _previousTrialPassed;
+    private bool? _previousTracksWakes;
     private string? _lastSeenOutcomeKey;
     private bool _disposed;
 
@@ -207,6 +208,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public ServiceConnectionState ConnectionState => _connectionState;
     public bool IsConnected => _connectionState == ServiceConnectionState.Connected && _status != null;
     public Status? CurrentStatus => _status;
+    public bool TracksWakes => IsConnected && _status!.TracksWakes;
 
     public bool IsTrialActive => IsConnected && _status!.State == ServiceState.Trial;
     public bool IsCheckingParkedGpu => IsTrialActive && (_status!.Step == OperationStep.WatchingSleep || _status.Step == OperationStep.CallingGpu);
@@ -932,6 +934,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
         _previousState = null;
         _previousTrialPassed = null;
+        _previousTracksWakes = null;
         _powerTracker.Reset();
         Blockers.Clear();
         _screenAwake.SetKeepScreenOn(false);
@@ -951,6 +954,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         var disconnectedAtUtc = _disconnectedAtUtc;
         var prevState = _previousState;
         var prevTrialPassed = _previousTrialPassed;
+        var prevTracksWakes = _previousTracksWakes;
 
         _connectionState = ServiceConnectionState.Connected;
         _status = status;
@@ -960,6 +964,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _disconnectedAtUtc = null;
         _previousState = status.State;
         _previousTrialPassed = status.TrialPassed;
+        _previousTracksWakes = status.TracksWakes;
 
         _powerTracker.Update(status);
         _screenAwake.SetKeepScreenOn(status.State == ServiceState.Trial);
@@ -1030,6 +1035,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             _ = CheckReadinessAsync();
         }
+
+        // If tracking was switched from outside this window while the Wakes page is open, refresh it.
+        if (IsWakesPage && prevTracksWakes.HasValue && prevTracksWakes.Value != status.TracksWakes && Wakes.IsTracking != status.TracksWakes)
+        {
+            _ = Wakes.RefreshAsync();
+        }
     }
 
     /// <summary>Raised whether or not the window is in front; who shows it decides that.</summary>
@@ -1083,6 +1094,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(ConnectionState));
         OnPropertyChanged(nameof(IsConnected));
         OnPropertyChanged(nameof(CurrentStatus));
+        OnPropertyChanged(nameof(TracksWakes));
         OnPropertyChanged(nameof(IsTrialActive));
         OnPropertyChanged(nameof(IsCheckingParkedGpu));
         OnPropertyChanged(nameof(AreAnimationsAllowed));

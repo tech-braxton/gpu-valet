@@ -37,9 +37,18 @@ public class AccessibilityAndScreenshotsTests
             {
                 var root = PrepareForRender(window, AppThemeMode.Light, 560, 740);
 
-                // Check Overview, Trial (all 4 stages), GpuUsers, and Help.
+                // Check Overview, Trial (all 4 stages), GpuUsers, Wakes, and Help.
                 ConfigureOverviewReady(vm);
                 AssertAccessibilityAndKeyboard(root, "Overview");
+                var trackingLink = FindVisualChildren<Button>(root).Single(b => b.Name == "TrackingWakesLink");
+                Assert.IsFalse(IsEffectivelyVisible(trackingLink, root), "Tracking wakes line must stay hidden while off.");
+
+                ConfigureOverviewTrackingWakes(vm);
+                AssertAccessibilityAndKeyboard(root, "Overview-TrackingWakes");
+                Assert.IsTrue(IsEffectivelyVisible(trackingLink, root), "Tracking wakes line must show while TracksWakes is true.");
+                StringAssert.StartsWith(AutomationProperties.GetName(trackingLink), "Tracking wakes");
+                trackingLink.Command.Execute(null);
+                Assert.AreEqual(AppPage.Wakes, vm.ActivePage);
 
                 // At the size that the window opens with, what is in the way and the button are both on the screen.
                 ConfigureOverviewInTheWay(vm);
@@ -79,7 +88,40 @@ public class AccessibilityAndScreenshotsTests
                 Assert.IsFalse(forceBtn.IsDefault, "Force close button must not be default.");
 
                 ConfigureWakes(vm);
-                AssertAccessibilityAndKeyboard(root, "Wakes");
+                AssertAccessibilityAndKeyboard(root, "Wakes-On");
+                var sw = FindVisualChildren<ToggleSwitch>(root).Single();
+                Assert.AreEqual("Track wakes", AutomationProperties.GetName(sw));
+                var peer = System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(sw);
+                var toggle = (System.Windows.Automation.Provider.IToggleProvider)peer.GetPattern(System.Windows.Automation.Peers.PatternInterface.Toggle);
+                Assert.AreEqual(ToggleState.On, toggle.ToggleState);
+                var clearBtn = FindVisualChildren<Button>(root).Single(b => b.Content is string s && s == "Clear" && IsEffectivelyVisible(b, root));
+                StringAssert.StartsWith(AutomationProperties.GetName(clearBtn), "Clear");
+                foreach (var text in FindVisualChildren<TextBlock>(root).Where(t => IsEffectivelyVisible(t, root)).Select(t => t.Text))
+                {
+                    foreach (var removed in new[] { "woke up less often", "woke up more often", "No clear difference", "Start the count anew", "at least 30 minutes" })
+                    {
+                        Assert.IsFalse(text.IndexOf(removed, StringComparison.OrdinalIgnoreCase) >= 0, $"Removed verdict text found on Wakes: {text}");
+                    }
+                }
+
+                ConfigureWakesOffWithResults(vm);
+                AssertAccessibilityAndKeyboard(root, "Wakes-Off-Results");
+                Assert.AreEqual(ToggleState.Off, toggle.ToggleState);
+
+                ConfigureWakesOff(vm);
+                AssertAccessibilityAndKeyboard(root, "Wakes-Off");
+                Assert.AreEqual(ToggleState.Off, toggle.ToggleState);
+
+                // Refused TrackWakes via the switch leaves ToggleState Off and shows ErrorBanner.
+                client.Responder = (cmd, _) => cmd == Command.TrackWakes
+                    ? new CommandReply(Refusal.Failed)
+                    : new CommandReply(Refusal.None, client.NextWakes.ToFields());
+                toggle.Toggle();
+                Pump();
+                root.UpdateLayout();
+                Assert.AreEqual(ToggleState.Off, toggle.ToggleState);
+                Assert.IsTrue(vm.Wakes.HasErrorBanner);
+                client.Responder = null;
 
                 ConfigureHelp(vm);
                 AssertAccessibilityAndKeyboard(root, "Help");
@@ -121,7 +163,7 @@ public class AccessibilityAndScreenshotsTests
                 {
                     ("first run", ConfigureOverviewFirstRun), ("ready", ConfigureOverviewReady), ("in the way", ConfigureOverviewInTheWay), ("all open", ConfigureOverviewAllOpen), ("connection late", ConfigureOverviewConnectionLate), ("parked", ConfigureOverviewParkedOff), ("driver missing", ConfigureOverviewOriginalDriverMissing),
                     ("replaced", ConfigureOverviewReplaced), ("update", ConfigureOverviewUpdateFinished), ("restart", ConfigureOverviewRestartNeeded), ("readiness", ConfigureTrialReadiness),
-                    ("consent", m => ConfigureTrialConsent(m, SigningRoute.LocalCertificate)), ("progress", ConfigureTrialProgress), ("result", ConfigureTrialResult), ("apps", ConfigureGpuUsers), ("apps after a refusal", ConfigureGpuUsersAfterRefusal), ("wakes", ConfigureWakes), ("first wakes", ConfigureWakesFirst), ("help", ConfigureHelp),
+                    ("consent", m => ConfigureTrialConsent(m, SigningRoute.LocalCertificate)), ("progress", ConfigureTrialProgress), ("result", ConfigureTrialResult), ("apps", ConfigureGpuUsers), ("apps after a refusal", ConfigureGpuUsersAfterRefusal), ("wakes on", ConfigureWakes), ("wakes off", ConfigureWakesOff), ("wakes off with results", ConfigureWakesOffWithResults), ("wakes not watching", ConfigureWakesNotWatching), ("help", ConfigureHelp),
                 })
                 {
                     configure(vm);
@@ -500,8 +542,9 @@ public class AccessibilityAndScreenshotsTests
             ("trial-result", ConfigureTrialResult, 720),
             ("gpu-users", ConfigureGpuUsers, 760),
             ("gpu-users-refused", ConfigureGpuUsersAfterRefusal, 680),
-            ("wakes", ConfigureWakes, 1200),
-            ("wakes-first", ConfigureWakesFirst, 640),
+            ("wakes-on", ConfigureWakes, 1100),
+            ("wakes-off", ConfigureWakesOff, 460),
+            ("wakes-off-results", ConfigureWakesOffWithResults, 1100),
             ("help-recovery", ConfigureHelp, 1660),
         };
 
@@ -733,9 +776,31 @@ public class AccessibilityAndScreenshotsTests
         vm.ApplyReadiness(new Readiness(FirmwareHint.LooksSupported, Array.Empty<ReadinessItem>()));
     }
 
-    private static void ConfigureOverviewAllOpen(MainViewModel vm)
+    private static void ConfigureOverviewTrackingWakes(MainViewModel vm)
     {
         ConfigureOverviewReady(vm);
+        vm.ApplyStatusDirect(new Status
+        {
+            State = ServiceState.Normal,
+            GpuName = "NVIDIA GeForce RTX 4070 Laptop GPU",
+            TrialPassed = true,
+            Verdict = TrialVerdict.Works,
+            TrialTurnedOff = true,
+            TrialAsked = 3,
+            TrialWoke = 0,
+            TracksWakes = true,
+            OnCharger = false,
+            BatteryPercent = 76,
+            Watts = 14.3,
+            ServiceVersion = "0.1.0",
+            Signing = SigningRoute.PublicCertificate,
+        });
+        vm.ApplyReadiness(new Readiness(FirmwareHint.LooksSupported, Array.Empty<ReadinessItem>()));
+    }
+
+    private static void ConfigureOverviewAllOpen(MainViewModel vm)
+    {
+        ConfigureOverviewTrackingWakes(vm);
         if (!vm.IsUpdateHelpOpen) vm.ToggleUpdateHelpCommand.Execute(null);
         if (!vm.AreDetailsOpen) vm.ToggleDetailsCommand.Execute(null);
     }
@@ -990,33 +1055,59 @@ public class AccessibilityAndScreenshotsTests
         });
     }
 
-    private static void ConfigureWakes(MainViewModel vm)
+    private static WakeReport SampleWakesReport(bool tracking)
     {
-        ConfigureOverviewReady(vm);
-        var noon = new DateTime(2026, 12, 28, 12, 0, 0, DateTimeKind.Utc);
-        vm.Wakes.Apply(new WakeReport
+        var noon = new DateTime(2026, 12, 29, 14, 10, 0, DateTimeKind.Utc);
+        return new WakeReport
         {
-            Watching = true, Since = noon.AddHours(-9),
-            Normal = new WakeTotals { Count = 41, SecondsWatched = 5 * 3600, SecondsAwake = 620 },
-            Parked = new WakeTotals { Count = 2, SecondsWatched = 4 * 3600, SecondsAwake = 27 },
+            Tracking = tracking,
+            TrackingSince = tracking ? noon.AddHours(-3) : null,
+            Watching = tracking,
+            Since = noon.AddHours(-9),
+            Normal = new WakeTotals { Count = 12, SecondsWatched = 130 * 60, SecondsAwake = 1404 },
+            Parked = new WakeTotals { Count = 1, SecondsWatched = 14 * 60, SecondsAwake = 17 },
             Reasons = new[]
             {
-                new WakeReason(GpuMode.Normal, WakeCause.Program, "PhotoEditor", 29), new WakeReason(GpuMode.Normal, WakeCause.WindowsManagement, "HardwareMonitor", 12),
-                new WakeReason(GpuMode.Parked, WakeCause.ParkedDriver, null, 1), new WakeReason(GpuMode.Parked, WakeCause.Unknown, null, 1),
+                new WakeReason(GpuMode.Normal, WakeCause.Program, "PhotoEditor", 9),
+                new WakeReason(GpuMode.Normal, WakeCause.WindowsManagement, "HardwareMonitor", 3),
+                new WakeReason(GpuMode.Parked, WakeCause.ParkedDriver, null, 1),
             },
             Log = new[]
             {
-                new WakeEntry(noon.AddMinutes(-50), GpuMode.Parked, WakeCause.Unknown, "SetupHost", 13.5), new WakeEntry(noon.AddMinutes(-239), GpuMode.Parked, WakeCause.ParkedDriver, null, 13.4),
-                new WakeEntry(noon.AddMinutes(-250), GpuMode.Normal, WakeCause.Program, "PhotoEditor", 15.2), new WakeEntry(noon.AddMinutes(-261), GpuMode.Normal, WakeCause.GpuValet, null, 13.5),
+                new WakeEntry(noon.AddMinutes(-10), GpuMode.Parked, WakeCause.ParkedDriver, null, 13.4),
+                new WakeEntry(noon.AddMinutes(-50), GpuMode.Normal, WakeCause.Program, "PhotoEditor", 15.2),
+                new WakeEntry(noon.AddMinutes(-61), GpuMode.Normal, WakeCause.GpuValet, null, 13.5),
             },
-        });
+        };
+    }
+
+    private static void ConfigureWakes(MainViewModel vm)
+    {
+        ConfigureOverviewReady(vm);
+        vm.Wakes.Apply(SampleWakesReport(tracking: true));
         vm.ActivePage = AppPage.Wakes;
     }
 
-    private static void ConfigureWakesFirst(MainViewModel vm)
+    private static void ConfigureWakesOff(MainViewModel vm)
     {
-        ConfigureWakes(vm);
-        vm.Wakes.Apply(new WakeReport { Watching = false, Since = new DateTime(2026, 12, 28, 12, 0, 0, DateTimeKind.Utc), Normal = new WakeTotals { Count = 1, SecondsWatched = 700, SecondsAwake = 14 } });
+        ConfigureOverviewReady(vm);
+        vm.Wakes.Apply(new WakeReport { Tracking = false, Watching = false, Since = new DateTime(2026, 12, 29, 12, 0, 0, DateTimeKind.Utc) });
+        vm.ActivePage = AppPage.Wakes;
+    }
+
+    private static void ConfigureWakesOffWithResults(MainViewModel vm)
+    {
+        ConfigureOverviewReady(vm);
+        vm.Wakes.Apply(SampleWakesReport(tracking: false));
+        vm.ActivePage = AppPage.Wakes;
+    }
+
+    private static void ConfigureWakesNotWatching(MainViewModel vm)
+    {
+        ConfigureOverviewReady(vm);
+        var since = new DateTime(2026, 12, 29, 12, 0, 0, DateTimeKind.Utc);
+        vm.Wakes.Apply(new WakeReport { Tracking = true, TrackingSince = since, Watching = false, Since = since, Normal = new WakeTotals { Count = 1, SecondsWatched = 700, SecondsAwake = 14 } });
+        vm.ActivePage = AppPage.Wakes;
     }
 
     private static void ConfigureHelp(MainViewModel vm)
