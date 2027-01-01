@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -247,12 +249,149 @@ public class CliTests
     }
 
     [TestMethod]
-    public void ReadsAndResetsTheWakeCount()
+    public void ReadsSwitchesAndResetsTheWakeCount()
     {
+        // A service that cannot count refuses reads and switch commands.
         Assert.AreEqual(1, Run(new FakeWindows(), "wakes"), "a service that cannot count");
-        Assert.AreEqual(2, Run(null, "status --reset"));
-        Assert.AreEqual(0, Run(new FakeWindows(), "wakes --reset"));
+        Assert.AreEqual(1, Run(new FakeWindows(), "wakes --on"));
+        Assert.AreEqual(1, Run(new FakeWindows(), "wakes --off"));
+        Assert.AreEqual(1, Run(new FakeWindows(), "wakes --on --json"));
+        Assert.AreEqual("Failed", Json.Text("refusal"));
+        Assert.IsFalse(Json.Has("data"));
+
+        // Wrong combinations of --on, --off, --reset and other commands.
+        foreach (var bad in new[]
+        {
+            "status --on", "status --off", "status --reset",
+            "park --on", "park --off", "park --reset",
+            "--on", "--off", "--reset",
+            "wakes --on --off", "wakes --off --on", "wakes --on --reset", "wakes --off --reset",
+            "wakes --on --off --reset", "wakes --on --on", "wakes --off --off", "wakes --reset --reset",
+            "wakes --no-wait", "wakes --accept 1",
+        })
+        {
+            Assert.AreEqual(2, Run(null, bad), bad);
+            StringAssert.Contains(_err, "wakes --on", bad);
+        }
+        Assert.AreEqual(2, Run(null, "wakes --on --off --json"));
+        StringAssert.Contains(_err, "wakes --on");
+
+        // --on, --off, --reset send the right command, print one line, and omit data in --json.
+        var sent = new List<Command>();
+        Reply HandleWakeCommands(Valet valet, Request r)
+        {
+            if (r.Command is Command.TrackWakes or Command.StopTrackingWakes or Command.ResetWakes)
+            {
+                sent.Add(r.Command);
+                return Reply.Accept(r.Id);
+            }
+            return valet.Handle(r);
+        }
+        Assert.AreEqual(0, Run(new FakeWindows(), "wakes --on", handle: HandleWakeCommands));
+        Assert.AreEqual(1, _out.Replace("\r", "").TrimEnd('\n').Split('\n').Length);
+        StringAssert.Contains(_out, "on");
+        Assert.AreEqual(0, Run(new FakeWindows(), "wakes --off", handle: HandleWakeCommands));
+        Assert.AreEqual(1, _out.Replace("\r", "").TrimEnd('\n').Split('\n').Length);
+        StringAssert.Contains(_out, "off");
+        Assert.AreEqual(0, Run(new FakeWindows(), "wakes --reset", handle: HandleWakeCommands));
+        Assert.AreEqual(1, _out.Replace("\r", "").TrimEnd('\n').Split('\n').Length);
         StringAssert.Contains(_out, "starts anew");
+        Assert.AreEqual(0, Run(new FakeWindows(), "wakes --on --json", handle: HandleWakeCommands));
+        Assert.IsFalse(Json.Has("data"));
+        Assert.AreEqual(0, Run(new FakeWindows(), "wakes --off --json", handle: HandleWakeCommands));
+        Assert.IsFalse(Json.Has("data"));
+        Assert.AreEqual(0, Run(new FakeWindows(), "wakes --reset --json", handle: HandleWakeCommands));
+        Assert.IsFalse(Json.Has("data"));
+        CollectionAssert.AreEqual(
+            new[] { Command.TrackWakes, Command.StopTrackingWakes, Command.ResetWakes, Command.TrackWakes, Command.StopTrackingWakes, Command.ResetWakes },
+            sent);
+    }
+
+    [TestMethod]
+    public void FormatsWakeOutputForEveryStateAndRateThreshold()
+    {
+        static Func<Valet, Request, Reply> Serving(WakeReport report) =>
+            (valet, r) => r.Command == Command.GetWakes ? Reply.Accept(r.Id, report.ToFields()) : valet.Handle(r);
+        string[] Lines() => _out.Replace("\r", "").TrimEnd('\n').Split('\n');
+
+        var since = new DateTime(2026, 12, 28, 8, 0, 0, DateTimeKind.Utc);
+        var onSince = new DateTime(2026, 12, 28, 9, 30, 0, DateTimeKind.Utc);
+        var onSinceLocal = onSince.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+
+        // On and watching: Normal under 30 min (no rate), Parked over 30 min (with rate), no comparison or verdict.
+        var active = new WakeReport
+        {
+            Tracking = true, TrackingSince = onSince, Watching = true, Since = since,
+            Normal = new WakeTotals { Count = 4, SecondsWatched = 20 * 60, SecondsAwake = 60 },
+            Parked = new WakeTotals { Count = 3, SecondsWatched = 90 * 60, SecondsAwake = 45 },
+            Reasons = new[] { new WakeReason(GpuMode.Normal, WakeCause.Program, "PhotoEditor", 4) },
+            Log = new[] { new WakeEntry(onSince.AddMinutes(5), GpuMode.Normal, WakeCause.Program, "PhotoEditor", 15) },
+        };
+        Assert.AreEqual(0, Run(new FakeWindows(), "wakes", handle: Serving(active)));
+        var lines = Lines();
+        StringAssert.Contains(lines[0], "on");
+        StringAssert.Contains(lines[0], onSinceLocal);
+        Assert.IsFalse(_out.Contains("Windows does not say"), _out);
+        var normalLine = lines.Single(l => l.StartsWith("Normal:", StringComparison.Ordinal));
+        StringAssert.Contains(normalLine, "4 wakes in 20 min");
+        Assert.IsFalse(normalLine.Contains("per hour"), normalLine);
+        var parkedLine = lines.Single(l => l.StartsWith("Parked:", StringComparison.Ordinal));
+        StringAssert.Contains(parkedLine, "3 wakes in 1.5 h (2.0 per hour)");
+        StringAssert.Contains(_out, "PhotoEditor");
+        Assert.IsFalse(_out.Contains("less often") || _out.Contains("more often") || _out.Contains("no clear difference"), _out);
+
+        // Exact 30-minute boundary: 29 min has no rate, 30 min has a rate.
+        var boundary = new WakeReport
+        {
+            Tracking = true, TrackingSince = onSince, Watching = true, Since = since,
+            Normal = new WakeTotals { Count = 2, SecondsWatched = 29 * 60, SecondsAwake = 30 },
+            Parked = new WakeTotals { Count = 1, SecondsWatched = WakeTotals.MinSecondsForRate, SecondsAwake = 15 },
+        };
+        Assert.AreEqual(0, Run(new FakeWindows(), "wakes", handle: Serving(boundary)));
+        lines = Lines();
+        Assert.IsFalse(lines.Single(l => l.StartsWith("Normal:", StringComparison.Ordinal)).Contains("per hour"));
+        StringAssert.Contains(lines.Single(l => l.StartsWith("Parked:", StringComparison.Ordinal)), "1 wake in 30 min (2.0 per hour)");
+
+        // On, but not watching: tells that Windows is not reporting right now.
+        var blind = new WakeReport { Tracking = true, TrackingSince = onSince, Watching = false, Since = since };
+        Assert.AreEqual(0, Run(new FakeWindows(), "wakes", handle: Serving(blind)));
+        lines = Lines();
+        StringAssert.Contains(lines[0], "on");
+        StringAssert.Contains(lines[0], onSinceLocal);
+        StringAssert.Contains(_out, "Windows does not say");
+        StringAssert.Contains(_out, "valetctl diagnostics");
+
+        // Off, with earlier results: says it is off and how to switch it on, still shows earlier results, no not-watching warning.
+        var off = new WakeReport
+        {
+            Tracking = false, TrackingSince = null, Watching = false, Since = since,
+            Normal = new WakeTotals { Count = 5, SecondsWatched = 2 * 3600, SecondsAwake = 144 },
+            Reasons = new[] { new WakeReason(GpuMode.Normal, WakeCause.Program, "PhotoEditor", 5) },
+            Log = new[] { new WakeEntry(since.AddMinutes(10), GpuMode.Normal, WakeCause.Program, "PhotoEditor", 12) },
+        };
+        Assert.AreEqual(0, Run(new FakeWindows(), "wakes", handle: Serving(off)));
+        lines = Lines();
+        StringAssert.Contains(lines[0], "off");
+        StringAssert.Contains(lines[0], "valetctl wakes --on");
+        Assert.IsFalse(_out.Contains("Windows does not say"), _out);
+        StringAssert.Contains(lines.Single(l => l.StartsWith("Normal:", StringComparison.Ordinal)), "5 wakes in 2.0 h (2.5 per hour)");
+        StringAssert.Contains(_out, "PhotoEditor");
+        StringAssert.Contains(_out, "Last wakes:");
+
+        // --json returns the full WakeReport including the new fields.
+        Assert.AreEqual(0, Run(new FakeWindows(), "wakes --json", handle: Serving(active)));
+        var onData = WakeReport.From(Json.OptionalObject("data")!);
+        Assert.IsTrue(onData.Tracking);
+        Assert.AreEqual(onSince, onData.TrackingSince);
+        Assert.IsTrue(onData.Watching);
+        Assert.AreEqual((4, 3), (onData.Normal.Count, onData.Parked.Count));
+
+        Assert.AreEqual(0, Run(new FakeWindows(), "wakes --json", handle: Serving(off)));
+        var offData = WakeReport.From(Json.OptionalObject("data")!);
+        Assert.IsFalse(offData.Tracking);
+        Assert.IsNull(offData.TrackingSince);
+        Assert.IsFalse(offData.Watching);
+        Assert.AreEqual(5, offData.Normal.Count);
     }
 
     [TestMethod]
