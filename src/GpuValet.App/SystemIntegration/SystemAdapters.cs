@@ -70,6 +70,9 @@ public sealed class ProcessTarget
     public string? CapturedProcessName { get; }
     public DateTime? CapturedStartTimeUtc { get; }
     public bool CanCloseInCurrentSession { get; }
+    /// <summary>What the program calls itself, such as "Microsoft Edge" for msedge. Only to show it: nothing is decided by it.</summary>
+    public string? FriendlyName { get; set; }
+    public string? ProgramPath { get; set; }
 }
 
 public sealed class CloseAttemptResult
@@ -131,6 +134,13 @@ internal sealed class Win32ProcessCloser : IProcessCloser
     public TimeSpan GracefulWaitPeriod => _gracePeriod;
 
     public ProcessTarget InspectProcess(int processId, string reportedName, bool reportedSystem)
+    {
+        var target = Inspect(processId, reportedName, reportedSystem);
+        if (!target.HasEnded) (target.FriendlyName, target.ProgramPath) = ProgramInfo.Of(processId);
+        return target;
+    }
+
+    private ProcessTarget Inspect(int processId, string reportedName, bool reportedSystem)
     {
         if (reportedSystem || processId <= 0 || processId == _selfPid)
         {
@@ -411,6 +421,7 @@ public interface IExternalLauncher
 {
     void OpenUrl(string url);
     void OpenStartupSettings();
+    void RestartWindows();
 }
 
 internal sealed class ShellExternalLauncher : IExternalLauncher
@@ -432,5 +443,19 @@ internal sealed class ShellExternalLauncher : IExternalLauncher
     public void OpenStartupSettings()
     {
         Process.Start(new ProcessStartInfo(StartupSettingsUri) { UseShellExecute = true });
+    }
+
+    /// <summary>
+    /// A real restart, which Fast Startup does not replace. Without /f, and with no delay, which would mean /f: apps can still ask
+    /// about unsaved work.
+    /// </summary>
+    public void RestartWindows()
+    {
+        var shutdown = Path.Combine(Environment.SystemDirectory, "shutdown.exe");
+        using var started = Process.Start(new ProcessStartInfo(shutdown, "/r /t 0") { UseShellExecute = false, CreateNoWindow = true });
+        if (started != null && started.WaitForExit(3000) && started.ExitCode != 0)
+        {
+            throw new InvalidOperationException($"Windows refused with code {started.ExitCode}.");
+        }
     }
 }

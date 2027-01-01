@@ -42,7 +42,7 @@
                         </Border.Style>
                         <Grid>
                             <TextBlock Text="1"
-                                       FontSize="11.5"
+                                       FontSize="12"
                                        FontWeight="Bold"
                                        HorizontalAlignment="Center"
                                        VerticalAlignment="Center"
@@ -125,7 +125,7 @@
                         </Border.Style>
                         <Grid>
                             <TextBlock Text="2"
-                                       FontSize="11.5"
+                                       FontSize="12"
                                        FontWeight="Bold"
                                        HorizontalAlignment="Center"
                                        VerticalAlignment="Center"
@@ -208,7 +208,7 @@
                         </Border.Style>
                         <Grid>
                             <TextBlock Text="3"
-                                       FontSize="11.5"
+                                       FontSize="12"
                                        FontWeight="Bold"
                                        HorizontalAlignment="Center"
                                        VerticalAlignment="Center"
@@ -288,16 +288,16 @@
                     <TextBlock Text="{Binding ErrorBanner.Detail}"
                                Tag="{Binding ErrorBanner.Badge}"
                                Style="{StaticResource SemanticTextStyle}"
-                               FontSize="13"
-                               LineHeight="19"
+                               FontSize="14"
+                               LineHeight="20"
                                TextWrapping="Wrap"
                                Margin="0,4,0,0" />
                     <TextBlock Text="{Binding ErrorBanner.NextStep}"
                                Tag="{Binding ErrorBanner.Badge}"
                                Style="{StaticResource SemanticTextStyle}"
-                               FontSize="13"
+                               FontSize="14"
                                FontWeight="SemiBold"
-                               LineHeight="19"
+                               LineHeight="20"
                                TextWrapping="Wrap"
                                Margin="0,4,0,0" />
                 </StackPanel>
@@ -322,46 +322,15 @@
                         <TextBlock Text="{x:Static copy:AppCopy.WhatParkingDoes}"
                                    Style="{StaticResource BodyTextStyle}"
                                    Margin="0,8,0,0" />
-                        <TextBlock Text="The trial takes about 8 minutes on battery. GPU Valet measures normal battery draw, parks the NVIDIA GPU, measures again, and always brings the GPU back at the end."
+                        <TextBlock Text="The trial takes about 3 minutes. GPU Valet parks the NVIDIA GPU, checks that it turns off and stays off when a program calls it, and always brings the GPU back at the end."
                                    Style="{StaticResource BodyTextStyle}"
                                    Margin="0,8,0,0" />
 
-                        <!-- Firmware pre-check (distinct calm advisory card with icon) -->
-                        <Border Tag="{Binding FirmwareBadge}"
-                                Style="{StaticResource SemanticSurfaceBorderStyle}"
-                                CornerRadius="10"
-                                Padding="14,12"
-                                Margin="0,14,0,0">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <Path Grid.Column="0"
-                                      Width="16"
-                                      Height="16"
-                                      Tag="{Binding FirmwareBadge}"
-                                      Style="{StaticResource SemanticGlyphPathStyle}"
-                                      Data="{Binding FirmwareBadge, Converter={StaticResource BadgeGeometry}, ConverterParameter=Outcome}"
-                                      Margin="0,2,11,0"
-                                      VerticalAlignment="Top" />
-                                <StackPanel Grid.Column="1">
-                                    <TextBlock Text="{Binding FirmwareMessage.Title}"
-                                               Tag="{Binding FirmwareBadge}"
-                                               Style="{StaticResource SemanticTextStyle}"
-                                               FontSize="13.5"
-                                               FontWeight="SemiBold"
-                                               TextWrapping="Wrap" />
-                                    <TextBlock Text="{Binding FirmwareMessage.Detail}"
-                                               Style="{StaticResource MutedTextStyle}"
-                                               Margin="0,3,0,0" />
-                                    <TextBlock Text="{Binding FirmwareMessage.NextStep}"
-                                               Style="{StaticResource BodyTextStyle}"
-                                               FontWeight="Medium"
-                                               Margin="0,4,0,0" />
-                                </StackPanel>
-                            </Grid>
-                        </Border>
+                        <TextBlock views:Announcer.Text="{Binding CheckNote}"
+                                   Style="{StaticResource BodyTextStyle}"
+                                   FontWeight="SemiBold"
+                                   Margin="0,14,0,0"
+                                   Visibility="{Binding CheckNote, Converter={StaticResource StringNotEmptyToVis}}" />
 
                         <!-- Readiness items (distinct left bar + semantic severity pill) -->
                         <ItemsControl ItemsSource="{Binding ReadinessItems}"
@@ -403,7 +372,7 @@
                                                         <TextBlock Text="{Binding SeverityLabel}"
                                                                    Tag="{Binding Badge}"
                                                                    Style="{StaticResource SemanticTextStyle}"
-                                                                   FontSize="11"
+                                                                   FontSize="12"
                                                                    FontWeight="SemiBold" />
                                                     </StackPanel>
                                                 </Border>
@@ -443,12 +412,50 @@
                                       StrokeLineJoin="Round"
                                       Margin="0,0,9,0"
                                       VerticalAlignment="Center" />
-                                <TextBlock Text="Everything looks ready for the trial."
+                                <TextBlock views:Announcer.Text="{Binding ReadyNote}"
                                            Foreground="{DynamicResource BadgeParkedFgBrush}"
-                                           FontSize="13.5"
+                                           FontSize="14"
                                            FontWeight="SemiBold"
                                            VerticalAlignment="Center" />
                             </StackPanel>
+                        </Border>
+
+                        <!-- Firmware pre-check (distinct calm advisory card with icon) -->
+                        <Border Tag="{Binding FirmwareBadge}"
+                                Style="{StaticResource SemanticSurfaceBorderStyle}"
+                                CornerRadius="10"
+                                Padding="14,12"
+                                Margin="0,14,0,0"
+                                Visibility="{Binding ShowFirmware, Converter={StaticResource BoolToVis}}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Path Grid.Column="0"
+                                      Width="16"
+                                      Height="16"
+                                      Tag="{Binding FirmwareBadge}"
+                                      Style="{StaticResource SemanticGlyphPathStyle}"
+                                      Data="{Binding FirmwareBadge, Converter={StaticResource BadgeGeometry}, ConverterParameter=Outcome}"
+                                      Margin="0,2,11,0"
+                                      VerticalAlignment="Top" />
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock Text="{Binding FirmwareMessage.Title}"
+                                               Tag="{Binding FirmwareBadge}"
+                                               Style="{StaticResource SemanticTextStyle}"
+                                               FontSize="14"
+                                               FontWeight="SemiBold"
+                                               TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding FirmwareMessage.Detail}"
+                                               Style="{StaticResource MutedTextStyle}"
+                                               Margin="0,3,0,0" />
+                                    <TextBlock Text="{Binding FirmwareMessage.NextStep}"
+                                               Style="{StaticResource BodyTextStyle}"
+                                               FontWeight="Medium"
+                                               Margin="0,4,0,0" />
+                                </StackPanel>
+                            </Grid>
                         </Border>
 
                         <Border Height="1"
@@ -466,13 +473,13 @@
                                     Style="{StaticResource SecondaryButtonStyle}"
                                     Command="{Binding RefreshReadinessCommand}"
                                     Margin="0,0,10,8"
-                                    AutomationProperties.Name="Refresh readiness check" />
+                                    AutomationProperties.Name="Refresh check" />
                             <Button Content="Apps using GPU"
                                     Style="{StaticResource SecondaryButtonStyle}"
                                     Command="{Binding OpenGpuUsersCommand}"
                                     Visibility="{Binding HasAppsUsingGpu, Converter={StaticResource BoolToVis}}"
                                     Margin="0,0,10,8"
-                                    AutomationProperties.Name="Open apps using GPU" />
+                                    AutomationProperties.Name="Apps using GPU" />
                         </WrapPanel>
                     </StackPanel>
                 </Border>
@@ -488,6 +495,42 @@
                                    Text="Read and agree before starting the trial"
                                    Style="{StaticResource HeroHeadingTextStyle}"
                                    Margin="0,0,0,14" />
+
+                        <!-- The one point that can cost the user something, before the full list -->
+                        <Border Tag="{x:Static copy:StatusBadgeKind.Warning}"
+                                Style="{StaticResource SemanticSurfaceBorderStyle}"
+                                CornerRadius="10"
+                                Padding="14,12"
+                                Margin="0,0,0,14">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Path Width="16"
+                                      Height="16"
+                                      Tag="{x:Static copy:StatusBadgeKind.Warning}"
+                                      Style="{StaticResource SemanticGlyphPathStyle}"
+                                      Data="{Binding Source={x:Static copy:StatusBadgeKind.Warning}, Converter={StaticResource BadgeGeometry}}"
+                                      Margin="0,2,11,0"
+                                      VerticalAlignment="Top" />
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock Text="Save your work first"
+                                               Tag="{x:Static copy:StatusBadgeKind.Warning}"
+                                               Style="{StaticResource SemanticTextStyle}"
+                                               FontSize="14"
+                                               FontWeight="SemiBold"
+                                               TextWrapping="Wrap" />
+                                    <TextBlock Text="There is a small risk that the laptop freezes when GPU Valet switches the driver. You would lose unsaved work."
+                                               Tag="{x:Static copy:StatusBadgeKind.Warning}"
+                                               Style="{StaticResource SemanticTextStyle}"
+                                               FontSize="14"
+                                               LineHeight="20"
+                                               TextWrapping="Wrap"
+                                               Margin="0,3,0,0" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
 
                         <!-- Single clean inset panel containing numbered verbatim consent points (zero stray divider at top or bottom) -->
                         <Border Background="{DynamicResource SurfaceSubtleBrush}"
@@ -531,7 +574,7 @@
                                                         Margin="0,1,12,0">
                                                     <TextBlock Text="{Binding RelativeSource={RelativeSource Mode=TemplatedParent}, Path=(ItemsControl.AlternationIndex), Converter={StaticResource OneBasedIndex}}"
                                                                Foreground="{DynamicResource InkPrimaryBrush}"
-                                                               FontSize="11.5"
+                                                               FontSize="12"
                                                                FontWeight="SemiBold"
                                                                HorizontalAlignment="Center"
                                                                VerticalAlignment="Center" />
@@ -570,8 +613,8 @@
                             <CheckBox x:Name="ConsentCheckBox"
                                       Style="{StaticResource ModernCheckBoxStyle}"
                                       IsChecked="{Binding ConsentAccepted, Mode=TwoWay}"
-                                      AutomationProperties.Name="I have read every point, saved my work, and agree to start the trial">
-                                <TextBlock Text="I have read every point above, saved my work, and agree to start the 8-minute trial."
+                                      AutomationProperties.Name="I have read every point above, saved my work, and agree to start the 3-minute trial.">
+                                <TextBlock Text="I have read every point above, saved my work, and agree to start the 3-minute trial."
                                            Style="{StaticResource BodyTextStyle}"
                                            FontWeight="SemiBold" />
                             </CheckBox>
@@ -580,12 +623,12 @@
                         <!-- Start trial button is explicitly NOT default -->
                         <WrapPanel Margin="0,0,0,-8">
                             <Button x:Name="StartTrialButton"
-                                    Content="Start 8-minute trial"
+                                    Content="Start 3-minute trial"
                                     Style="{StaticResource PrimaryButtonStyle}"
                                     Command="{Binding StartTrialCommand}"
                                     IsDefault="False"
                                     Margin="0,0,10,8"
-                                    AutomationProperties.Name="Start 8-minute trial" />
+                                    AutomationProperties.Name="Start 3-minute trial" />
                             <Button Content="Back"
                                     Style="{StaticResource SecondaryButtonStyle}"
                                     Command="{Binding BackToReadinessCommand}"
@@ -596,7 +639,7 @@
                 </Border>
             </StackPanel>
 
-            <!-- STAGE 3: PROGRESS (Zero animations during measurement) -->
+            <!-- STAGE 3: PROGRESS (no animations) -->
             <StackPanel Visibility="{Binding IsProgressStage, Converter={StaticResource BoolToVis}}">
                 <Border Background="{DynamicResource SurfaceCardBrush}"
                         BorderBrush="{DynamicResource BorderSubtleBrush}"
@@ -664,8 +707,8 @@
 
                             <Border Style="{StaticResource SubtlePanelStyle}"
                                     Padding="16,13"
-                                    Visibility="{Binding IsMeasuring, Converter={StaticResource BoolToVis}}">
-                                <TextBlock Text="Measuring battery draw right now. Keep the laptop on battery and avoid opening apps. GPU Valet is keeping the screen awake and has paused animations so the reading stays accurate."
+                                    Visibility="{Binding IsCheckingParked, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="Checking the parked GPU right now. Avoid opening apps until this is done. GPU Valet is keeping the screen awake."
                                            Style="{StaticResource BodyTextStyle}" />
                             </Border>
 
@@ -739,6 +782,28 @@
                                        Style="{StaticResource BodyTextStyle}"
                                        Margin="0,14,0,0" />
 
+                            <ItemsControl ItemsSource="{Binding Checks}"
+                                          Margin="0,12,0,0"
+                                          Visibility="{Binding HasChecks, Converter={StaticResource BoolToVis}}"
+                                          AutomationProperties.Name="What the trial checked">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel Margin="0,4,0,0">
+                                            <Path DockPanel.Dock="Left"
+                                                  Width="15"
+                                                  Height="15"
+                                                  Tag="{Binding Badge}"
+                                                  Style="{StaticResource SemanticGlyphPathStyle}"
+                                                  Data="{Binding Badge, Converter={StaticResource BadgeGeometry}, ConverterParameter=Outcome}"
+                                                  Margin="0,3,10,0"
+                                                  VerticalAlignment="Top" />
+                                            <TextBlock Text="{Binding Text}"
+                                                       Style="{StaticResource BodyTextStyle}" />
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
                             <Border Style="{StaticResource SubtlePanelStyle}"
                                     Padding="14,12"
                                     Margin="0,14,0,0">
@@ -751,19 +816,37 @@
                                     Margin="0,16,0,14" />
 
                             <WrapPanel Margin="0,0,0,-8">
-                                <Button Content="Done"
+                                <!-- Does what the next step above says -->
+                                <Button Content="{Binding ResultActionLabel}"
                                         Style="{StaticResource PrimaryButtonStyle}"
-                                        Command="{Binding FinishCommand}"
+                                        Command="{Binding ResultActionCommand}"
                                         IsDefault="False"
                                         MinWidth="112"
                                         Margin="0,0,10,8"
-                                        AutomationProperties.Name="Finish trial and return to overview" />
+                                        AutomationProperties.Name="{Binding ResultActionLabel}" />
+                                <Button Content="Run the trial again"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        Command="{Binding RunAgainCommand}"
+                                        Visibility="{Binding ShowRunAgainAsSecondary, Converter={StaticResource BoolToVis}}"
+                                        Margin="0,0,10,8"
+                                        AutomationProperties.Name="Run the trial again" />
                                 <Button Content="Share compatibility report"
                                         Style="{StaticResource SecondaryButtonStyle}"
                                         Command="{Binding OpenCompatibilityReportCommand}"
+                                        Visibility="{Binding ShowShareAsSecondary, Converter={StaticResource BoolToVis}}"
                                         Margin="0,0,10,8"
-                                        AutomationProperties.Name="Open compatibility report in Help" />
+                                        AutomationProperties.Name="Share compatibility report" />
+                                <Button Content="Go to Overview"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        Command="{Binding FinishCommand}"
+                                        Visibility="{Binding ShowCloseAsSecondary, Converter={StaticResource BoolToVis}}"
+                                        Margin="0,0,10,8"
+                                        AutomationProperties.Name="Go to Overview" />
                             </WrapPanel>
+                            <TextBlock Text="{x:Static copy:AppCopy.SaveWorkFirst}"
+                                       Style="{StaticResource CaptionTextStyle}"
+                                       Margin="0,8,0,0"
+                                       Visibility="{Binding IsParkNext, Converter={StaticResource BoolToVis}}" />
                         </StackPanel>
                     </StackPanel>
                 </Border>

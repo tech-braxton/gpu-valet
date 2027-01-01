@@ -50,8 +50,10 @@ internal sealed class TrialResult
     public TrialVerdict Verdict;
     /// <summary>A later trial stopped before it could measure. Verdict still counts for parking.</summary>
     public bool NoAnswerSince;
-    public double? NormalWatts;
-    public double? ParkedWatts;
+    /// <summary>Did Windows report the parked GPU and its slot asleep? Null if that is not known.</summary>
+    public bool? TurnedOff;
+    /// <summary>How often the parked GPU was called directly, and how often that turned it on. Null if it did not get that far.</summary>
+    public int? Asked, Woke;
     public DateTime Time;
 
     public bool Passed(string hardwareId, string bios) => Verdict == TrialVerdict.Works && IsFor(hardwareId, bios);
@@ -260,7 +262,7 @@ internal sealed class TrialFile : ITrialFile
             return new TrialResult
             {
                 HardwareId = o.Text("hardwareId"), Bios = o.Text("bios"), GpuName = o.Has("gpuName") ? o.Text("gpuName") : "", Verdict = o.Enum<TrialVerdict>("verdict"), NoAnswerSince = o.Has("noAnswerSince") && o.Bool("noAnswerSince"),
-                NormalWatts = o.OptionalNumber("normalWatts"), ParkedWatts = o.OptionalNumber("parkedWatts"), Time = o.Time("time"),
+                TurnedOff = o.Has("turnedOff") ? o.Bool("turnedOff") : null, Asked = o.Has("asked") ? o.Int("asked") : null, Woke = o.Has("woke") ? o.Int("woke") : null, Time = o.Time("time"),
             };
         }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or DecoderFallbackException)
@@ -273,7 +275,7 @@ internal sealed class TrialFile : ITrialFile
     public void Save(TrialResult r) => SafeFile.Write(_path, JsonObject.Write(new Dictionary<string, object?>
     {
         ["format"] = 1, ["hardwareId"] = r.HardwareId, ["bios"] = r.Bios, ["gpuName"] = r.GpuName, ["verdict"] = r.Verdict.ToString(), ["noAnswerSince"] = r.NoAnswerSince,
-        ["normalWatts"] = r.NormalWatts, ["parkedWatts"] = r.ParkedWatts, ["time"] = r.Time.ToUniversalTime().ToString("o"),
+        ["turnedOff"] = r.TurnedOff, ["asked"] = r.Asked, ["woke"] = r.Woke, ["time"] = r.Time.ToUniversalTime().ToString("o"),
     }), onlyForUs: true);
 }
 

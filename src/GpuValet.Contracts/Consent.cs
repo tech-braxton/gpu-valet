@@ -8,11 +8,11 @@ namespace GpuValet.Contracts;
 /// </summary>
 public static class Consent
 {
-    public const int Version = 2;
+    public const int Version = 3;
 
     public static IReadOnlyList<string> Points(SigningRoute route) => new[]
     {
-        "The trial takes about 8 minutes on battery. It measures power use, parks the NVIDIA GPU, measures again, and then brings the GPU back.",
+        "The trial takes about 3 minutes. It parks the NVIDIA GPU, checks that it turns off and stays off when a program calls it, and then brings the GPU back.",
         "To park the GPU, GPU Valet replaces the driver of the NVIDIA GPU and of everything else on its card, such as its audio. NVIDIA's files stay on your PC.",
         "If the NVIDIA GPU also runs a USB-C port, whatever is plugged in there disconnects while the GPU is parked.",
         "Your laptop could freeze, and you would lose unsaved work. Save your work and close other programs first.",

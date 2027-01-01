@@ -87,13 +87,18 @@
                                      Style="{StaticResource NavButtonStyle}"
                                      Command="{Binding OpenTrialCommand}"
                                      IsCurrent="{Binding IsTrialPage, Mode=OneWay}"
-                                     AutomationProperties.Name="Guided trial" />
+                                     AutomationProperties.Name="Trial" />
                     <views:NavButton Content="Apps using GPU"
                                      Style="{StaticResource NavButtonStyle}"
                                      Command="{Binding OpenGpuUsersCommand}"
                                      IsCurrent="{Binding IsGpuUsersPage, Mode=OneWay}"
                                      Visibility="{Binding ShowGpuUsersAndReadinessActions, Converter={StaticResource BoolToVis}}"
                                      AutomationProperties.Name="Apps using GPU" />
+                    <views:NavButton Content="Wakes"
+                                     Style="{StaticResource NavButtonStyle}"
+                                     Command="{Binding OpenWakesCommand}"
+                                     IsCurrent="{Binding IsWakesPage, Mode=OneWay}"
+                                     AutomationProperties.Name="Wakes" />
                     <views:NavButton Content="Help"
                                      Style="{StaticResource NavButtonStyle}"
                                      Command="{Binding OpenHelpCommand}"
@@ -169,16 +174,16 @@
                             <TextBlock Text="{Binding AlertBanner.Detail}"
                                        Tag="{Binding AlertBanner.Badge}"
                                        Style="{StaticResource SemanticTextStyle}"
-                                       FontSize="13"
-                                       LineHeight="19"
+                                       FontSize="14"
+                                       LineHeight="20"
                                        TextWrapping="Wrap"
                                        Margin="23,6,0,0" />
                             <TextBlock Text="{Binding AlertBanner.NextStep}"
                                        Tag="{Binding AlertBanner.Badge}"
                                        Style="{StaticResource SemanticTextStyle}"
-                                       FontSize="13"
+                                       FontSize="14"
                                        FontWeight="SemiBold"
-                                       LineHeight="19"
+                                       LineHeight="20"
                                        TextWrapping="Wrap"
                                        Margin="23,6,0,0" />
                         </StackPanel>
@@ -193,6 +198,9 @@
                 <views:GpuUsersView Grid.Row="1"
                                     DataContext="{Binding GpuUsers}"
                                     Visibility="{Binding DataContext.IsGpuUsersPage, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
+                <views:WakesView Grid.Row="1"
+                                 DataContext="{Binding Wakes}"
+                                 Visibility="{Binding DataContext.IsWakesPage, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
                 <views:HelpView Grid.Row="1"
                                 DataContext="{Binding Help}"
                                 Visibility="{Binding DataContext.IsHelpPage, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />

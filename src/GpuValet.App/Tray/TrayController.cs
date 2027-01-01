@@ -124,6 +124,15 @@ internal sealed class TrayController : IDisposable
         _notifyIcon.ShowBalloonTip(10000, notice.Message.Title, $"{notice.Message.Detail} {notice.Message.NextStep}", icon);
     }
 
+    /// <summary>The window was closed, and the app is still there.</summary>
+    public void ExplainHiding()
+    {
+        if (_disposed) return;
+        _lastNotice = null;
+        _notifyIcon.ShowBalloonTip(10000, "GPU Valet is still running",
+            "You find it in the notification area. To quit, right-click its icon there and choose Exit.", ToolTipIcon.Info);
+    }
+
     private void OnSystemPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
     {
         RefreshOnUiThread();

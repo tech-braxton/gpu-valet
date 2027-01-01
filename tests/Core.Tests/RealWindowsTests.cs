@@ -172,4 +172,35 @@ public class RealWindowsTests
         Assert.IsFalse(clean.Contains(Environment.MachineName) || clean.Contains(Environment.UserName));
     }
 
+
+    /// <summary>Without administrator rights, Windows hides the addresses. That may not lead to a wrong name.</summary>
+    [TestMethod]
+    public void AnUnknownPlaceInWindowsGetsNoName()
+    {
+        CollectionAssert.AreEqual(new[] { "?", "program" }, KernelModules.Describe(new[] { 0xffff800000000001, 0x7ff600001000ul }).ToList());
+    }
+
+    /// <summary>Needs administrator rights, and would take the place of an installed service. So only on GitHub, whose machines have both.</summary>
+    [TestMethod]
+    public void HearsWindowsPowerEvents()
+    {
+        if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true") Assert.Inconclusive("Runs on GitHub only");
+        var seen = new System.Collections.Concurrent.ConcurrentQueue<PowerEvent>();
+        var trace = new PowerTrace();
+        for (var round = 0; round < 2; round++)      // it can be started again
+        {
+            trace.Start(seen.Enqueue);
+            Assert.IsTrue(trace.IsRunning);
+            Assert.IsTrue(trace.HasStacks);
+            using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Native.System32("hostname.exe")) { UseShellExecute = false, CreateNoWindow = true })!;
+            p.WaitForExit();
+            using var me = System.Diagnostics.Process.GetCurrentProcess();
+            bool Heard() => seen.Any(e => e.Kind == PowerEventKind.ProcessStart && e.Pid == p.Id && e.ParentPid == me.Id && WakeTracker.Clean(e.Name).Equals("hostname", StringComparison.OrdinalIgnoreCase));
+            for (var i = 0; i < 40 && !Heard(); i++) { trace.Flush(); System.Threading.Thread.Sleep(250); }
+            Assert.IsTrue(Heard(), string.Join(", ", seen.GroupBy(e => e.Kind).Select(g => $"{g.Key} {g.Count()}")));
+            Assert.IsTrue(seen.Any(e => e.Kind == PowerEventKind.Device && e.Name != ""), "the devices that are there already");
+            trace.Stop();
+            Assert.IsFalse(trace.IsRunning);
+        }
+    }
 }

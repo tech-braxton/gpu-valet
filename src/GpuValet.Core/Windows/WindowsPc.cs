@@ -248,7 +248,7 @@ internal class WindowsPc : IPc
             var rate = all.Sum(b => b.Rate ?? 0);
             return new BatteryReading
             {
-                OnCharger = all.Any(b => b.OnCharger), Energy = all.Sum(b => b.Energy!.Value), Percent = power.BatteryPercent,
+                OnCharger = all.Any(b => b.OnCharger), Percent = power.BatteryPercent,
                 Watts = rate is > 0 and < 1_000_000 ? rate / 1000 : null,
             };
         }

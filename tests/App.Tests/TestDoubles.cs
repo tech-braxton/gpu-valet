@@ -21,6 +21,7 @@ internal sealed class StubServiceClient : IServiceClient
     public Readiness NextReadiness { get; set; } = new(FirmwareHint.LooksSupported, Array.Empty<ReadinessItem>());
     public GpuUsers NextGpuUsers { get; set; } = new(false, Array.Empty<GpuUser>());
     public Diagnostics NextDiagnostics { get; set; } = new(new[] { new KeyValuePair<string, string>("Summary", "OK") });
+    public WakeReport NextWakes { get; set; } = new() { Watching = true, Since = new DateTime(2026, 12, 28, 8, 0, 0, DateTimeKind.Utc) };
 
     public event Action<ServiceConnectionState>? ConnectionStateChanged;
     public event Action<Status>? StatusReceived;
@@ -53,6 +54,7 @@ internal sealed class StubServiceClient : IServiceClient
             Command.GetReadiness => Task.FromResult(new CommandReply(Refusal.None, NextReadiness.ToFields())),
             Command.GetGpuUsers => Task.FromResult(new CommandReply(Refusal.None, NextGpuUsers.ToFields())),
             Command.GetDiagnostics => Task.FromResult(new CommandReply(Refusal.None, NextDiagnostics.ToFields())),
+            Command.GetWakes => Task.FromResult(new CommandReply(Refusal.None, NextWakes.ToFields())),
             _ => Task.FromResult(new CommandReply(Refusal.None)),
         };
     }
@@ -89,6 +91,15 @@ internal sealed class StubServiceClient : IServiceClient
         var r = await SendAsync(Command.GetDiagnostics, null, cancel);
         return r.Ok && r.Data != null ? (Refusal.None, Diagnostics.From(r.Data)) : (r.Refusal, null);
     }
+
+    public async Task<(Refusal Refusal, WakeReport? Value)> GetWakesAsync(CancellationToken cancel = default)
+    {
+        var r = await SendAsync(Command.GetWakes, null, cancel);
+        return r.Ok && r.Data != null ? (Refusal.None, WakeReport.From(r.Data)) : (r.Refusal, null);
+    }
+
+    public async Task<Refusal> ResetWakesAsync(CancellationToken cancel = default) =>
+        (await SendAsync(Command.ResetWakes, null, cancel)).Refusal;
 
     public async Task<Refusal> StartTrialAsync(int consentVersion, CancellationToken cancel = default) =>
         (await SendAsync(Command.StartTrial, consentVersion, cancel)).Refusal;
@@ -161,6 +172,8 @@ internal sealed class StubExternalLauncher : IExternalLauncher
 
     public void OpenUrl(string url) => OpenedUrls.Add(url);
     public void OpenStartupSettings() => StartupSettingsOpens++;
+    public int Restarts { get; private set; }
+    public void RestartWindows() => Restarts++;
 }
 
 internal static class StaRunner

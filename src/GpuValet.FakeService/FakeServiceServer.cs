@@ -57,10 +57,10 @@ public sealed class FakeServiceServer : IDisposable
         }
     }
 
-    /// <summary>Pushes a battery/status event to subscribed clients unless the service is currently measuring a trial.</summary>
+    /// <summary>Pushes a battery/status event to subscribed clients unless the service is checking the parked GPU in a trial.</summary>
     public void PushBatteryTick(double? watts, bool? onCharger = null, int? batteryPercent = null)
     {
-        var suppressBroadcast = _controller.IsMeasuringTrial();
+        var suppressBroadcast = _controller.IsCheckingTrial();
         _controller.UpdateStatus(s =>
         {
             if (onCharger.HasValue) s.OnCharger = onCharger.Value;

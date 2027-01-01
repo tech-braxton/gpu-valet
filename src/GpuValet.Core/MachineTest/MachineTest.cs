@@ -65,9 +65,6 @@ internal sealed class TestPc : WindowsPc
     private const double OriginalWatts = 16, ParkedWatts = 6;
     private readonly string _folder;
     private readonly IDevices _devices;
-    private readonly Stopwatch _clock = Stopwatch.StartNew();
-    private readonly object _gate = new();
-    private double _energy = 60000, _last;
     public TestPc(string dataFolder, IDevices devices, ILog log) : base(log) => (_folder, _devices) = (Guard.Folder(dataFolder), devices);
 
     private bool Has(string file) => File.Exists(Path.Combine(_folder, file));
@@ -81,21 +78,11 @@ internal sealed class TestPc : WindowsPc
     public override bool NeedsNvidiaDriver => false;
     public override bool TaskManagerRunning() => false;
 
-    /// <summary>
-    /// A dummy never sleeps with its original driver, so the trial compares as on a laptop where something keeps the GPU awake:
-    /// parking has to save clearly. A new report each time somebody asks.
-    /// </summary>
-    public override BatteryReading Battery()
+    public override BatteryReading Battery() => new()
     {
-        var watts = _devices.NvidiaDevices().Select(_devices.Read).Any(d => d is { RunsParkedDriver: true }) ? ParkedWatts : OriginalWatts;
-        lock (_gate)
-        {
-            var now = _clock.Elapsed.TotalSeconds;
-            _energy -= watts * (now - _last) / 3.6;
-            _last = now;
-            return new() { OnCharger = false, Percent = 80, Energy = _energy, Watts = watts };
-        }
-    }
+        OnCharger = false, Percent = 80,
+        Watts = _devices.NvidiaDevices().Select(_devices.Read).Any(d => d is { RunsParkedDriver: true }) ? ParkedWatts : OriginalWatts,
+    };
     public override IReadOnlyList<GpuUser> GpuUsers() => Array.Empty<GpuUser>();
     public override IGpuWaker WakeGpu() => new Waker();
 

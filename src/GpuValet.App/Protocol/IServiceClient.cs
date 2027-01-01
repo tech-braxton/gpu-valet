@@ -39,6 +39,8 @@ public interface IServiceClient : IDisposable
     Task<(Refusal Refusal, Readiness? Value)> GetReadinessAsync(CancellationToken cancel = default);
     Task<(Refusal Refusal, GpuUsers? Value)> GetGpuUsersAsync(CancellationToken cancel = default);
     Task<(Refusal Refusal, Diagnostics? Value)> GetDiagnosticsAsync(CancellationToken cancel = default);
+    Task<(Refusal Refusal, WakeReport? Value)> GetWakesAsync(CancellationToken cancel = default);
+    Task<Refusal> ResetWakesAsync(CancellationToken cancel = default);
     Task<Refusal> StartTrialAsync(int consentVersion, CancellationToken cancel = default);
     Task<Refusal> CancelTrialAsync(CancellationToken cancel = default);
     Task<Refusal> ParkAsync(CancellationToken cancel = default);

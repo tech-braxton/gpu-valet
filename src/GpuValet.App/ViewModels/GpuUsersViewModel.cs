@@ -26,15 +26,21 @@ public sealed class GpuUserItemViewModel : ObservableObject
     public GpuUser User { get; }
     public ProcessTarget Target { get; }
     public int ProcessId => User.ProcessId;
-    public string Name => User.Name;
+    /// <summary>As the program calls itself. Several can have the same name, so the process is named below it.</summary>
+    public string Name => Target.FriendlyName ?? User.Name;
+    public string? ProgramPath => Target.ProgramPath;
     public bool IsSystem => User.System;
     public bool CanSelect => !User.System && Target.CanCloseInCurrentSession;
 
     public string KindLabel => User.System
         ? "Windows system process (cannot be closed here)"
         : Target.CanCloseInCurrentSession
-            ? "App"
-            : "Runs as administrator or under another account (cannot be closed here)";
+            ? $"{User.Name}, process {User.ProcessId}"
+            : $"{User.Name}, process {User.ProcessId}. Runs as administrator or under another account (cannot be closed here)";
+
+    private bool _isShown = true;
+    /// <summary>Windows' own programs are folded away at first.</summary>
+    public bool IsShown { get => _isShown; internal set => SetProperty(ref _isShown, value); }
 
     public bool IsSelected
     {
@@ -64,9 +70,14 @@ public sealed class GpuUsersViewModel : ObservableObject
     private string _statusMessage = "Select Refresh to check which apps are using your NVIDIA GPU.";
     private string _forceWarningText = string.Empty;
     private CopyMessage? _errorBanner;
+    private readonly Func<Task>? _goOn;
+    private string? _next;
+    private bool _showSystem;
 
-    public GpuUsersViewModel(IServiceClient client, IProcessCloser processCloser)
+    /// <param name="goOn">What comes once no app is in the way any more.</param>
+    public GpuUsersViewModel(IServiceClient client, IProcessCloser processCloser, Func<Task>? goOn = null)
     {
+        _goOn = goOn;
         _client = client ?? throw new ArgumentNullException(nameof(client));
         _processCloser = processCloser ?? throw new ArgumentNullException(nameof(processCloser));
 
@@ -74,6 +85,12 @@ public sealed class GpuUsersViewModel : ObservableObject
         RefreshCommand = new AsyncRelayCommand(RefreshAsync, () => _isConnected && !_isLoading && !_isClosing);
         CloseSelectedCommand = new AsyncRelayCommand(CloseSelectedNormallyAsync, () => HasSelectedUsers && !_isClosing && !NeedsForceConfirmation);
         ForceCloseCommand = new AsyncRelayCommand(ForceClosePendingAsync, () => NeedsForceConfirmation && !_isClosing);
+        GoOnCommand = new AsyncRelayCommand(() => _goOn?.Invoke() ?? Task.CompletedTask, () => CanGoOn);
+        ToggleSystemCommand = new RelayCommand(() =>
+        {
+            _showSystem = !_showSystem;
+            RaiseListChanged();
+        });
         CancelForceCloseCommand = new RelayCommand(ClearForceConfirmation, () => NeedsForceConfirmation && !_isClosing);
     }
 
@@ -88,6 +105,39 @@ public sealed class GpuUsersViewModel : ObservableObject
     public AsyncRelayCommand CloseSelectedCommand { get; }
     public AsyncRelayCommand ForceCloseCommand { get; }
     public RelayCommand CancelForceCloseCommand { get; }
+    public AsyncRelayCommand GoOnCommand { get; }
+    public RelayCommand ToggleSystemCommand { get; }
+
+    /// <summary>The button that leads on, or null if the GPU is in no state for it.</summary>
+    internal void SetNext(string? label)
+    {
+        if (_next == label) return;
+        _next = label;
+        RaiseListChanged();
+    }
+
+    public string NextLabel => _next ?? string.Empty;
+    public bool CanGoOn => _next != null && HasLoaded && !HasAppsInTheWay && !IsLoading && !IsClosing && !HasErrorBanner;
+    public bool ShowCloseSelected => Users.Any(u => u.CanSelect);
+
+    private int SystemCount => Users.Count(u => u.IsSystem);
+    public bool HasSystemUsers => SystemCount > 0;
+    public string SystemUsersText => SystemCount == 1
+        ? "1 Windows process uses the GPU too. It does not stop parking."
+        : $"{SystemCount} Windows processes use the GPU too. They do not stop parking.";
+    public string ToggleSystemLabel => _showSystem ? "Hide" : "Show";
+
+    private void RaiseListChanged()
+    {
+        foreach (var user in Users) user.IsShown = !user.IsSystem || _showSystem;
+        OnPropertyChanged(nameof(NextLabel));
+        OnPropertyChanged(nameof(CanGoOn));
+        OnPropertyChanged(nameof(ShowCloseSelected));
+        OnPropertyChanged(nameof(HasSystemUsers));
+        OnPropertyChanged(nameof(SystemUsersText));
+        OnPropertyChanged(nameof(ToggleSystemLabel));
+        GoOnCommand.RaiseCanExecuteChanged();
+    }
 
     public bool IsLoading
     {
@@ -188,7 +238,7 @@ public sealed class GpuUsersViewModel : ObservableObject
         }
         else if (Users.All(u => u.IsSystem))
         {
-            StatusMessage = "Only Windows system processes are listed. Windows manages these automatically.";
+            StatusMessage = "No apps are using the NVIDIA GPU, only Windows itself. That does not stop parking.";
         }
         else if (Users.All(u => !u.CanSelect))
         {
@@ -209,16 +259,13 @@ public sealed class GpuUsersViewModel : ObservableObject
         if (!_isConnected) return;
         IsLoading = true;
         ErrorBanner = null;
+        StatusMessage = "Checking which apps use the NVIDIA GPU...";
         try
         {
             var (refusal, users) = await _client.GetGpuUsersAsync();
             if (refusal != Refusal.None)
             {
-                // An older answer would look like a new one.
-                ClearForceConfirmation();
-                Users.Clear();
-                GpuAsleep = false;
-                StatusMessage = "GPU Valet could not check which apps use the NVIDIA GPU. Select Refresh to try again.";
+                ForgetList();
                 ErrorBanner = AppCopy.ForRefusal(refusal);
             }
             else if (users != null)
@@ -228,16 +275,28 @@ public sealed class GpuUsersViewModel : ObservableObject
         }
         catch (TimeoutException)
         {
+            ForgetList();
             ErrorBanner = AppCopy.ForCommandTimeout("Checking apps using the GPU");
         }
         catch
         {
+            ForgetList();
             ErrorBanner = AppCopy.ForDisconnected(connecting: false);
         }
         finally
         {
             IsLoading = false;
         }
+    }
+
+    /// <summary>An older answer would look like a new one.</summary>
+    private void ForgetList()
+    {
+        ClearForceConfirmation();
+        Users.Clear();
+        GpuAsleep = false;
+        HasLoaded = false;
+        StatusMessage = "GPU Valet could not check which apps use the NVIDIA GPU. Select Refresh to try again.";
     }
 
     public async Task CloseSelectedNormallyAsync()
@@ -352,6 +411,17 @@ public sealed class GpuUsersViewModel : ObservableObject
 
     private const string KeptOpenMessage = "The apps you unticked stay open.";
 
+    /// <summary>Names the apps that it closes, which need not be all that are ticked. A button cannot hold a long list.</summary>
+    public string ForceCloseLabel
+    {
+        get
+        {
+            var names = _pendingForceItems.Select(i => i.Name).Distinct().ToList();
+            var label = $"Force close {string.Join(" and ", names)}";
+            return names.Count is 1 or 2 && label.Length <= 30 ? label : names.Count == 1 ? "Force close this app" : $"Force close {_pendingForceItems.Count} apps";
+        }
+    }
+
     private void UpdateForceWarning()
     {
         var names = string.Join(", ", _pendingForceItems.Select(i => i.Name));
@@ -382,6 +452,8 @@ public sealed class GpuUsersViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(HasSelectedUsers));
         OnPropertyChanged(nameof(NeedsForceConfirmation));
+        OnPropertyChanged(nameof(ForceCloseLabel));
+        RaiseListChanged();
         RefreshCommand.RaiseCanExecuteChanged();
         CloseSelectedCommand.RaiseCanExecuteChanged();
         ForceCloseCommand.RaiseCanExecuteChanged();

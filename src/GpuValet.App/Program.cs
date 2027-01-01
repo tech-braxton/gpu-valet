@@ -83,6 +83,7 @@ internal static class Program
         var processCloser = new Win32ProcessCloser();
         var launcher = new ShellExternalLauncher();
 
+        MainWindow? owner = null;
         using var viewModel = new MainViewModel(
             client,
             screenAwake,
@@ -95,10 +96,11 @@ internal static class Program
                 if (dispatcher.CheckAccess()) action();
                 else dispatcher.BeginInvoke(action);
             },
-            appVersion: appVersion);
+            appVersion: appVersion,
+            confirm: question => DialogHelper.ShowMessage(owner, question, Names.Product, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes);
 
         var window = new MainWindow(viewModel, hasTrayIcon: true);
-        app.MainWindow = window;
+        app.MainWindow = owner = window;
 
         var cleanExitCompleted = 0;
 
@@ -134,6 +136,9 @@ internal static class Program
             requestUserExit: () => app.Dispatcher.BeginInvoke(new Action(RequestUserExit)),
             isWindowInFront: () => window.IsVisible && window.IsActive && window.WindowState != WindowState.Minimized);
 
+        var firstTime = new FirstTime();
+        window.HiddenToTray += () => { if (firstTime.Is("HidingExplained")) tray.ExplainHiding(); };
+
         // Wire exit and activation handlers BEFORE creating Names.AppExitEvent so no startup signal is missed.
         // If a modal MessageBox or file dialog blocks the UI thread, the watchdog exits the process within ~1.5s.
         instance.ExitRequested += () =>
@@ -153,15 +158,21 @@ internal static class Program
         instance.ActivateRequested += () => app.Dispatcher.BeginInvoke(new Action(window.BringToFront));
         instance.StartWatchingSignals();
 
-        // The service does not say how the time goes by. Every 10 seconds is enough, and hardly uses the battery that a trial measures.
+        // The service does not say how the time goes by. Every 10 seconds is enough, and hardly uses the battery.
         var countdown = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
         countdown.Tick += (_, _) => viewModel.RefreshTimeLeft();
-        viewModel.StateRefreshed += () => countdown.IsEnabled = viewModel.HasActiveOperation;
+        // It also notices when a lost connection has lasted too long.
+        viewModel.StateRefreshed += () => countdown.IsEnabled = viewModel.HasActiveOperation || !viewModel.IsConnected;
+        countdown.IsEnabled = true;
 
         // Off during a trial, and nothing is asked while nobody can see the answer.
         var lookAgain = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(MainViewModel.LookAgainSeconds) };
         lookAgain.Tick += (_, _) => { if (window.IsVisible && window.WindowState != WindowState.Minimized) _ = viewModel.LookAgainAsync(); };
         viewModel.StateRefreshed += () => lookAgain.IsEnabled = viewModel.CanCheckReadiness;
+        // While the wakes are shown. The service has them in its memory, so this costs next to nothing.
+        var wakes = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
+        wakes.Tick += (_, _) => { if (window.IsVisible && window.WindowState != WindowState.Minimized) _ = viewModel.LookAtWakesAsync(); };
+        viewModel.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MainViewModel.ActivePage)) wakes.IsEnabled = viewModel.IsWakesPage; };
         window.Activated += (_, _) => _ = viewModel.LookAgainAsync(userCameBack: true);
 
         viewModel.Start();

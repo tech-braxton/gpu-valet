@@ -7,7 +7,7 @@ namespace GpuValet.App.Theming;
 
 /// <summary>
 /// Provides subtle, one-shot UI transitions strictly when state changes.
-/// Automatically disables all motion while a trial is measuring or when Windows animations are turned off.
+/// Automatically disables all motion while a trial checks the parked GPU or when Windows animations are turned off.
 /// </summary>
 public static class MotionHelper
 {

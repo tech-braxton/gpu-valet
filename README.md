@@ -18,7 +18,8 @@ A laptop with two GPUs should turn its NVIDIA GPU off when nothing needs it. Oft
 pays for that. GPU Valet swaps NVIDIA's driver for a tiny one that does nothing except let Windows cut the GPU's power. Apps
 cannot wake it until you bring it back, which takes a few seconds and normally no restart.
 
-If your GPU already sleeps well, parking saves little or nothing. The app measures this on your laptop and shows the numbers.
+If your GPU already sleeps well, parking saves little or nothing. The app counts how often your GPU wakes up, normally and parked,
+and what wakes it, so you can [see for yourself](docs/user/wakes.md).
 
 ## How it works
 
@@ -53,11 +54,11 @@ The GPU stays parked through sleep and normal restarts. A USB-C port that is wir
 The service starts NVIDIA's driver on the GPU again, removes the parked driver from Windows, and checks that every device really
 runs its original driver. Only then does it delete the saved state. This is safe to repeat, and it also works if the saved state is lost.
 
-### What the trial measures
+### What the trial checks
 
-The trial measures battery power with the normal driver, parks the GPU, measures again, and brings the GPU back. The answer is
-*Works*, *Does not work* or *Unclear*, and only *Works* unlocks parking. The exact limits are in the
-[specification](docs/SPEC.md#trial-result).
+The trial turns the GPU on by calling NVIDIA's own `nvidia-smi`, parks the GPU, and waits until Windows reports it and its slot off. Then it
+makes the same call several times: the parked GPU has to stay off. At the end it brings the GPU back. The answer is *Works*, *Does not work* or
+*Unclear*, and only *Works* unlocks parking. The exact limits are in the [specification](docs/SPEC.md#trial-result).
 
 ### Why it makes a certificate
 
@@ -67,7 +68,7 @@ for a few seconds during each switch. You can [check that nothing is left](#chec
 
 ## How it stays safe
 
-- **A trial comes first.** In about 8 minutes on battery it checks that parking works on your laptop, and it always brings the GPU
+- **A trial comes first.** In about 3 minutes it checks that parking works on your laptop, and it always brings the GPU
   back. Without a trial that passed, you cannot park.
 - **There is always a way back.** After a crash or a forced power-off, the GPU comes back by itself at the next start. Updating or
   removing GPU Valet brings it back first.

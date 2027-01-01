@@ -1,6 +1,7 @@
 <UserControl x:Class="GpuValet.App.Views.OverviewView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:copy="clr-namespace:GpuValet.App.Copy"
              xmlns:views="clr-namespace:GpuValet.App.Views"
              AutomationProperties.Name="Overview">
     <StackPanel>
@@ -62,7 +63,7 @@
                                         Visibility="{Binding ShowUpdateFinishedBanner, Converter={StaticResource BoolToVis}}">
                                     <TextBlock Text="Update complete"
                                                Foreground="{DynamicResource BadgeNormalFgBrush}"
-                                               FontSize="11"
+                                               FontSize="12"
                                                FontWeight="SemiBold" />
                                 </Border>
                             </WrapPanel>
@@ -132,29 +133,29 @@
                                 <TextBlock views:Announcer.Text="{Binding FirstBlockerTitle}"
                                            Tag="{Binding FirstBlocker.Badge}"
                                            Style="{StaticResource SemanticTextStyle}"
-                                           FontSize="13.5"
+                                           FontSize="14"
                                            FontWeight="SemiBold"
                                            TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding FirstBlocker.Detail}"
                                            Tag="{Binding FirstBlocker.Badge}"
                                            Style="{StaticResource SemanticTextStyle}"
-                                           FontSize="13"
-                                           LineHeight="19"
+                                           FontSize="14"
+                                           LineHeight="20"
                                            TextWrapping="Wrap"
                                            Margin="0,3,0,0" />
                                 <TextBlock Text="{Binding FirstBlocker.NextStep}"
                                            Tag="{Binding FirstBlocker.Badge}"
                                            Style="{StaticResource SemanticTextStyle}"
-                                           FontSize="13"
+                                           FontSize="14"
                                            FontWeight="SemiBold"
-                                           LineHeight="19"
+                                           LineHeight="20"
                                            TextWrapping="Wrap"
                                            Margin="0,4,0,0" />
                                 <TextBlock Text="{Binding MoreBlockersText}"
                                            Tag="{Binding FirstBlocker.Badge}"
                                            Style="{StaticResource SemanticTextStyle}"
-                                           FontSize="13"
-                                           LineHeight="19"
+                                           FontSize="14"
+                                           LineHeight="20"
                                            TextWrapping="Wrap"
                                            Margin="0,4,0,0"
                                            Visibility="{Binding MoreBlockersText, Converter={StaticResource StringNotEmptyToVis}}" />
@@ -177,6 +178,12 @@
                             AutomationProperties.Name="{Binding PrimaryActionLabel}"
                             AutomationProperties.HelpText="{Binding FirstBlockerTitle}" />
 
+                    <TextBlock Text="{x:Static copy:AppCopy.SaveWorkFirst}"
+                               Style="{StaticResource CaptionTextStyle}"
+                               Margin="0,8,0,0"
+                               Visibility="{Binding ShowSaveWorkFirst, Converter={StaticResource BoolToVis}}" />
+
+                    <!-- At most two beside the main button, and only those that can help in this state -->
                     <WrapPanel Margin="0,10,0,-8" Orientation="Horizontal">
                         <Button Content="Bring back GPU"
                                 Style="{StaticResource SecondaryButtonStyle}"
@@ -190,24 +197,63 @@
                                 Visibility="{Binding ShowDriverPageAsSecondary, Converter={StaticResource BoolToVis}}"
                                 Margin="0,0,8,8"
                                 AutomationProperties.Name="Get the NVIDIA driver" />
-                        <Button Content="Pause for NVIDIA update"
+                        <Button Content="Restart Windows..."
                                 Style="{StaticResource SecondaryButtonStyle}"
-                                Command="{Binding PauseForUpdateCommand}"
-                                Visibility="{Binding CanPauseForUpdate, Converter={StaticResource BoolToVis}}"
+                                Command="{Binding RestartWindowsCommand}"
+                                Visibility="{Binding ShowRestartAsSecondary, Converter={StaticResource BoolToVis}}"
                                 Margin="0,0,8,8"
-                                AutomationProperties.Name="Pause for NVIDIA update" />
+                                AutomationProperties.Name="Restart Windows..." />
+                        <Button Content="Open recovery steps"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Command="{Binding OpenHelpCommand}"
+                                Visibility="{Binding ShowRecoveryStepsAsSecondary, Converter={StaticResource BoolToVis}}"
+                                Margin="0,0,8,8"
+                                AutomationProperties.Name="Open recovery steps in Help" />
                         <Button Content="Apps using GPU"
                                 Style="{StaticResource SecondaryButtonStyle}"
                                 Command="{Binding OpenGpuUsersCommand}"
-                                Visibility="{Binding ShowGpuUsersAndReadinessActions, Converter={StaticResource BoolToVis}}"
+                                Visibility="{Binding ShowAppsButton, Converter={StaticResource BoolToVis}}"
                                 Margin="0,0,8,8"
                                 AutomationProperties.Name="Apps using GPU" />
+                        <Button Content="Updating the NVIDIA driver?"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Command="{Binding ToggleUpdateHelpCommand}"
+                                Visibility="{Binding CanOfferUpdateHelp, Converter={StaticResource BoolToVis}}"
+                                Margin="0,0,8,8"
+                                AutomationProperties.Name="Updating the NVIDIA driver?" />
                         <Button Content="Check readiness"
                                 Style="{StaticResource SecondaryButtonStyle}"
                                 Command="{Binding CheckReadinessCommand}"
-                                Visibility="{Binding ShowGpuUsersAndReadinessActions, Converter={StaticResource BoolToVis}}"
+                                Visibility="{Binding ShowCheckReadiness, Converter={StaticResource BoolToVis}}"
                                 Margin="0,0,8,8"
                                 AutomationProperties.Name="Check readiness" />
+                    </WrapPanel>
+
+                    <!-- Says what it does before it does it -->
+                    <Border Style="{StaticResource SubtlePanelStyle}"
+                            Margin="0,14,0,0"
+                            Visibility="{Binding IsUpdateHelpOpen, Converter={StaticResource BoolToVis}}">
+                        <StackPanel>
+                            <TextBlock Text="Before you install a new NVIDIA driver, pause GPU Valet. It makes sure that the GPU is active, waits for the installer, and offers to park again once the new driver works."
+                                       Style="{StaticResource BodyTextStyle}" />
+                            <Button Content="{Binding PauseActionLabel}"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    Command="{Binding PauseForUpdateCommand}"
+                                    HorizontalAlignment="Left"
+                                    Margin="0,10,0,0"
+                                    AutomationProperties.Name="{Binding PauseActionLabel}" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- The result of a check, also if nothing changed. The time is not spoken: it changes by itself. -->
+                    <WrapPanel Margin="0,12,0,0"
+                               Visibility="{Binding ReadinessNote, Converter={StaticResource StringNotEmptyToVis}}">
+                        <TextBlock views:Announcer.Text="{Binding ReadinessNote}"
+                                   Style="{StaticResource CaptionTextStyle}"
+                                   FontWeight="SemiBold"
+                                   Margin="0,0,5,0" />
+                        <TextBlock Text="{Binding ReadinessTime}"
+                                   Style="{StaticResource CaptionTextStyle}" />
                     </WrapPanel>
                 </StackPanel>
             </StackPanel>
@@ -258,7 +304,7 @@
                                                 <TextBlock Text="{Binding SeverityLabel}"
                                                            Tag="{Binding Badge}"
                                                            Style="{StaticResource SemanticTextStyle}"
-                                                           FontSize="11"
+                                                           FontSize="12"
                                                            FontWeight="SemiBold" />
                                             </StackPanel>
                                         </Border>
@@ -334,7 +380,39 @@
                         </StackPanel>
                     </Border>
                 </Grid>
+
             </StackPanel>
+        </Border>
+
+        <!-- For people who know GPUs. Closed until somebody asks. -->
+        <Button Content="{Binding DetailsLabel}"
+                Style="{StaticResource SecondaryButtonStyle}"
+                Command="{Binding ToggleDetailsCommand}"
+                IsEnabled="{Binding IsConnected}"
+                HorizontalAlignment="Left"
+                Margin="0,0,0,14"
+                AutomationProperties.Name="{Binding DetailsLabel}" />
+        <Border Style="{StaticResource CardBorderStyle}"
+                Visibility="{Binding AreDetailsOpen, Converter={StaticResource BoolToVis}}">
+            <ItemsControl ItemsSource="{Binding Details}"
+                          AutomationProperties.Name="Details">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="2*" />
+                                <ColumnDefinition Width="3*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="{Binding Label}"
+                                       Style="{StaticResource MutedTextStyle}"
+                                       Margin="0,0,12,0" />
+                            <TextBlock Grid.Column="1"
+                                       Text="{Binding Value}"
+                                       Style="{StaticResource BodyTextStyle}" />
+                        </Grid>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
         </Border>
     </StackPanel>
 </UserControl>

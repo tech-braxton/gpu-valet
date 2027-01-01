@@ -43,6 +43,29 @@ public sealed class OneBasedIndexConverter : IValueConverter
         Binding.DoNothing;
 }
 
+/// <summary>The icon of a program, from its path. Null if it has none or cannot be read.</summary>
+public sealed class ProgramIconConverter : IValueConverter
+{
+    public object? Convert(object value, Type targetType, object parameter, CultureInfo culture)
+    {
+        if (value is not string { Length: > 0 } path) return null;
+        try
+        {
+            using var icon = System.Drawing.Icon.ExtractAssociatedIcon(path);
+            if (icon == null) return null;
+            var image = System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(icon.Handle, Int32Rect.Empty, System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions());
+            image.Freeze();
+            return image;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
+}
+
 /// <summary>
 /// Maps each StatusBadgeKind to a crisp, distinct, pure-fill geometric Path Geometry on a 16x16 grid
 /// so no state is ever conveyed by colour alone and stroke/fill never collide.

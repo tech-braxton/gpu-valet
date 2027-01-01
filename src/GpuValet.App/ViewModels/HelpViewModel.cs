@@ -46,13 +46,17 @@ public sealed class HelpViewModel : ObservableObject
     public RelayCommand OpenStartupSettingsCommand { get; }
     public string AppVersion => string.IsNullOrWhiteSpace(_appVersion) ? "0.1.0" : _appVersion;
 
+    /// <summary>The report is the third card of the page, so the page has to go there.</summary>
+    public event Action? ReportRequested;
+    internal void AskToShowReport() => ReportRequested?.Invoke();
+
     public string RecoveryCommandText { get; } = BuildRecoveryCommand();
 
     public string[] RecoverySteps { get; } =
     {
         "1. If the laptop froze, hold the power button for 10 seconds, then turn it back on. GPU Valet brings the GPU back automatically. That usually takes 2 minutes, and sometimes longer.",
-        "2. If Windows is running and the GPU did not come back, select Bring back GPU in GPU Valet.",
-        $"3. If the GPU Valet service is stopped or unreachable, open Terminal (Admin) and run: {BuildRecoveryCommand()}",
+        "2. If Windows is running and the GPU did not come back, select Bring back GPU. The button is below whenever it can help.",
+        $"3. If the GPU Valet service is stopped or unreachable, right-click the Start button, choose Terminal (Admin) and approve. Paste this and press Enter:\n{BuildRecoveryCommand()}",
         "4. If prompted to restart, choose Restart (not Shut down), then run that command once more to confirm the original NVIDIA driver is active.",
     };
 

@@ -50,7 +50,9 @@ internal sealed class FakeWindows : IDevices, IDrivers, IPc, IClock, IStateFile,
     public string? StuckIn;
     public int Percent = 70;
     public string Bios = "1.0";
-    public double NormalWatts = 6, ParkedWatts = 5, ReportEvery = 15, SmiSeconds = 0.3;
+    public double SmiSeconds = 0.3;
+    /// <summary>A direct call wakes the parked GPU too, as if parking did nothing.</summary>
+    public bool CallsWakeParked;
     public Action? OnBattery;
     public SigningRoute TheRoute = SigningRoute.LocalCertificate;
     public List<GpuUser> Users = new();
@@ -94,7 +96,7 @@ internal sealed class FakeWindows : IDevices, IDrivers, IPc, IClock, IStateFile,
         return d;
     }
     private void Bootstrap() { Saved = Passed(); TrialText = Saved.Verdict + "|" + Saved.HardwareId + "|" + Bios; }
-    public TrialResult Passed() => new() { HardwareId = Devs[Gpu].HardwareId, Bios = Bios, Verdict = TrialVerdict.Works, NormalWatts = 6, ParkedWatts = 5, GpuName = Devs[Gpu].Name };
+    public TrialResult Passed() => new() { HardwareId = Devs[Gpu].HardwareId, Bios = Bios, Verdict = TrialVerdict.Works, TurnedOff = true, Asked = 3, Woke = 0, GpuName = Devs[Gpu].Name };
 
     public World World() => new(this, this, this, this, this, this, this, this, this, this, this);
 
@@ -151,6 +153,7 @@ internal sealed class FakeWindows : IDevices, IDrivers, IPc, IClock, IStateFile,
         if (id == Slot) return SlotUnknown ? -1 : SlotDead ? 0 : Devs.Values.Where(d => d.Parent == Slot).All(Sleeps) ? 3 : 0;
         return Devs.TryGetValue(id, out var d) && d.Present ? Sleeps(d) ? 3 : 0 : -1;
     }
+    public string TraceName(string id) => id == Slot ? "SLOT" : id == Gpu ? "GPU" : id;
     private double _wokenUntil = -1;
     /// <summary>Both drivers let the GPU sleep 2 seconds after its last use, ours only once Windows has been on for a while.</summary>
     private bool Sleeps(Dev d) => d.Running == "WUDFRd" ? Now > Math.Max(d.Since + 2, 120) : Now > _wokenUntil && !GpuBusyAwake;
@@ -256,19 +259,15 @@ internal sealed class FakeWindows : IDevices, IDrivers, IPc, IClock, IStateFile,
     public bool TaskManagerRunning() => TaskManager;
     public bool RestartPending() => RestartWanted;
     public FirmwareHint Firmware(DeviceInfo gpu, DeviceInfo? slot) => FirmwareHint.LooksSupported;
-    private double _used, _shown = 60000;
     public BatteryReading? Battery()
     {
         Alive();
         OnBattery?.Invoke();
         if (!HasBattery) return null;
-        // As on a Blade 16: the energy comes in steps of 15.6 mWh (1 mAh).
-        if (Math.Floor(Now / ReportEvery) != _reported) { _reported = Math.Floor(Now / ReportEvery); _shown = Math.Round((60000 - _used) / 15.6) * 15.6; }
-        return new BatteryReading { OnCharger = OnCharger, Percent = Percent, Energy = _shown, Watts = 6.04 };
+        return new BatteryReading { OnCharger = OnCharger, Percent = Percent, Watts = 6.04 };
     }
-    private double _reported = -1;
     public IReadOnlyList<GpuUser>? GpuUsers() { Alive(); SmiRuns++; _wokenUntil = Now + 1.5; return SmiFails ? null : Users; }
-    public IGpuWaker WakeGpu() { Step("wake"); SmiRuns++; Order.Add("wake"); if (!NoWake && !IsParked) _wokenUntil = Now + 1.5; return new Smi(this); }
+    public IGpuWaker WakeGpu() { Step("wake"); SmiRuns++; Order.Add("wake"); if (!NoWake && !IsParked) _wokenUntil = Now + 1.5; if (CallsWakeParked && IsParked) Devs[Gpu].Since = Now; return new Smi(this); }
     private sealed class Smi : IGpuWaker
     {
         private readonly FakeWindows _w;
@@ -286,7 +285,6 @@ internal sealed class FakeWindows : IDevices, IDrivers, IPc, IClock, IStateFile,
     {
         Step("wait");
         Now += seconds;
-        _used += seconds * (IsParked ? ParkedWatts : NormalWatts) / 3.6;
         OnSleep?.Invoke(this);
     }
 
@@ -318,7 +316,7 @@ internal sealed class FakeWindows : IDevices, IDrivers, IPc, IClock, IStateFile,
     TrialResult? ITrialFile.Load()
     {
         if (TrialText?.Split('|') is not { Length: >= 3 } t) return null;
-        return new TrialResult { Verdict = (TrialVerdict)Enum.Parse(typeof(TrialVerdict), t[0]), HardwareId = t[1], Bios = t[2], NoAnswerSince = t.Length > 3, GpuName = Saved?.GpuName ?? "", NormalWatts = Saved?.NormalWatts, ParkedWatts = Saved?.ParkedWatts };
+        return new TrialResult { Verdict = (TrialVerdict)Enum.Parse(typeof(TrialVerdict), t[0]), HardwareId = t[1], Bios = t[2], NoAnswerSince = t.Length > 3, GpuName = Saved?.GpuName ?? "", TurnedOff = Saved?.TurnedOff, Asked = Saved?.Asked, Woke = Saved?.Woke };
     }
     public TrialResult? Saved;
     void ITrialFile.Save(TrialResult r) { Step("trial written"); Saved = r; TrialText = r.Verdict + "|" + r.HardwareId + "|" + r.Bios + (r.NoAnswerSince ? "|since" : ""); }
@@ -368,9 +366,9 @@ internal sealed class FakeWindows : IDevices, IDrivers, IPc, IClock, IStateFile,
     }
 
     /// <summary>The service, with its operations on the calling thread: a command returns when its operation has ended.</summary>
-    public Valet Service()
+    public Valet Service(WakeTracker? wakes = null)
     {
-        var valet = new Valet(World(), this, "0.0.0-test", _ => new Diagnostics(Array.Empty<KeyValuePair<string, string>>()), work => work());
+        var valet = new Valet(World(), this, "0.0.0-test", _ => new Diagnostics(Array.Empty<KeyValuePair<string, string>>()), work => work(), wakes);
         valet.Start();
         return valet;
     }

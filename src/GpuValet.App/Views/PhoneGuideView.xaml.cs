@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using GpuValet.App.SystemIntegration;
@@ -22,20 +21,5 @@ public partial class PhoneGuideView : UserControl
         set => OpenButton.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private void OnCopyLinkClick(object sender, RoutedEventArgs e)
-    {
-        string result;
-        try
-        {
-            Clipboard.SetText(RecoveryGuide.Url);
-            result = "Link copied.";
-        }
-        catch (ExternalException)
-        {
-            result = "Windows could not copy the link, because another app is using the clipboard. Try again.";
-        }
-        CopyResult.Visibility = Visibility.Visible;
-        Announcer.SetText(CopyResult, null);      // so that a second copy is said again
-        Announcer.SetText(CopyResult, result);
-    }
+    private void OnCopyLinkClick(object sender, RoutedEventArgs e) => Announcer.Say(CopyResult, ClipboardHelper.Copy(RecoveryGuide.Url, "Link"));
 }

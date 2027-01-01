@@ -17,6 +17,19 @@ internal static class RealWorld
         return log;
     }
 
+    /// <summary>For the service only. `valetctl recover` has no use for it.</summary>
+    public static WakeTracker Wakes(DataFolder folder, ILog log)
+    {
+        using var me = System.Diagnostics.Process.GetCurrentProcess();
+        return new WakeTracker(new PowerTrace(), folder.CanUse("wakes.json") ? new WakeFile(folder.Path, log) : new NoWakeFile(), log, () => DateTime.UtcNow, NameOf, me.Id, KernelModules.Describe);
+
+        static string? NameOf(int pid)
+        {
+            try { using var p = System.Diagnostics.Process.GetProcessById(pid); return p.ProcessName; }
+            catch (Exception e) when (e is ArgumentException or InvalidOperationException) { return null; }      // it has ended
+        }
+    }
+
     /// <summary>
     /// The folder must be secured before this. A file in it that could not be made safe is not used: then the GPU is brought
     /// back without the saved state, and nothing is parked.
@@ -42,7 +55,7 @@ internal static class RealWorld
         {
             Problem = folder.Problem,
 #if MACHINE_TEST
-            Times = new TrialTimes { WaitForSleep = 3, Settle = 1, Sample = 5, Quiet = 20, Max = 60 },
+            Times = new TrialTimes { Quiet = 3, QuietWithin = 30, AfterAsking = 1 },
 #endif
         };
     }

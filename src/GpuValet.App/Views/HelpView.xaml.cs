@@ -1,6 +1,7 @@
 using System;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 using GpuValet.App.SystemIntegration;
 using GpuValet.App.Theming;
 using GpuValet.App.ViewModels;
@@ -14,20 +15,32 @@ public partial class HelpView : UserControl
     {
         Resources.MergedDictionaries.Add(new StylesDictionary());
         InitializeComponent();
+        DataContextChanged += (_, e) =>
+        {
+            if (e.OldValue is HelpViewModel old) old.ReportRequested -= ShowReport;
+            if (e.NewValue is HelpViewModel now) now.ReportRequested += ShowReport;
+        };
     }
+
+    /// <summary>After the window has shown the page, scrolled to its top and moved the focus there.</summary>
+    private void ShowReport() => Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+    {
+        ReportCard.BringIntoView();
+        ReportHeading.Focus();
+    }));
 
     private HelpViewModel? ViewModel => DataContext as HelpViewModel;
 
     private void OnCopyRecoveryCommandClick(object sender, RoutedEventArgs e)
     {
         if (ViewModel == null) return;
-        try { Clipboard.SetText(ViewModel.RecoveryCommandText); } catch { }
+        Announcer.Say(CopyCommandResult, ClipboardHelper.Copy(ViewModel.RecoveryCommandText, "Command"));
     }
 
     private void OnCopyReportClick(object sender, RoutedEventArgs e)
     {
         if (ViewModel == null) return;
-        try { Clipboard.SetText(ViewModel.ReportBody); } catch { }
+        Announcer.Say(CopyReportResult, ClipboardHelper.Copy(ViewModel.ReportBody, "Report"));
     }
 
     private void OnSaveDiagnosticsClick(object sender, RoutedEventArgs e)
