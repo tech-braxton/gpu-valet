@@ -40,7 +40,7 @@ Once no app is in the way any more, **Park GPU** is right there.
 
 ## What wakes the GPU
 
-The **Wakes** page counts how often the GPU is turned on, normally and parked, and by what. See [See what wakes your GPU](wakes.md).
+Wake tracking is off by default. Switch it on from the **Wakes** page whenever you want to record how often the GPU is turned on, normally and parked, and what woke it. See [See what wakes your GPU](wakes.md).
 
 ## Notification area icon
 

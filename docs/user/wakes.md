@@ -1,19 +1,34 @@
 # See what wakes your GPU
 
-The **Wakes** page counts how often your NVIDIA GPU is turned on, normally and while parked, and what turned it on. So you can test on your own laptop whether parking helps.
+The **Wakes** page records how often your NVIDIA GPU is turned on, normally and while parked, and what turned it on.
 
-![Wakes page comparing the normal and the parked state, with what woke the GPU](images/wakes.png)
+![Wakes page showing counts for the normal and parked states and what woke the GPU](images/wakes.png)
 
-## Compare the two states
+## Switch wake tracking on and off
 
-1. Select **Start the count anew**.
-2. Use your laptop as usual for at least 30 minutes with the GPU active.
-3. Select **Park GPU** and use it the same way for about as long.
-4. Open **Wakes** again. It compares the wakes per hour, and how much of the time the GPU was on.
+Wake tracking is **off by default**, including after an update. While it is off, GPU Valet does not listen to Windows' power events at all.
 
-The longer and the more alike the two stretches are, the more the comparison says. With only a few wakes, GPU Valet says that there is no clear difference.
+- **In the app:** open **Wakes** and switch wake tracking on or off.
+- **In a terminal:**
 
-GPU Valet counts in the background, also while its window is closed. The time your laptop sleeps does not count, and nor do the switches between the states and the trial.
+```powershell
+& "C:\Program Files\GPU Valet\valetctl.exe" wakes --on
+& "C:\Program Files\GPU Valet\valetctl.exe" wakes --off
+```
+
+While tracking is on, GPU Valet listens in the background — also while its window is closed and after you restart your PC — until you switch it off. Listening uses a little processor time, so switch it off again once you have seen what you wanted.
+
+Switching it off keeps your results; switching it on again adds to them. Time while tracking is off does not count as watched.
+
+Select **Clear** (or run `valetctl.exe wakes --reset`) to erase the recorded counts and log for both states and start fresh. **Clear** does not change whether tracking is on or off.
+
+## Reading the results
+
+GPU Valet records wakes separately for **Normal** and **Parked**. Once a state has been watched for at least 30 minutes, it also shows a rate per hour. The time your laptop sleeps, switches between states, the trial, and time while tracking is off do not count.
+
+The normal and parked counts are only alike if you do the same things in both states for about as long. Because wakes depend on what you are doing on your laptop, GPU Valet gives no verdict.
+
+The list of **what woke it** is useful on its own: even without parking, it shows which apps or drivers keep turning your NVIDIA GPU on, so you can decide whether to close them, change their settings, or park the GPU.
 
 ## What counts as a wake
 
@@ -42,5 +57,7 @@ In a terminal:
 
 ```powershell
 & "C:\Program Files\GPU Valet\valetctl.exe" wakes
+& "C:\Program Files\GPU Valet\valetctl.exe" wakes --on
+& "C:\Program Files\GPU Valet\valetctl.exe" wakes --off
 & "C:\Program Files\GPU Valet\valetctl.exe" wakes --reset
 ```

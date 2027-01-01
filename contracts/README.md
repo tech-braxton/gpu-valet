@@ -41,8 +41,14 @@ with a lower number than the last one of the same connection.
 
 If the saved state is lost or from a newer version, `GetReadiness` is refused (`Busy`, `RestartNeeded` or `Failed`), as nothing can be said.
 
-`GetWakes` and `ResetWakes` work in every state. No event is sent for a new wake: ask again while somebody looks. The count is a few seconds behind, as Windows hands
-its events over late. `GetWakes` is refused with `Failed` only if the service cannot count at all; `watching` says whether it counts now.
+`GetWakes`, `ResetWakes`, `TrackWakes` and `StopTrackingWakes` work in every state. `TrackWakes` and `StopTrackingWakes` take no
+fields, are harmless if tracking is already in that state, and send subscribers a new `Status` (with `tracksWakes`, missing means
+`false`). `ResetWakes` clears the count without changing the switch. No event is sent for a new wake: ask again while somebody
+looks. The count is a few seconds behind, as Windows hands its events over late. `GetWakes`, `TrackWakes` and `StopTrackingWakes`
+are refused with `Failed` only if the service cannot count at all. In `WakeReport`, `tracking` is the switch (missing means
+`false`), `trackingSince` is when it was last switched on (UTC, null while off), `since` is when the count was last cleared, and
+`watching` is true only while events really arrive (`tracking` true with `watching` false means tracking is on, but Windows does
+not tell right now).
 
 ## Which commands work when
 

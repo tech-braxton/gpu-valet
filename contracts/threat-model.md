@@ -24,7 +24,7 @@ An administrator can already do everything that we can, so we do not defend agai
 - A program running as the user can park the GPU or bring it back. That can close nothing and loses no data, but it can be a
   nuisance. The service allows one operation at a time and waits 5 seconds between two.
 - A program running as the user can read the wake count, which names programs that woke the GPU, also those of other users of this PC, and can start it
-  anew. `GetGpuUsers` names programs as well.
+  anew. Any local interactive user can also switch wake tracking on or off; the effect is a little processor time while on, or a count that stops without erasing earlier results, and nothing else. `GetGpuUsers` names programs as well.
 - A crash of the firmware while the GPU powers on cannot be prevented by software. It can be survived: recovery runs at the
   next start.
 
