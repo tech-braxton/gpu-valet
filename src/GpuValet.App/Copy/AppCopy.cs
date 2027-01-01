@@ -166,7 +166,7 @@ public static class AppCopy
                 return new CopyMessage(
                     "Restart Windows before using GPU Valet again.",
                     "A previous step did not finish in time or Windows has a pending restart. Choose Restart, not Shut down: with Fast Startup, a shutdown is not enough.",
-                    "Save your work and choose Restart in the Start menu. GPU Valet will recover automatically.",
+                    "Save your work, then select Restart Windows. GPU Valet will recover automatically.",
                     StatusBadgeKind.Error);
 
             case ServiceState.NeedsAttention:

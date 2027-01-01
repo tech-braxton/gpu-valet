@@ -56,7 +56,7 @@ public sealed class HelpViewModel : ObservableObject
     {
         "1. If the laptop froze, hold the power button for 10 seconds, then turn it back on. GPU Valet brings the GPU back automatically. That usually takes 2 minutes, and sometimes longer.",
         "2. If Windows is running and the GPU did not come back, select Bring back GPU. The button is below whenever it can help.",
-        $"3. If the GPU Valet service is stopped or unreachable, right-click the Start button, choose Terminal (Admin) and approve. Paste this and press Enter: {BuildRecoveryCommand()}",
+        $"3. If the GPU Valet service is stopped or unreachable, right-click the Start button, choose Terminal (Admin) and approve. Paste this and press Enter:\n{BuildRecoveryCommand()}",
         "4. If prompted to restart, choose Restart (not Shut down), then run that command once more to confirm the original NVIDIA driver is active.",
     };
 

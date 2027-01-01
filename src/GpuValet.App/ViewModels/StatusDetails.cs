@@ -39,7 +39,12 @@ public static class StatusDetails
         }
         Add("Trial", (status.TrialPassed ? "Passed on this GPU and BIOS version" : "Not passed on this GPU and BIOS version") + (status.Verdict == TrialVerdict.None ? "" : $", last result {status.Verdict}"));
         if (TrialSaving.From(status) is { } saving) Add("Trial readings", $"{saving.NormalText} normal, {saving.ParkedText} parked");
-        if (readiness != null) Add("Firmware pre-check", readiness.Firmware.ToString());
+        if (readiness != null) Add("Firmware pre-check", readiness.Firmware switch
+        {
+            FirmwareHint.LooksSupported => "Looks supported",
+            FirmwareHint.LooksUnsupported => "Looks unsupported",
+            _ => "Unknown",
+        });
         Add("Driver signing", status.Signing switch
         {
             SigningRoute.PublicCertificate => "Public certificate",
