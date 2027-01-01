@@ -27,7 +27,7 @@ internal sealed class DataFolder
     private const string Inherited = "D:AI(A;ID;FA;;;SY)(A;ID;FA;;;BA)(A;ID;0x1200a9;;;BU)";
     /// <summary>For the state files. Whoever may read a file can hold it open, and so keep us from reading, replacing or deleting it.</summary>
     public const string OnlyForUs = "D:P(A;;FA;;;SY)(A;;FA;;;BA)";
-    private static readonly string[] Private = { "state.json", "stuck.json", "trial.json", "pause.json", EngineLock.FileName };
+    private static readonly string[] Private = { "state.json", "stuck.json", "trial.json", "pause.json", "wakes.json", EngineLock.FileName };
     // Write, append, write attributes, delete a child, delete, change permissions or owner, and the generic forms.
     private const int AnyWrite = 0x2 | 0x4 | 0x10 | 0x40 | 0x100 | 0x10000 | 0x40000 | 0x80000 | 0x10000000 | 0x40000000;
     private static readonly string[] Trusted =

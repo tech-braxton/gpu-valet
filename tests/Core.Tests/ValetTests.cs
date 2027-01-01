@@ -294,7 +294,7 @@ public class ValetTests
         Assert.IsTrue(w.Now - start is > 5 and <= GpuUserList.AskFor, $"{w.Now - start} s");
         Assert.IsTrue(w.SmiRuns - runs is > 1 and <= 5, $"{w.SmiRuns - runs} times");
 
-        // Something began to switch the GPU meanwhile: asking would wake it and spoil a measurement.
+        // Something began to switch the GPU meanwhile: asking would wake it and spoil a trial.
         runs = w.SmiRuns;
         Assert.IsNull(new GpuUserList(w.World()).Read(FakeWindows.Gpu, () => false));
         Assert.AreEqual(1, w.SmiRuns - runs);
@@ -450,10 +450,8 @@ public class ValetTests
         Assert.AreEqual("RestartPending:Notice", Ready(w => w.RestartWanted = true));
         Assert.AreEqual("JustStarted:BlocksTrial", Ready(w => w.Now = 329));
         Assert.AreEqual("", Ready(w => w.Now = 330));
-        Assert.AreEqual("OnCharger:BlocksTrial", Ready(w => w.OnCharger = true));
-        Assert.AreEqual("BatteryLow:BlocksTrial", Ready(w => w.Percent = 39));
-        Assert.AreEqual("", Ready(w => w.Percent = 40));
-        Assert.AreEqual("BatteryUnreadable:BlocksTrial", Ready(w => w.HasBattery = false));
+        Assert.AreEqual("", Ready(w => (w.OnCharger, w.Percent) = (true, 5)), "the trial does not measure the battery");
+        Assert.AreEqual("", Ready(w => w.HasBattery = false));
         Assert.AreEqual("TaskManagerOpen:BlocksTrial", Ready(w => w.TaskManager = true));
         Assert.AreEqual("TrialNeeded:Notice", Ready(w => w.TrialText = null));
         Assert.AreEqual("AppsUsingGpu:BlocksParking", Ready(w => { w.GpuBusyAwake = true; w.Users.Add(new GpuUser(9, "game", false)); w.Users.Add(new GpuUser(4, "dwm", true)); }));

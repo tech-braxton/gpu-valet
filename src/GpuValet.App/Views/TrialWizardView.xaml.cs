@@ -41,7 +41,7 @@ public partial class TrialWizardView : UserControl
     {
         if (_boundVm == null) return;
 
-        if (e.PropertyName == nameof(TrialWizardViewModel.IsMeasuring) && _boundVm.IsMeasuring)
+        if (e.PropertyName == nameof(TrialWizardViewModel.IsCheckingParked) && _boundVm.IsCheckingParked)
         {
             MotionHelper.StopAnimations(StageHost, StageSlideTransform);
             return;
@@ -57,7 +57,7 @@ public partial class TrialWizardView : UserControl
             }
             if (IsVisible)
             {
-                MotionHelper.AnimateEntrance(StageHost, StageSlideTransform, animationsAllowedByState: !_boundVm.IsMeasuring);
+                MotionHelper.AnimateEntrance(StageHost, StageSlideTransform, animationsAllowedByState: !_boundVm.IsCheckingParked);
             }
         }
     }

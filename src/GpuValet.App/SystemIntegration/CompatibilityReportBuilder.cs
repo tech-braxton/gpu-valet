@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text;
+using GpuValet.App.ViewModels;
 using GpuValet.Contracts;
 
 namespace GpuValet.App.SystemIntegration;
@@ -52,15 +53,7 @@ public static class CompatibilityReportBuilder
         sb.AppendLine("## Trial result");
         sb.AppendLine($"- Verdict: {verdictText}");
 
-        if (status?.TrialNormalWatts != null)
-        {
-            sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "- Normal battery draw: {0:0.0} W", status.TrialNormalWatts.Value));
-        }
-
-        if (status?.TrialParkedWatts != null)
-        {
-            sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "- Parked battery draw: {0:0.0} W", status.TrialParkedWatts.Value));
-        }
+        foreach (var check in TrialCheck.From(status?.TrialTurnedOff, status?.TrialAsked, status?.TrialWoke)) sb.AppendLine("- " + check.Text);
 
         if (readiness != null)
         {

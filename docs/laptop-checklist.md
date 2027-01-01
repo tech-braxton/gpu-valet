@@ -11,7 +11,7 @@ fails**, use [Recovery](user/recovery.md), and write down what you saw. You can 
 - [ ] If you have BladeEco: switch it to **Hybrid**, check that Device Manager shows the NVIDIA GPU, and leave BladeEco alone
       until the end.
 - [ ] No external screen connected, Task Manager closed.
-- [ ] Battery at 60% or more, charger unplugged. The trial needs at least 40%.
+- [ ] Battery at 60% or more, or the charger plugged in.
 - [ ] Windows has been on for 6 minutes.
 
 ## Part 1: install and trial (15 minutes)
@@ -20,7 +20,7 @@ fails**, use [Recovery](user/recovery.md), and write down what you saw. You can 
 |---|---|---|
 | 1 | Run `GpuValetSetup.exe`. A test build is not signed, so Windows warns about an unknown publisher. | Tag icon on the installer and in the Start menu. The GPU is still normal. |
 | 2 | Open GPU Valet and look at the readiness list. | Nothing in the way, or a clear reason. |
-| 3 | Run the trial and leave the laptop alone. | **Works**, and the GPU is back. Note the battery numbers. |
+| 3 | Run the trial and leave the laptop alone. | **Works** in about 3 minutes, the GPU stayed off each time it was called, and it is back. |
 | 4 | Start something that uses the NVIDIA GPU. | It runs as usual. Close it again. |
 
 ## Part 2: everyday use (15 minutes)
@@ -57,6 +57,7 @@ Steps 9 to 11 also show that the parked driver starts when its certificate is no
 - [ ] Narrator (`Ctrl+Win+Enter`) reads the buttons, the battery values and the parked state, and says by itself how parking goes.
 - [ ] A Windows contrast theme (`Left Alt+Left Shift+Print Screen`) keeps everything readable.
 - [ ] The tray icon is easy to see on a light and on a dark taskbar.
+- [ ] **Wakes**: start the count anew, open an app that wakes the GPU, and see it there by name within 20 seconds. Then park, wait a minute, and see GPU Valet's own second power-off under **Parked**. While still parked, scan for hardware changes in Device Manager, and see it named if it wakes the GPU. Copy the log: a parked wake that is not known has technical details with a stack.
 - [ ] Start a trial, close the window and wait: a notification says how it ended, and selecting it opens the result.
 - [ ] Close the window for the first time: a notification says that GPU Valet is still running. The second time there is none.
 - [ ] **Apps using GPU** shows the apps with their usual names and icons.

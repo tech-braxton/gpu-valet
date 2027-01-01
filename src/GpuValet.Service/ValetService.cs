@@ -17,6 +17,7 @@ internal sealed class ValetService : ServiceBase
     private EngineLock? _lock;
     private Valet? _valet;
     private PipeServer? _pipe;
+    private WakeTracker? _wakes;
 
     public ValetService()
     {
@@ -32,9 +33,10 @@ internal sealed class ValetService : ServiceBase
         {
             _log.Write($"Service {RealWorld.Version} started");
             _lock = new EngineLock(_log, folder.CanUse(EngineLock.FileName) ? folder.Path : null);
+            _wakes = RealWorld.Wakes(folder, _log);
             var report = new WindowsReport(folder.Path, _log);
             _valet = new Valet(RealWorld.Create(folder, _log), _lock, RealWorld.Version, v => DiagnosticsReport.Build(v, report),
-                work => new Thread(() => work()) { IsBackground = true, Name = "Operation" }.Start());
+                work => new Thread(() => work()) { IsBackground = true, Name = "Operation" }.Start(), _wakes);
             // Recovery first: bringing the GPU back must not depend on the pipe.
             _valet.Start();
             _pipe = new PipeServer(Names.PipeName, _valet.Handle, _log);
@@ -64,6 +66,8 @@ internal sealed class ValetService : ServiceBase
         {
             if (waited < IdleMs && !_pipe!.HasSubscribers && !_valet!.NeedsWatching) continue;
             waited = 0;
+            try { _wakes!.Tick(); }
+            catch (Exception e) { _log!.Write($"Counting wakes: {e.GetType().Name}: {e.Message}"); }
             try { _valet!.Poll(withBattery: _pipe!.HasSubscribers); }
             catch (Exception e) { _log!.Write($"Watching: {e.GetType().Name}: {e.Message}"); }
         }
@@ -72,6 +76,7 @@ internal sealed class ValetService : ServiceBase
     /// <summary>Also after a shutdown with Fast Startup, which does not start the service anew.</summary>
     protected override bool OnPowerEvent(PowerBroadcastStatus status)
     {
+        if (status is PowerBroadcastStatus.Suspend) _valet?.Suspending();
         if (status is PowerBroadcastStatus.ResumeAutomatic or PowerBroadcastStatus.ResumeSuspend or PowerBroadcastStatus.ResumeCritical)
             ThreadPool.QueueUserWorkItem(_ =>
             {
@@ -87,6 +92,7 @@ internal sealed class ValetService : ServiceBase
         _stop.Set();
         _pipe?.Dispose();
         for (var i = 0; i < 90 && _valet?.Stop(TimeSpan.FromSeconds(10)) == false; i++) RequestAdditionalTime(20000);
+        StopCounting();
         _lock?.Dispose();
         _log?.Write("Service stopped");
     }
@@ -98,5 +104,12 @@ internal sealed class ValetService : ServiceBase
         _stop.Set();
         _pipe?.Dispose();
         _valet?.Stop(TimeSpan.FromSeconds(3));
+        StopCounting();
+    }
+
+    private void StopCounting()
+    {
+        try { _wakes?.Stop(); }
+        catch (Exception e) { _log?.Write($"Counting wakes: {e.GetType().Name}: {e.Message}"); }
     }
 }

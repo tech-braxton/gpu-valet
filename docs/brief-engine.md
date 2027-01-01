@@ -15,7 +15,7 @@ You build the part that changes the PC: the core library, the SYSTEM service and
    PowerShell at run time.
 3. **Readiness and firmware pre-check.** Port `Get-ParkMismatch`, `Get-Problems` and the display check. The pre-check reads
    the ACPI tables Windows keeps in the registry, and the D3cold data. If in doubt, it answers *unknown*.
-4. **Trial.** Port the measurement and the verdict table. It runs in the service, so closing the window does not stop it.
+4. **Trial.** Port the check and the verdict table. It runs in the service, so closing the window does not stop it.
    Cancelling brings the GPU back.
 5. **Apps using the GPU.** List them only. Never close them. Do not wake a sleeping GPU just to ask.
 6. **Pause for update.** Notice when a new NVIDIA driver is installed and settled, then report it. Do not park by yourself.
@@ -23,7 +23,7 @@ You build the part that changes the PC: the core library, the SYSTEM service and
    start.
 8. **Signing, Route B,** checking the hashes, and trusting the certificate only during a swap, for both routes. Hashes come from the generated file that the Platform worker's build makes;
    use a test file until then.
-9. **`valetctl`:** `status`, `check`, `trial`, `park`, `back`, `pause`, `diagnostics`, `recover`. Add `--json`. `recover`
+9. **`valetctl`:** `status`, `check`, `trial`, `park`, `back`, `pause`, `wakes`, `diagnostics`, `recover`. Add `--json`. `recover`
    works without the service and needs elevation. Document the exit codes.
 
 ## Watch out for

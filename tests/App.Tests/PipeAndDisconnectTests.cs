@@ -53,7 +53,7 @@ public class PipeAndDisconnectTests
                 s.State = state;
                 s.Parked = state == ServiceState.Parked ? ParkedDetail.Off : ParkedDetail.None;
                 s.Operation = state == ServiceState.Trial ? OperationKind.Trial : OperationKind.None;
-                s.Step = state == ServiceState.Trial ? OperationStep.MeasuringNormal : OperationStep.None;
+                s.Step = state == ServiceState.Trial ? OperationStep.WatchingSleep : OperationStep.None;
                 s.TrialPassed = true;
             });
 
@@ -135,7 +135,7 @@ public class PipeAndDisconnectTests
     public async Task FakeServiceSuppressesBatteryEventsDuringTrialMeasurement()
     {
         var pipeName = "GpuValet.MeasureTest." + Guid.NewGuid().ToString("N");
-        var controller = new FakeServiceController(FakeScenario.TrialMeasuring);
+        var controller = new FakeServiceController(FakeScenario.TrialChecking);
         using var server = new FakeServiceServer(pipeName, controller);
         server.Start();
 

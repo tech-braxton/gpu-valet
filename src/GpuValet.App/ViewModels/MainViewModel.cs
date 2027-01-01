@@ -16,6 +16,7 @@ public enum AppPage
     Overview,
     Trial,
     GpuUsers,
+    Wakes,
     Help,
 }
 
@@ -116,6 +117,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             goOn: () => _status is { State: ServiceState.Normal, TrialPassed: false } ? OpenTrialSetupAsync() : ParkFromOtherPageAsync());
         GpuUsers.UsersChanged += OnGpuUsersChanged;
         Help = new HelpViewModel(_client, _launcher, appVersion);
+        Wakes = new WakesViewModel(_client, _confirm);
 
         PrimaryActionCommand = new AsyncRelayCommand(ExecutePrimaryActionAsync, () => CanRunPrimaryAction);
         ParkCommand = new AsyncRelayCommand(ParkAsync, () => CanPark);
@@ -123,7 +125,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         PauseForUpdateCommand = new AsyncRelayCommand(PauseForUpdateAsync, () => CanPauseForUpdate);
         CheckReadinessCommand = new AsyncRelayCommand(CheckReadinessAsync, () => CanCheckReadiness);
         OpenTrialCommand = new AsyncRelayCommand(OpenTrialAsync, () => CanOpenTrial);
-        OpenGpuUsersCommand = new AsyncRelayCommand(OpenGpuUsersAsync, () => ShowGpuUsersAndReadinessActions && !IsMeasuringTrial);
+        OpenGpuUsersCommand = new AsyncRelayCommand(OpenGpuUsersAsync, () => ShowGpuUsersAndReadinessActions && !IsCheckingParkedGpu);
+        OpenWakesCommand = new AsyncRelayCommand(OpenWakesAsync, () => IsConnected);
         OpenHelpCommand = new RelayCommand(() => ActivePage = AppPage.Help);
         ShowOverviewCommand = new RelayCommand(() => ActivePage = AppPage.Overview);
         DismissAlertCommand = new RelayCommand(() => ShowAlert(null));
@@ -152,6 +155,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public TrialWizardViewModel Trial { get; }
     public GpuUsersViewModel GpuUsers { get; }
     public HelpViewModel Help { get; }
+    public WakesViewModel Wakes { get; }
     /// <summary>All that the readiness check found.</summary>
     public ObservableCollection<ReadinessItemViewModel> Blockers { get; }
     /// <summary>The same, without what is said beside the main button already.</summary>
@@ -165,6 +169,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public AsyncRelayCommand CheckReadinessCommand { get; }
     public AsyncRelayCommand OpenTrialCommand { get; }
     public AsyncRelayCommand OpenGpuUsersCommand { get; }
+    public AsyncRelayCommand OpenWakesCommand { get; }
     public RelayCommand OpenHelpCommand { get; }
     public RelayCommand ShowOverviewCommand { get; }
     public RelayCommand DismissAlertCommand { get; }
@@ -186,6 +191,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 OnPropertyChanged(nameof(IsOverviewPage));
                 OnPropertyChanged(nameof(IsTrialPage));
                 OnPropertyChanged(nameof(IsGpuUsersPage));
+                OnPropertyChanged(nameof(IsWakesPage));
                 OnPropertyChanged(nameof(IsHelpPage));
                 OnPropertyChanged(nameof(ShowAlertBanner));
             }
@@ -195,6 +201,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public bool IsOverviewPage => ActivePage == AppPage.Overview;
     public bool IsTrialPage => ActivePage == AppPage.Trial;
     public bool IsGpuUsersPage => ActivePage == AppPage.GpuUsers;
+    public bool IsWakesPage => ActivePage == AppPage.Wakes;
     public bool IsHelpPage => ActivePage == AppPage.Help;
 
     public ServiceConnectionState ConnectionState => _connectionState;
@@ -202,8 +209,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public Status? CurrentStatus => _status;
 
     public bool IsTrialActive => IsConnected && _status!.State == ServiceState.Trial;
-    public bool IsMeasuringTrial => IsTrialActive && (_status!.Step == OperationStep.MeasuringNormal || _status.Step == OperationStep.MeasuringParked);
-    public bool AreAnimationsAllowed => !IsMeasuringTrial;
+    public bool IsCheckingParkedGpu => IsTrialActive && (_status!.Step == OperationStep.WatchingSleep || _status.Step == OperationStep.CallingGpu);
+    public bool AreAnimationsAllowed => !IsCheckingParkedGpu;
 
     public CopyMessage StatusCopy => IsConnected
         ? AppCopy.ForState(_status!.State, _status.Parked, _status.TrialPassed, _status.PausedForUpdate, _status.UpdateFinished, _status.OriginalDriverMissing)
@@ -257,7 +264,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         get
         {
             if (!IsConnected) return "--";
-            if (IsMeasuringTrial) return "Paused";      // the last value is from before the trial
+            if (IsCheckingParkedGpu) return "Paused";      // the service reads the battery again after the trial
             if (_status!.OnCharger == true) return "On charger";
             if (_powerTracker.CurrentWatts != null)
             {
@@ -272,7 +279,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         get
         {
             if (!IsConnected) return "--";
-            if (IsMeasuringTrial) return "Paused";
+            if (IsCheckingParkedGpu) return "Paused";
             if (_status!.OnCharger == true) return "Unplug to measure";
             if (_powerTracker.AverageWatts != null)
             {
@@ -348,9 +355,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public bool ShowSaveWorkFirst => IsConnected && !NeedsNvidiaDriver &&
         (_status!.State is ServiceState.Parked or ServiceState.Replaced or ServiceState.NeedsAttention || _status.State == ServiceState.Normal && _status.TrialPassed);
-
-    public TrialSaving? Saving => IsConnected && _status!.TrialPassed ? TrialSaving.From(_status) : null;
-    public bool HasSaving => Saving != null;
 
     public ObservableCollection<DetailLine> Details { get; } = new();
     public string DetailsLabel => _areDetailsOpen ? "Hide details" : "Show details";
@@ -545,7 +549,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         ExitPromptKind.ConfirmWhileReplaced =>
             "Exiting GPU Valet does not change your GPU. Something replaced the parked driver, so your GPU may be using power until you open GPU Valet again to park it or bring it back.\n\nExit GPU Valet anyway?",
         ExitPromptKind.ConfirmWhileTrialRunning =>
-            "The 8-minute trial runs in the background service, so exiting this window will not stop it. The service will still bring your GPU back when it finishes.\n\nKeep the window open (or hidden in the tray) to keep the screen awake while measuring. Exit anyway?",
+            "The trial runs in the background service, so exiting this window will not stop it. The service will still bring your GPU back when it finishes.\n\nKeep the window open (or hidden in the tray) to keep the screen awake until then. Exit anyway?",
         ExitPromptKind.ConfirmWhileBusy =>
             "A GPU switch is currently running in the background service. Exiting the window will not stop it.\n\nExit GPU Valet anyway?",
         _ => string.Empty,
@@ -753,7 +757,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>What the service last said is in the way can be over: the battery is charged, an app has ended. Seconds between two looks.</summary>
+    /// <summary>What the service last said is in the way can be over: Task Manager was closed, an app has ended. Seconds between two looks.</summary>
     public const int LookAgainSeconds = 10;
 
     /// <summary>
@@ -808,10 +812,19 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public async Task OpenGpuUsersAsync()
     {
-        if (!ShowGpuUsersAndReadinessActions || IsMeasuringTrial) return;
+        if (!ShowGpuUsersAndReadinessActions || IsCheckingParkedGpu) return;
         ActivePage = AppPage.GpuUsers;
         await GpuUsers.RefreshAsync();
     }
+
+    public async Task OpenWakesAsync()
+    {
+        ActivePage = AppPage.Wakes;
+        await Wakes.RefreshAsync();
+    }
+
+    /// <summary>Called now and then while the window can be seen.</summary>
+    public Task LookAtWakesAsync() => IsWakesPage ? Wakes.RefreshAsync() : Task.CompletedTask;
 
     public void ApplyReadiness(Readiness readiness)
     {
@@ -891,6 +904,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 Trial.ApplyConnectionState(state);
                 GpuUsers.ApplyConnectionState(state);
                 Help.ApplyConnectionState(state);
+                Wakes.ApplyConnectionState(state);
                 RaiseAllStateChanged();
             }
         });
@@ -925,6 +939,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         Trial.ApplyConnectionState(state);
         GpuUsers.ApplyConnectionState(state);
         Help.ApplyConnectionState(state);
+        Wakes.ApplyConnectionState(state);
         GpuUsers.SetNext(null);
         RaiseAllStateChanged();
         LookAfterTrayAction();
@@ -1002,6 +1017,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         GpuUsers.ApplyConnectionState(ServiceConnectionState.Connected);
         GpuUsers.SetNext(status.State != ServiceState.Normal ? null : status.TrialPassed ? "Park GPU" : "Continue with the trial");
         Help.ApplyConnectionState(ServiceConnectionState.Connected);
+        Wakes.ApplyConnectionState(ServiceConnectionState.Connected);
         Help.UpdateCompatibilityPreview(_status, _lastReadiness);
 
         RaiseAllStateChanged();
@@ -1068,7 +1084,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsConnected));
         OnPropertyChanged(nameof(CurrentStatus));
         OnPropertyChanged(nameof(IsTrialActive));
-        OnPropertyChanged(nameof(IsMeasuringTrial));
+        OnPropertyChanged(nameof(IsCheckingParkedGpu));
         OnPropertyChanged(nameof(AreAnimationsAllowed));
         OnPropertyChanged(nameof(StatusCopy));
         OnPropertyChanged(nameof(StatusSentence));
@@ -1092,8 +1108,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(ShowCheckReadiness));
         OnPropertyChanged(nameof(PauseActionLabel));
         OnPropertyChanged(nameof(ShowSaveWorkFirst));
-        OnPropertyChanged(nameof(Saving));
-        OnPropertyChanged(nameof(HasSaving));
         OnPropertyChanged(nameof(ShowBringBackAsSecondary));
         OnPropertyChanged(nameof(ShowGpuUsersAndReadinessActions));
         RaiseBlockersChanged();
@@ -1114,6 +1128,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         CheckReadinessCommand.RaiseCanExecuteChanged();
         OpenTrialCommand.RaiseCanExecuteChanged();
         OpenGpuUsersCommand.RaiseCanExecuteChanged();
+        OpenWakesCommand.RaiseCanExecuteChanged();
 
         StateRefreshed?.Invoke();
     }

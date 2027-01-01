@@ -7,6 +7,7 @@ What the parts of GPU Valet agree on. **Changes go through the coordinator**, wh
 | Names, folders, pipe, GUIDs | [`Names.cs`](../src/GpuValet.Contracts/Names.cs) |
 | Commands, states, refusals and other fixed words | [`Vocabulary.cs`](../src/GpuValet.Contracts/Vocabulary.cs) |
 | Messages | [`Messages.cs`](../src/GpuValet.Contracts/Messages.cs) |
+| Wake count | [`Wakes.cs`](../src/GpuValet.Contracts/Wakes.cs) |
 | Message framing and strict JSON | [`Frame.cs`](../src/GpuValet.Contracts/Frame.cs), [`Fields.cs`](../src/GpuValet.Contracts/Fields.cs) |
 | Saved state | [`saved-state.md`](saved-state.md) |
 | Driver hashes, `valetctl`, setup and test build | [`build-and-test.md`](build-and-test.md) |
@@ -22,7 +23,7 @@ What the parts of GPU Valet agree on. **Changes go through the coordinator**, wh
 3. `StartTrial`, `CancelTrial`, `Park`, `BringBack` and `PauseForUpdate` are answered at once. *Accepted* only means started.
    `GetStatus` tells how it goes, in `operation` and `step`, and how it ended, in `lastOperation` and `lastOutcome`.
 4. After `Subscribe`, the reply holds the current status. A new status follows after every change, and with new battery values
-   at most every 5 seconds. None are sent for battery values while a trial measures.
+   at most every 5 seconds. None are sent for battery values during a trial.
 5. Operations do not belong to a connection. They go on if the client goes away.
 
 **Limits:** 16 connections, 4 for each process. `GetReadiness`, `GetGpuUsers` and `GetDiagnostics`: 4 at a time for all clients together, and
@@ -39,6 +40,9 @@ While parked, `GetReadiness` never wakes the GPU. `TrialNeeded` is only a `Notic
 with a lower number than the last one of the same connection.
 
 If the saved state is lost or from a newer version, `GetReadiness` is refused (`Busy`, `RestartNeeded` or `Failed`), as nothing can be said.
+
+`GetWakes` and `ResetWakes` work in every state. No event is sent for a new wake: ask again while somebody looks. The count is a few seconds behind, as Windows hands
+its events over late. `GetWakes` is refused with `Failed` only if the service cannot count at all; `watching` says whether it counts now.
 
 ## Which commands work when
 

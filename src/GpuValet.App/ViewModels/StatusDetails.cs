@@ -38,7 +38,7 @@ public static class StatusDetails
             Add("Last action", $"{status.LastOperation}: {status.LastOutcome}{why}{when}");
         }
         Add("Trial", (status.TrialPassed ? "Passed on this GPU and BIOS version" : "Not passed on this GPU and BIOS version") + (status.Verdict == TrialVerdict.None ? "" : $", last result {status.Verdict}"));
-        if (TrialSaving.From(status) is { } saving) Add("Trial readings", $"{saving.NormalText} normal, {saving.ParkedText} parked");
+        foreach (var check in TrialCheck.From(status.TrialTurnedOff, status.TrialAsked, status.TrialWoke)) Add("Trial found", check.Text);
         if (readiness != null) Add("Firmware pre-check", readiness.Firmware switch
         {
             FirmwareHint.LooksSupported => "Looks supported",

@@ -41,10 +41,10 @@ public class ContractTests
     {
         var sent = new Status
         {
-            State = ServiceState.Parked, Parked = ParkedDetail.Off, Operation = OperationKind.Trial, Step = OperationStep.MeasuringParked,
+            State = ServiceState.Parked, Parked = ParkedDetail.Off, Operation = OperationKind.Trial, Step = OperationStep.CallingGpu,
             SecondsLeft = 90, LastOperation = OperationKind.Park, LastOutcome = Outcome.Failed, LastRefusal = Refusal.GpuInUse,
             LastFinished = new DateTime(2026, 12, 28, 1, 2, 3, 456, DateTimeKind.Utc), GpuName = "GPU \"ü\" \\ 名", TrialPassed = true,
-            Verdict = TrialVerdict.Works, TrialNormalWatts = 6, TrialParkedWatts = 3.9, PausedForUpdate = true, UpdateFinished = true, OriginalDriverMissing = true,
+            Verdict = TrialVerdict.Works, TrialTurnedOff = true, TrialAsked = 4, TrialWoke = 1, PausedForUpdate = true, UpdateFinished = true, OriginalDriverMissing = true,
             OnCharger = false, BatteryPercent = 71, Watts = 4.25, ServiceVersion = "0.1.0", Signing = SigningRoute.PublicCertificate, Order = 12,
         };
         var reply = Reply.From(await OverTheWire(Reply.Event(sent).ToFields()));
@@ -72,9 +72,9 @@ public class ContractTests
     public async Task ListsSurviveTheWire()
     {
         var ready = Readiness.From(await OverTheWire(new Readiness(FirmwareHint.LooksSupported, new[]
-            { new ReadinessItem(ReadinessCode.OnCharger, Severity.BlocksTrial), new ReadinessItem(ReadinessCode.DeviceNotWorking, Severity.BlocksParking, "Audio") }).ToFields()));
+            { new ReadinessItem(ReadinessCode.TaskManagerOpen, Severity.BlocksTrial), new ReadinessItem(ReadinessCode.DeviceNotWorking, Severity.BlocksParking, "Audio") }).ToFields()));
         Assert.AreEqual(FirmwareHint.LooksSupported, ready.Firmware);
-        Assert.AreEqual("OnCharger,DeviceNotWorking", string.Join(",", ready.Items.Select(i => i.Code)));
+        Assert.AreEqual("TaskManagerOpen,DeviceNotWorking", string.Join(",", ready.Items.Select(i => i.Code)));
         Assert.IsNull(ready.Items[0].Subject);
         Assert.AreEqual("Audio", ready.Items[1].Subject);
 
@@ -82,6 +82,25 @@ public class ContractTests
         Assert.AreEqual(42, users.Users[0].ProcessId);
         Assert.IsTrue(users.Users[1].System);
         Assert.AreEqual(0, GpuUsers.From(await OverTheWire(new GpuUsers(true, Array.Empty<GpuUser>()).ToFields())).Users.Count);
+    }
+
+    [TestMethod]
+    public async Task WakesSurviveTheWire()
+    {
+        var time = new DateTime(2026, 12, 31, 1, 2, 3, 456, DateTimeKind.Utc);
+        var sent = new WakeReport
+        {
+            Watching = true, Since = time, Normal = new() { Count = 7, SecondsWatched = 3600.5, SecondsAwake = 91.2 }, Parked = new() { Count = 1 },
+            Reasons = new[] { new WakeReason(GpuMode.Normal, WakeCause.Program, "App \"\u00fc\"", 7) },
+            Log = new[] { new WakeEntry(time, GpuMode.Parked, WakeCause.Unknown, null, null), new WakeEntry(time, GpuMode.Normal, WakeCause.Program, "App", 13.5, CardPart.Audio, "stack a < b") },
+        };
+        var got = WakeReport.From(await OverTheWire(sent.ToFields()));
+        Assert.AreEqual((true, time, 7, 3600.5, 91.2, 1), (got.Watching, got.Since, got.Of(GpuMode.Normal).Count, got.Normal.SecondsWatched, got.Normal.SecondsAwake, got.Of(GpuMode.Parked).Count));
+        Assert.AreEqual((GpuMode.Normal, WakeCause.Program, "App \"\u00fc\"", 7), (got.Reasons[0].Mode, got.Reasons[0].Cause, got.Reasons[0].Name, got.Reasons[0].Count));
+        Assert.AreEqual((time, GpuMode.Parked, WakeCause.Unknown, null, null), (got.Log[0].Time, got.Log[0].Mode, got.Log[0].Cause, got.Log[0].Name, got.Log[0].Seconds));
+        Assert.AreEqual((null, null, CardPart.Audio, "stack a < b"), (got.Log[0].First, got.Log[0].Details, got.Log[1].First, got.Log[1].Details));
+        Assert.AreEqual(13.5, got.Log[1].Seconds);
+        Assert.ThrowsException<ProtocolException>(() => WakeReport.From(new Fields().Set("since", time)));
     }
 
     [TestMethod]

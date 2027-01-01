@@ -18,7 +18,7 @@ internal class WindowsDevices : IDevices
         NameKey = new("b725f130-47ef-101a-a5f1-02608c9eebac", 10),
         HardwareIdsKey = new(DeviceSet, 3), CompatibleIdsKey = new(DeviceSet, 4), ServiceKey = new(DeviceSet, 6), PowerDataKey = new(DeviceSet, 32),
         LocationPathsKey = new(DeviceSet, 37), ParentKey = new(TreeSet, 8), DriverVersionKey = new(DriverSet, 3), InfKey = new(DriverSet, 5),
-        StackKey = new("540b947e-8b40-45bc-a8a2-6a0b894cbda2", 14),
+        StackKey = new("540b947e-8b40-45bc-a8a2-6a0b894cbda2", 14), FirmwareNameKey = new("540b947e-8b40-45bc-a8a2-6a0b894cbda2", 10),
         IdleStatusKey = new(Names.DriverPropertySet, Names.DriverPropertyIdleStatus), CyclesKey = new(Names.DriverPropertySet, Names.DriverPropertyCycleCount);
     private const string MonitorClass = "{4d36e96e-e325-11ce-bfc1-08002be10318}";
 
@@ -70,6 +70,8 @@ internal class WindowsDevices : IDevices
         var state = BitConverter.ToInt32(data, 4);
         return state is >= 1 and <= 4 ? state - 1 : -1;
     }
+
+    public string TraceName(string id) => Native.CM_Locate_DevNodeW(out var node, id, Native.LocatePhantom) == 0 && Text(node, FirmwareNameKey) is { Length: > 0 } name ? name : id;
 
     protected virtual IReadOnlyList<string> AllHardwareIds(string id, IReadOnlyList<string> hardwareIds) => hardwareIds;
     protected static IReadOnlyList<string> CompatibleIds(string id) =>

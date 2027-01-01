@@ -2,7 +2,7 @@
 
 ## Does GPU Valet promise a set number of battery hours?
 
-No. Battery life depends on screen brightness, CPU load, Wi-Fi, background apps, and battery health. GPU Valet shows live battery draw (in watts) and the average for your current state so you can see the difference on your own laptop.
+No. Battery life depends on screen brightness, CPU load, Wi-Fi, background apps, and battery health. GPU Valet shows live battery draw (in watts) and the average for your current state so you can see the difference on your own laptop. The [Wakes page](wakes.md) shows whether parking keeps the GPU from waking up.
 
 ## Why does it say "Parked (turning off)" instead of "Parked (off)"?
 

@@ -25,20 +25,21 @@ internal static class DriverPins
 
 ## 2. `valetctl`
 
-`status`, `check`, `trial`, `park`, `back`, `pause`, `diagnostics`, `recover`
+`status`, `check`, `trial`, `park`, `back`, `pause`, `wakes`, `diagnostics`, `recover`
 
 | Option | Meaning |
 |---|---|
 | `--json` | One JSON object on standard output and nothing else there. Progress goes to standard error. |
 | `--no-wait` | Return as soon as the operation has started. Without it, wait for the end. |
 | `trial --accept <n>` | The user has read version *n* of the consent text. Without it, show the text and ask. If nobody can answer, refuse. |
+| `wakes --reset` | Start the wake count anew. |
 
 ```json
 { "ok": true, "exitCode": 0, "refusal": "None", "outcome": "Succeeded", "data": { } }
 ```
 
 `refusal` and `outcome` use the words of `Vocabulary.cs`. `data` is the contract object of the last answer: `Readiness` for `check`,
-`Diagnostics` for `diagnostics`, nothing for `recover`, and `Status` for the rest. It is left out if there is none.
+`Diagnostics` for `diagnostics`, `WakeReport` for `wakes`, nothing for `recover` and `wakes --reset`, and `Status` for the rest. It is left out if there is none.
 
 | Exit code | Meaning |
 |---|---|
@@ -79,8 +80,8 @@ and that folder is **not compiled** otherwise. The version text then ends in `-m
 environment variable `GPUVALET_MACHINE_TEST` is `1`.
 
 **Faked:** which devices count as the card (compatible IDs `ROOT\GpuValetTest&CC_0300` and `&CC_0403` instead of `PCI\VEN_10DE`), the
-laptop, Windows version, Smart App Control and NVIDIA driver checks, waking the GPU, the state of the slot, the battery and its
-readings, and the waiting times of the trial (settle 1 s, sample 5 s).
+laptop, Windows version, Smart App Control and NVIDIA driver checks, waking the GPU, the state of the slot, the battery, and
+the waiting times of the trial (3 s off, 1 s after each call).
 
 **Never faked:** hashes, signing, certificates, trust, driver installation, which driver runs, removing the package, saved state,
 locks, pipe and permissions.
@@ -98,7 +99,7 @@ Points, in order: `state-saved`, `key-made` (route B), `trust-added`, `first-swa
 `restore-started`, `gpu-restored`, `package-removed`, `restored`.
 A trial reaches the same points, `parked` included, with `keepParked` false.
 
-The faked battery gives 16 W with the original driver and 6 W parked. Hook files must belong to the Administrators group or SYSTEM, because
+Hook files must belong to the Administrators group or SYSTEM, because
 the service removes anything else from its data folder when it starts.
 
 After the service is killed and started again: in `Parked` it stays parked, as Windows itself did not crash. In every other phase,

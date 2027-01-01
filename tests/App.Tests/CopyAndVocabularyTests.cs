@@ -105,11 +105,6 @@ public class CopyAndVocabularyTests
                 StringAssert.Contains(msg.NextStep.ToLowerInvariant(), "do not turn off");
             }
 
-            if (code == ReadinessCode.BatteryLow)
-            {
-                StringAssert.Contains(msg.NextStep, "40%");
-                Assert.IsFalse(msg.NextStep.Contains("30%"));
-            }
         }
     }
 
@@ -153,7 +148,7 @@ public class CopyAndVocabularyTests
         {
             foreach (var badState in new[] { ServiceState.RestartNeeded, ServiceState.NeedsAttention })
             {
-                var msg = AppCopy.ForTrialVerdict(verdict, 15.2, 6.1, badState);
+                var msg = AppCopy.ForTrialVerdict(verdict, badState);
                 AssertValidCopy(msg, $"Verdict={verdict}, State={badState}");
                 Assert.IsFalse(msg.Detail.IndexOf("came back normally", StringComparison.OrdinalIgnoreCase) >= 0,
                     $"Must not claim came back normally in state {badState}: {msg.Detail}");
@@ -161,7 +156,7 @@ public class CopyAndVocabularyTests
                     $"Must not claim back to normal in state {badState}: {msg.Detail}");
             }
 
-            var normalMsg = AppCopy.ForTrialVerdict(verdict, 15.2, 6.1, ServiceState.Normal);
+            var normalMsg = AppCopy.ForTrialVerdict(verdict, ServiceState.Normal);
             Assert.IsFalse(normalMsg.Detail.IndexOf("hours", StringComparison.OrdinalIgnoreCase) >= 0,
                 $"Trial verdict must not promise hours of battery life: {normalMsg.Detail}");
         }
@@ -193,7 +188,7 @@ public class CopyAndVocabularyTests
 
         foreach (TrialVerdict verdict in Enum.GetValues(typeof(TrialVerdict)))
         {
-            var msg = AppCopy.ForTrialVerdict(verdict, 15.2, 6.1, ServiceState.Normal);
+            var msg = AppCopy.ForTrialVerdict(verdict, ServiceState.Normal);
             AssertValidCopy(msg, $"TrialVerdict={verdict}");
             Assert.IsFalse(msg.Detail.IndexOf("hours", StringComparison.OrdinalIgnoreCase) >= 0,
                 $"Trial verdict must not promise hours of battery life: {msg.Detail}");
@@ -210,7 +205,7 @@ public class CopyAndVocabularyTests
                 if (AppCopy.ForNotification(state, missing) is { } notice) all.Add(notice);
         Assert.AreEqual(6, all.Count);
         foreach (TrialVerdict verdict in Enum.GetValues(typeof(TrialVerdict)))
-            all.Add(AppCopy.ForTrialNotification(AppCopy.ForTrialVerdict(verdict, 15.2, 6.1)));
+            all.Add(AppCopy.ForTrialNotification(AppCopy.ForTrialVerdict(verdict)));
         foreach (var notice in all)
         {
             AssertValidCopy(notice, notice.Title);
@@ -225,7 +220,7 @@ public class CopyAndVocabularyTests
     {
         var first = AppCopy.ForState(ServiceState.Normal, ParkedDetail.None, trialPassed: false, pausedForUpdate: false, updateFinished: false);
         Assert.AreEqual(AppCopy.WhatParkingDoes, first.Detail);
-        StringAssert.Contains(first.NextStep, "8-minute trial");
+        StringAssert.Contains(first.NextStep, "3-minute trial");
     }
 
     [TestMethod]
@@ -271,8 +266,8 @@ public class CopyAndVocabularyTests
         StringAssert.Contains(questions.ToLowerInvariant(), "do not turn off smart app control");
 
         var trial = File.ReadAllText(Path.Combine(root, "docs", "user", "trial.md"));
-        StringAssert.Contains(trial, "40%");
-        Assert.IsFalse(trial.Contains("30%"));
+        StringAssert.Contains(trial, "3-minute trial");
+        StringAssert.Contains(trial, "wakes.md");
 
         var uninstall = File.ReadAllText(Path.Combine(root, "docs", "user", "uninstall.md"));
         StringAssert.Contains(uninstall.ToLowerInvariant(), "missing or damaged");
@@ -315,11 +310,14 @@ public class CopyAndVocabularyTests
 
         foreach (TrialVerdict v in Enum.GetValues(typeof(TrialVerdict)))
             foreach (ServiceState s in new[] { ServiceState.Normal, ServiceState.RestartNeeded, ServiceState.NeedsAttention })
-                AddMessage(texts, AppCopy.ForTrialVerdict(v, 15.0, 6.0, s));
+                AddMessage(texts, AppCopy.ForTrialVerdict(v, s));
 
         foreach (OperationKind op in Enum.GetValues(typeof(OperationKind)))
             foreach (OperationStep step in Enum.GetValues(typeof(OperationStep)))
                 texts.Add(AppCopy.ForOperationStep(op, step));
+
+        foreach (WakeCause cause in Enum.GetValues(typeof(WakeCause)))
+            foreach (var name in new[] { null, "App" }) texts.Add(AppCopy.ForWakeCause(cause, name));
 
         foreach (var text in texts)
         {

@@ -125,6 +125,15 @@ internal sealed class PipeServiceClient : IServiceClient
         return r.Ok && r.Data != null ? (Refusal.None, Diagnostics.From(r.Data)) : (r.Refusal == Refusal.None ? Refusal.Failed : r.Refusal, null);
     }
 
+    public async Task<(Refusal Refusal, WakeReport? Value)> GetWakesAsync(CancellationToken cancel = default)
+    {
+        var r = await SendAsync(Command.GetWakes, null, cancel).ConfigureAwait(false);
+        return r.Ok && r.Data != null ? (Refusal.None, WakeReport.From(r.Data)) : (r.Refusal == Refusal.None ? Refusal.Failed : r.Refusal, null);
+    }
+
+    public async Task<Refusal> ResetWakesAsync(CancellationToken cancel = default) =>
+        (await SendAsync(Command.ResetWakes, null, cancel).ConfigureAwait(false)).Refusal;
+
     public async Task<Refusal> StartTrialAsync(int consentVersion, CancellationToken cancel = default) =>
         (await SendAsync(Command.StartTrial, consentVersion, cancel).ConfigureAwait(false)).Refusal;
 

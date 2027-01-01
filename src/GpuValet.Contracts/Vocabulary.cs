@@ -4,8 +4,10 @@ namespace GpuValet.Contracts;
 
 public enum Command
 {
-    GetStatus, Subscribe, GetReadiness, GetGpuUsers, GetDiagnostics,
+    GetStatus, Subscribe, GetReadiness, GetGpuUsers, GetDiagnostics, GetWakes,
     StartTrial, CancelTrial, Park, BringBack, PauseForUpdate,
+    /// <summary>Starts the wake count anew. Changes nothing else.</summary>
+    ResetWakes,
 }
 
 public enum ServiceState
@@ -63,8 +65,12 @@ public enum OperationKind { None, Trial, Park, BringBack, PauseForUpdate, Recove
 
 public enum OperationStep
 {
-    None, Checking, MeasuringNormal, WakingGpu, Preparing, SwappingDriver, WaitingForPowerOff,
-    MeasuringParked, RestoringDriver, Confirming,
+    None, Checking, WakingGpu, Preparing, SwappingDriver, WaitingForPowerOff,
+    /// <summary>Trial: does the parked GPU stay off by itself?</summary>
+    WatchingSleep,
+    /// <summary>Trial: does it stay off when a program calls it?</summary>
+    CallingGpu,
+    RestoringDriver, Confirming,
 }
 
 public enum Outcome
@@ -77,7 +83,7 @@ public enum Outcome
 public enum TrialVerdict
 {
     None, Works, DoesNotWork, Unclear,
-    /// <summary>The trial stopped before it could measure.</summary>
+    /// <summary>The trial stopped before there was an answer.</summary>
     NoAnswer,
 }
 
@@ -96,7 +102,7 @@ public enum ReadinessCode
 {
     UnsupportedWindows, NotLaptop, NoNvidiaGpu, SeveralNvidiaGpus, NotNvidiaDriver, DeviceNotWorking,
     OriginalPackageMissing, SmartAppControlOn, DisplayOnGpu, OtherAppActive, RestartPending, JustStarted,
-    OnCharger, BatteryLow, BatteryUnreadable, AppsUsingGpu, TaskManagerOpen, UsbControllerOnGpu,
+    AppsUsingGpu, TaskManagerOpen, UsbControllerOnGpu,
     DriverFilesChanged, TrialNeeded,
     /// <summary>The NVIDIA driver did not say which programs use the GPU, so it may be in use.</summary>
     GpuUsersUnknown,

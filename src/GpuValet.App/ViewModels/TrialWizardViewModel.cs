@@ -70,11 +70,10 @@ public sealed class TrialWizardViewModel : ObservableObject
     private bool _isCancelling;
     private string _stepText = string.Empty;
     private string _timeLeftText = string.Empty;
-    private bool _isMeasuring;
+    private bool _isCheckingParked;
     private double _stepProgressPercent;
     private TrialVerdict _verdict = TrialVerdict.None;
-    private double? _trialNormalWatts;
-    private double? _trialParkedWatts;
+    private IReadOnlyList<TrialCheck> _checks = Array.Empty<TrialCheck>();
     private CopyMessage? _errorBanner;
     private bool _isConnected;
     private ServiceState _serviceState = ServiceState.Normal;
@@ -220,10 +219,10 @@ public sealed class TrialWizardViewModel : ObservableObject
         internal set => SetProperty(ref _timeLeftText, value);
     }
 
-    public bool IsMeasuring
+    public bool IsCheckingParked
     {
-        get => _isMeasuring;
-        private set => SetProperty(ref _isMeasuring, value);
+        get => _isCheckingParked;
+        private set => SetProperty(ref _isCheckingParked, value);
     }
 
     public double StepProgressPercent
@@ -232,13 +231,13 @@ public sealed class TrialWizardViewModel : ObservableObject
         private set => SetProperty(ref _stepProgressPercent, value);
     }
 
-    public CopyMessage VerdictMessage => AppCopy.ForTrialVerdict(_verdict, _trialNormalWatts, _trialParkedWatts, _serviceState);
+    public CopyMessage VerdictMessage => AppCopy.ForTrialVerdict(_verdict, _serviceState);
     public StatusBadgeKind VerdictBadge => VerdictMessage.Badge;
     public TrialVerdict Verdict => _verdict;
 
-    /// <summary>The readings belong to the last trial that got to an answer.</summary>
-    public TrialSaving? Saving => _verdict is TrialVerdict.None or TrialVerdict.NoAnswer ? null : TrialSaving.From(_trialNormalWatts, _trialParkedWatts);
-    public bool HasSaving => Saving != null;
+    /// <summary>What the last trial that got to an answer found out.</summary>
+    public IReadOnlyList<TrialCheck> Checks => _verdict is TrialVerdict.None or TrialVerdict.NoAnswer ? Array.Empty<TrialCheck>() : _checks;
+    public bool HasChecks => Checks.Count > 0;
 
     private enum ResultAction { Close, Park, RunAgain, Share }
 
@@ -296,8 +295,8 @@ public sealed class TrialWizardViewModel : ObservableObject
         OnPropertyChanged(nameof(Verdict));
         OnPropertyChanged(nameof(VerdictMessage));
         OnPropertyChanged(nameof(VerdictBadge));
-        OnPropertyChanged(nameof(Saving));
-        OnPropertyChanged(nameof(HasSaving));
+        OnPropertyChanged(nameof(Checks));
+        OnPropertyChanged(nameof(HasChecks));
         OnPropertyChanged(nameof(ResultActionLabel));
         OnPropertyChanged(nameof(IsParkNext));
         OnPropertyChanged(nameof(ShowRunAgainAsSecondary));
@@ -334,7 +333,7 @@ public sealed class TrialWizardViewModel : ObservableObject
         if (!_isConnected)
         {
             ErrorBanner = AppCopy.ForDisconnected(connectionState == ServiceConnectionState.Connecting);
-            IsMeasuring = false;
+            IsCheckingParked = false;
         }
         else if (ErrorBanner?.Badge == StatusBadgeKind.Disconnected)
         {
@@ -348,8 +347,7 @@ public sealed class TrialWizardViewModel : ObservableObject
         _isConnected = true;
         _serviceState = status.State;
         SigningRoute = status.Signing;
-        _trialNormalWatts = status.TrialNormalWatts;
-        _trialParkedWatts = status.TrialParkedWatts;
+        _checks = TrialCheck.From(status.TrialTurnedOff, status.TrialAsked, status.TrialWoke);
         _trialPassed = status.TrialPassed;
         _storedVerdict = status.Verdict;
         RaiseResultChanged();
@@ -362,13 +360,13 @@ public sealed class TrialWizardViewModel : ObservableObject
             Stage = TrialStage.Progress;
             StepText = AppCopy.ForOperationStep(OperationKind.Trial, status.Step);
             TimeLeftText = AppCopy.FormatSecondsLeft(status.SecondsLeft);
-            IsMeasuring = status.Step == OperationStep.MeasuringNormal || status.Step == OperationStep.MeasuringParked;
+            IsCheckingParked = status.Step is OperationStep.WatchingSleep or OperationStep.CallingGpu;
             _step = status.Step;
             ShowTimeLeft(status.SecondsLeft, TimeLeftText);
         }
         else
         {
-            IsMeasuring = false;
+            IsCheckingParked = false;
             if (_sawActiveTrial && status.Operation == OperationKind.None)
             {
                 _sawActiveTrial = false;
@@ -530,11 +528,10 @@ public sealed class TrialWizardViewModel : ObservableObject
         }
     }
 
-    public void SetResultForPreview(TrialVerdict verdict, double? normalWatts, double? parkedWatts)
+    public void SetResultForPreview(TrialVerdict verdict, bool? turnedOff, int? asked, int? woke)
     {
         _verdict = verdict;
-        _trialNormalWatts = normalWatts;
-        _trialParkedWatts = parkedWatts;
+        _checks = TrialCheck.From(turnedOff, asked, woke);
         RaiseResultChanged();
         Stage = TrialStage.Result;
     }
@@ -561,11 +558,11 @@ public sealed class TrialWizardViewModel : ObservableObject
     }
 
     private OperationStep _step;
-    private const double TrialSeconds = 480;
+    private const double TrialSeconds = 180;
 
     /// <summary>
-    /// Moves the bar with the time, and never back. A measurement can take longer than the service expects; the bar then waits where
-    /// the next step begins. Each change is a single jump every 10 seconds: nothing may animate while the trial measures.
+    /// Moves the bar with the time, and never back. A step can take longer than the service expects; the bar then waits where
+    /// the next step begins. Each change is a single jump every 10 seconds: nothing may animate while the trial checks the parked GPU.
     /// </summary>
     internal void ShowTimeLeft(int? secondsLeft, string text)
     {
@@ -579,14 +576,14 @@ public sealed class TrialWizardViewModel : ObservableObject
     /// <summary>As the service estimates it, see SecondsLeft in Valet.cs.</summary>
     private static int LeftAtNextStep(OperationStep step) => step switch
     {
-        OperationStep.MeasuringNormal => 285,
-        OperationStep.WakingGpu => 275,
-        OperationStep.Preparing => 265,
-        OperationStep.SwappingDriver => 245,
-        OperationStep.WaitingForPowerOff => 220,
-        OperationStep.MeasuringParked => 50,
+        OperationStep.WakingGpu => 160,
+        OperationStep.Preparing => 150,
+        OperationStep.SwappingDriver => 130,
+        OperationStep.WaitingForPowerOff => 100,
+        OperationStep.WatchingSleep => 75,
+        OperationStep.CallingGpu => 50,
         OperationStep.RestoringDriver => 20,
         OperationStep.Confirming => 5,
-        _ => 455,
+        _ => 165,
     };
 }

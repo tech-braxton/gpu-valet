@@ -381,10 +381,6 @@
                     </Border>
                 </Grid>
 
-                <!-- What parking is for, in this laptop's own numbers -->
-                <views:TrialSavingView DataContext="{Binding Saving}"
-                                       Margin="0,16,0,0"
-                                       Visibility="{Binding DataContext.HasSaving, RelativeSource={RelativeSource AncestorType=StackPanel}, Converter={StaticResource BoolToVis}}" />
             </StackPanel>
         </Border>
 
