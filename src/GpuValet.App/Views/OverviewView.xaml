@@ -4,71 +4,6 @@
              xmlns:views="clr-namespace:GpuValet.App.Views"
              AutomationProperties.Name="Overview">
     <StackPanel>
-        <!-- Refusal or last-outcome alert banner (semantic tint, icon, left bar) -->
-        <Border Tag="{Binding AlertBanner.Badge}"
-                Style="{StaticResource SemanticSurfaceBorderStyle}"
-                CornerRadius="11"
-                Margin="0,0,0,14"
-                Visibility="{Binding HasAlertBanner, Converter={StaticResource BoolToVis}}">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
-                <Border Grid.Column="0"
-                        Width="3.5"
-                        Margin="10,12,0,12"
-                        CornerRadius="2"
-                        Tag="{Binding AlertBanner.Badge}"
-                        Style="{StaticResource SemanticAccentStripStyle}" />
-                <StackPanel Grid.Column="1" Margin="14,14,16,14">
-                    <DockPanel LastChildFill="True">
-                        <Button DockPanel.Dock="Right"
-                                Content="Dismiss"
-                                Style="{StaticResource SecondaryButtonStyle}"
-                                Command="{Binding DismissAlertCommand}"
-                                AutomationProperties.Name="Dismiss notice"
-                                Padding="11,4"
-                                MinHeight="28"
-                                Margin="10,0,0,0"
-                                VerticalAlignment="Top" />
-                        <DockPanel VerticalAlignment="Center">
-                            <Path DockPanel.Dock="Left"
-                                  Width="15"
-                                  Height="15"
-                                  Tag="{Binding AlertBanner.Badge}"
-                                  Style="{StaticResource SemanticGlyphPathStyle}"
-                                  Data="{Binding AlertBanner.Badge, Converter={StaticResource BadgeGeometry}}"
-                                  Margin="0,2,8,0"
-                                  VerticalAlignment="Top" />
-                            <TextBlock views:Announcer.Text="{Binding AlertBanner.Title}"
-                                       Tag="{Binding AlertBanner.Badge}"
-                                       Style="{StaticResource SemanticTextStyle}"
-                                       FontSize="14"
-                                       FontWeight="SemiBold"
-                                       TextWrapping="Wrap"
-                                       VerticalAlignment="Center" />
-                        </DockPanel>
-                    </DockPanel>
-                    <TextBlock Text="{Binding AlertBanner.Detail}"
-                               Tag="{Binding AlertBanner.Badge}"
-                               Style="{StaticResource SemanticTextStyle}"
-                               FontSize="13"
-                               LineHeight="19"
-                               TextWrapping="Wrap"
-                               Margin="23,6,0,0" />
-                    <TextBlock Text="{Binding AlertBanner.NextStep}"
-                               Tag="{Binding AlertBanner.Badge}"
-                               Style="{StaticResource SemanticTextStyle}"
-                               FontSize="13"
-                               FontWeight="SemiBold"
-                               LineHeight="19"
-                               TextWrapping="Wrap"
-                               Margin="23,6,0,0" />
-                </StackPanel>
-            </Grid>
-        </Border>
-
         <!-- HERO GPU STATE CARD: The GPU state is unmistakably the first thing one sees -->
         <Border Background="{DynamicResource SurfaceCardBrush}"
                 BorderBrush="{DynamicResource BorderSubtleBrush}"
@@ -173,6 +108,60 @@
                         </DockPanel>
                     </Border>
 
+                    <!-- The first thing that stops the main button, right above it. The button stays usable: this answer can be some seconds old. -->
+                    <Border Tag="{Binding FirstBlocker.Badge}"
+                            Style="{StaticResource SemanticSurfaceBorderStyle}"
+                            CornerRadius="10"
+                            Padding="14,12"
+                            Margin="0,14,0,0"
+                            Visibility="{Binding HasFirstBlocker, Converter={StaticResource BoolToVis}}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Path Grid.Column="0"
+                                  Width="16"
+                                  Height="16"
+                                  Tag="{Binding FirstBlocker.Badge}"
+                                  Style="{StaticResource SemanticGlyphPathStyle}"
+                                  Data="{Binding FirstBlocker.Badge, Converter={StaticResource BadgeGeometry}}"
+                                  Margin="0,2,11,0"
+                                  VerticalAlignment="Top" />
+                            <StackPanel Grid.Column="1">
+                                <TextBlock views:Announcer.Text="{Binding FirstBlockerTitle}"
+                                           Tag="{Binding FirstBlocker.Badge}"
+                                           Style="{StaticResource SemanticTextStyle}"
+                                           FontSize="13.5"
+                                           FontWeight="SemiBold"
+                                           TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding FirstBlocker.Detail}"
+                                           Tag="{Binding FirstBlocker.Badge}"
+                                           Style="{StaticResource SemanticTextStyle}"
+                                           FontSize="13"
+                                           LineHeight="19"
+                                           TextWrapping="Wrap"
+                                           Margin="0,3,0,0" />
+                                <TextBlock Text="{Binding FirstBlocker.NextStep}"
+                                           Tag="{Binding FirstBlocker.Badge}"
+                                           Style="{StaticResource SemanticTextStyle}"
+                                           FontSize="13"
+                                           FontWeight="SemiBold"
+                                           LineHeight="19"
+                                           TextWrapping="Wrap"
+                                           Margin="0,4,0,0" />
+                                <TextBlock Text="{Binding MoreBlockersText}"
+                                           Tag="{Binding FirstBlocker.Badge}"
+                                           Style="{StaticResource SemanticTextStyle}"
+                                           FontSize="13"
+                                           LineHeight="19"
+                                           TextWrapping="Wrap"
+                                           Margin="0,4,0,0"
+                                           Visibility="{Binding MoreBlockersText, Converter={StaticResource StringNotEmptyToVis}}" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
                     <!-- Clean hairline separating state from actions -->
                     <Border Height="1"
                             Background="{DynamicResource BorderSubtleBrush}"
@@ -185,15 +174,22 @@
                             IsDefault="False"
                             HorizontalAlignment="Left"
                             MinWidth="176"
-                            AutomationProperties.Name="{Binding PrimaryActionLabel}" />
+                            AutomationProperties.Name="{Binding PrimaryActionLabel}"
+                            AutomationProperties.HelpText="{Binding FirstBlockerTitle}" />
 
                     <WrapPanel Margin="0,10,0,-8" Orientation="Horizontal">
                         <Button Content="Bring back GPU"
                                 Style="{StaticResource SecondaryButtonStyle}"
                                 Command="{Binding BringBackCommand}"
-                                Visibility="{Binding ShowReplacedSecondaryActions, Converter={StaticResource BoolToVis}}"
+                                Visibility="{Binding ShowBringBackAsSecondary, Converter={StaticResource BoolToVis}}"
                                 Margin="0,0,8,8"
                                 AutomationProperties.Name="Bring back GPU" />
+                        <Button Content="Get the NVIDIA driver"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Command="{Binding OpenDriverPageCommand}"
+                                Visibility="{Binding ShowDriverPageAsSecondary, Converter={StaticResource BoolToVis}}"
+                                Margin="0,0,8,8"
+                                AutomationProperties.Name="Get the NVIDIA driver" />
                         <Button Content="Pause for NVIDIA update"
                                 Style="{StaticResource SecondaryButtonStyle}"
                                 Command="{Binding PauseForUpdateCommand}"
@@ -214,6 +210,73 @@
                                 AutomationProperties.Name="Check readiness" />
                     </WrapPanel>
                 </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- Everything else that the readiness check found (only in Normal state). The first thing in the way is in the card above. -->
+        <Border Style="{StaticResource CardBorderStyle}"
+                Visibility="{Binding HasOtherItems, Converter={StaticResource BoolToVis}}">
+            <StackPanel>
+                <TextBlock Text="{Binding OtherItemsHeading}"
+                           Style="{StaticResource SubheadingTextStyle}"
+                           Margin="0,0,0,12" />
+                <ItemsControl ItemsSource="{Binding OtherItems}"
+                              AutomationProperties.Name="Readiness items">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Background="{DynamicResource SurfaceSubtleBrush}"
+                                    BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="9"
+                                    Margin="0,0,0,10">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Grid.Column="0"
+                                            Width="3.5"
+                                            Margin="10,11,0,11"
+                                            CornerRadius="2"
+                                            Tag="{Binding Badge}"
+                                            Style="{StaticResource SemanticAccentStripStyle}" />
+                                    <StackPanel Grid.Column="1" Margin="12,11,14,12">
+                                        <Border Tag="{Binding Badge}"
+                                                Style="{StaticResource SemanticSurfaceBorderStyle}"
+                                                CornerRadius="8"
+                                                Padding="8,2"
+                                                HorizontalAlignment="Left"
+                                                Margin="0,0,0,6">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Path Width="10"
+                                                      Height="10"
+                                                      Tag="{Binding Badge}"
+                                                      Style="{StaticResource SemanticGlyphPathStyle}"
+                                                      Data="{Binding Badge, Converter={StaticResource BadgeGeometry}}"
+                                                      Margin="0,0,5,0"
+                                                      VerticalAlignment="Center" />
+                                                <TextBlock Text="{Binding SeverityLabel}"
+                                                           Tag="{Binding Badge}"
+                                                           Style="{StaticResource SemanticTextStyle}"
+                                                           FontSize="11"
+                                                           FontWeight="SemiBold" />
+                                            </StackPanel>
+                                        </Border>
+                                        <TextBlock Text="{Binding Title}"
+                                                   Style="{StaticResource SubheadingTextStyle}" />
+                                        <TextBlock Text="{Binding Detail}"
+                                                   Style="{StaticResource MutedTextStyle}"
+                                                   Margin="0,4,0,0" />
+                                        <TextBlock Text="{Binding NextStep}"
+                                                   Style="{StaticResource BodyTextStyle}"
+                                                   FontWeight="Medium"
+                                                   Margin="0,5,0,0" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
             </StackPanel>
         </Border>
 
@@ -271,73 +334,6 @@
                         </StackPanel>
                     </Border>
                 </Grid>
-            </StackPanel>
-        </Border>
-
-        <!-- What is in the way (only shown in Normal state when items exist) -->
-        <Border Style="{StaticResource CardBorderStyle}"
-                Visibility="{Binding HasBlockers, Converter={StaticResource BoolToVis}}">
-            <StackPanel>
-                <TextBlock Text="What is in the way"
-                           Style="{StaticResource SubheadingTextStyle}"
-                           Margin="0,0,0,12" />
-                <ItemsControl ItemsSource="{Binding Blockers}"
-                              AutomationProperties.Name="Readiness items">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <Border Background="{DynamicResource SurfaceSubtleBrush}"
-                                    BorderBrush="{DynamicResource BorderSubtleBrush}"
-                                    BorderThickness="1"
-                                    CornerRadius="9"
-                                    Margin="0,0,0,10">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <Border Grid.Column="0"
-                                            Width="3.5"
-                                            Margin="10,11,0,11"
-                                            CornerRadius="2"
-                                            Tag="{Binding Badge}"
-                                            Style="{StaticResource SemanticAccentStripStyle}" />
-                                    <StackPanel Grid.Column="1" Margin="12,11,14,12">
-                                        <Border Tag="{Binding Badge}"
-                                                Style="{StaticResource SemanticSurfaceBorderStyle}"
-                                                CornerRadius="8"
-                                                Padding="8,2"
-                                                HorizontalAlignment="Left"
-                                                Margin="0,0,0,6">
-                                            <StackPanel Orientation="Horizontal">
-                                                <Path Width="10"
-                                                      Height="10"
-                                                      Tag="{Binding Badge}"
-                                                      Style="{StaticResource SemanticGlyphPathStyle}"
-                                                      Data="{Binding Badge, Converter={StaticResource BadgeGeometry}}"
-                                                      Margin="0,0,5,0"
-                                                      VerticalAlignment="Center" />
-                                                <TextBlock Text="{Binding SeverityLabel}"
-                                                           Tag="{Binding Badge}"
-                                                           Style="{StaticResource SemanticTextStyle}"
-                                                           FontSize="11"
-                                                           FontWeight="SemiBold" />
-                                            </StackPanel>
-                                        </Border>
-                                        <TextBlock Text="{Binding Title}"
-                                                   Style="{StaticResource SubheadingTextStyle}" />
-                                        <TextBlock Text="{Binding Detail}"
-                                                   Style="{StaticResource MutedTextStyle}"
-                                                   Margin="0,4,0,0" />
-                                        <TextBlock Text="{Binding NextStep}"
-                                                   Style="{StaticResource BodyTextStyle}"
-                                                   FontWeight="Medium"
-                                                   Margin="0,5,0,0" />
-                                    </StackPanel>
-                                </Grid>
-                            </Border>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
             </StackPanel>
         </Border>
     </StackPanel>

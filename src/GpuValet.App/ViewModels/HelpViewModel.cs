@@ -32,6 +32,8 @@ public sealed class HelpViewModel : ObservableObject
 
         LoadDiagnosticsCommand = new AsyncRelayCommand(LoadDiagnosticsAsync, () => _isConnected && !_isLoadingDiagnostics);
         OpenCompatibilityReportCommand = new RelayCommand(OpenCompatibilityReport, () => !string.IsNullOrWhiteSpace(ReportUrl));
+        OpenRecoveryGuideCommand = new RelayCommand(() => Launch(() => _launcher.OpenUrl(RecoveryGuide.Url),
+            "Scan the code with your phone, or select Copy link."));
         OpenStartupSettingsCommand = new RelayCommand(() => Launch(_launcher.OpenStartupSettings,
             "Open Settings yourself and go to Apps > Startup."));
 
@@ -40,6 +42,7 @@ public sealed class HelpViewModel : ObservableObject
 
     public AsyncRelayCommand LoadDiagnosticsCommand { get; }
     public RelayCommand OpenCompatibilityReportCommand { get; }
+    public RelayCommand OpenRecoveryGuideCommand { get; }
     public RelayCommand OpenStartupSettingsCommand { get; }
     public string AppVersion => string.IsNullOrWhiteSpace(_appVersion) ? "0.1.0" : _appVersion;
 
@@ -216,7 +219,7 @@ public sealed class HelpViewModel : ObservableObject
         try { open(); }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException or InvalidOperationException)
         {
-            ErrorBanner = new CopyMessage("Windows could not open that page.", e.Message, instead, StatusBadgeKind.Warning);
+            ErrorBanner = AppCopy.ForPageThatDidNotOpen(e.Message, instead);
         }
     }
 }

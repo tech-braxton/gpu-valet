@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -722,6 +723,224 @@ public class BehaviorAndSafetyTests
         Assert.IsTrue(own.HasAlertBanner);
     }
 
+    private static Status In(ServiceState state, bool missing = false, bool trialPassed = true, OperationKind last = OperationKind.None, Outcome outcome = Outcome.None) => new()
+    {
+        State = state, Parked = state == ServiceState.Parked ? ParkedDetail.Off : ParkedDetail.None, OriginalDriverMissing = missing, TrialPassed = trialPassed,
+        LastOperation = last, LastOutcome = outcome, ServiceVersion = "0.1.0-test",
+    };
+
+    [TestMethod]
+    public void TheFirstThingInTheWayIsNamedBesideTheMainButton()
+    {
+        var (vm, client, _, _, _) = CreateVm();
+        using var _ = vm;
+        client.NextReadiness = Says(
+            new ReadinessItem(ReadinessCode.UsbControllerOnGpu, Severity.Notice),
+            new ReadinessItem(ReadinessCode.AppsUsingGpu, Severity.BlocksParking, "PhotoEditor"),
+            new ReadinessItem(ReadinessCode.DisplayOnGpu, Severity.BlocksParking, "Monitor"),
+            new ReadinessItem(ReadinessCode.OnCharger, Severity.BlocksTrial));
+        client.EmitStatus(In(ServiceState.Normal));
+        StringAssert.Contains(vm.FirstBlockerTitle, "PhotoEditor");
+        StringAssert.StartsWith(vm.MoreBlockersText, "1 more thing");      // the charger is only in the way of a trial
+        Assert.AreEqual("Also in the way", vm.OtherItemsHeading);
+        CollectionAssert.AreEqual(new[] { ReadinessCode.UsbControllerOnGpu, ReadinessCode.DisplayOnGpu, ReadinessCode.OnCharger }, vm.OtherItems.Select(i => i.Item.Code).ToList(), "nothing is said twice");
+
+        // Nothing is in the way, and no other state shows it.
+        vm.ApplyReadiness(Says(new ReadinessItem(ReadinessCode.UsbControllerOnGpu, Severity.Notice)));
+        Assert.IsFalse(vm.HasFirstBlocker);
+        Assert.AreEqual((true, "Good to know", ""), (vm.HasOtherItems, vm.OtherItemsHeading, vm.MoreBlockersText));
+        client.EmitStatus(In(ServiceState.Parked));
+        Assert.IsFalse(vm.HasFirstBlocker || vm.HasOtherItems);
+
+        // Before the trial, what stops the trial counts. That it is needed is what the state says already.
+        client.NextReadiness = Says(new ReadinessItem(ReadinessCode.OnCharger, Severity.BlocksTrial), new ReadinessItem(ReadinessCode.TrialNeeded, Severity.Notice));
+        client.EmitStatus(In(ServiceState.Normal, trialPassed: false));
+        StringAssert.Contains(vm.FirstBlockerTitle, "plugged in");
+        Assert.IsFalse(vm.HasOtherItems);
+        client.EmitConnectionState(ServiceConnectionState.Disconnected);
+        Assert.IsFalse(vm.HasFirstBlocker);
+    }
+
+    [TestMethod]
+    public async Task ARefusalBecauseOfAppsIsExplainedWhereItLeadsAndEndsWithItsCause()
+    {
+        var (vm, client, _, _, _) = CreateVm();
+        using var _ = vm;
+        client.EmitStatus(In(ServiceState.Normal));
+        client.NextGpuUsers = new GpuUsers(false, new[] { new GpuUser(1001, "EditorApp", false), new GpuUser(4, "dwm.exe", true) });
+        CommandReply Answer(Command command, int? _) => command switch
+        {
+            Command.Park => new CommandReply(Refusal.GpuInUse),
+            Command.GetGpuUsers => new CommandReply(Refusal.None, client.NextGpuUsers.ToFields()),
+            _ => new CommandReply(Refusal.None, client.NextReadiness.ToFields()),
+        };
+        client.Responder = Answer;
+
+        await vm.ParkAsync();
+        Assert.AreEqual(AppPage.GpuUsers, vm.ActivePage);
+        Assert.IsTrue(vm.ShowAlertBanner, "the reason is on the page that opened");
+        vm.ActivePage = AppPage.Help;
+        Assert.IsFalse(vm.ShowAlertBanner);
+        vm.ActivePage = AppPage.Overview;
+        Assert.IsTrue(vm.ShowAlertBanner);
+
+        vm.ActivePage = AppPage.GpuUsers;
+        vm.GpuUsers.Users.Single(u => u.CanSelect).IsSelected = true;
+        await vm.GpuUsers.CloseSelectedNormallyAsync();
+        Assert.IsFalse(vm.HasAlertBanner, "the app is closed, and Windows' own programs are not in the way");
+
+        // The list never showed a cause: then the alert is all that says why nothing happened.
+        client.NextGpuUsers = new GpuUsers(false, Array.Empty<GpuUser>());
+        await vm.ParkAsync();
+        vm.ApplyReadiness(Says());
+        Assert.IsTrue(vm.ShowAlertBanner);
+    }
+
+    [TestMethod]
+    public async Task ARefusalAsksAgainWhatIsInTheWayAndGoesOnceThatIsOver()
+    {
+        var (vm, client, _, _, _) = CreateVm();
+        using var _ = vm;
+        client.EmitStatus(In(ServiceState.Normal));
+        client.NextReadiness = Says(new ReadinessItem(ReadinessCode.DisplayOnGpu, Severity.BlocksParking, "Monitor"));
+        client.Responder = (command, _) => command == Command.Park ? new CommandReply(Refusal.DisplayAttached) : new CommandReply(Refusal.None, client.NextReadiness.ToFields());
+        await vm.ParkAsync();
+        Assert.IsTrue(vm.ShowAlertBanner && vm.HasFirstBlocker);
+        vm.ApplyReadiness(Says());
+        Assert.IsFalse(vm.HasAlertBanner || vm.HasFirstBlocker);
+    }
+
+    [TestMethod]
+    public async Task WithoutTheNvidiaDriverTheMainButtonIsToGetIt()
+    {
+        var (vm, client, _, _, launcher) = CreateVm();
+        using var _ = vm;
+        foreach (var (state, bringBack) in new[] { (ServiceState.Parked, true), (ServiceState.NeedsAttention, true), (ServiceState.RestartNeeded, false) })
+        {
+            client.EmitStatus(In(state, missing: true));
+            Assert.AreEqual("Get the NVIDIA driver", vm.PrimaryActionLabel, state.ToString());
+            Assert.AreEqual((true, bringBack, false), (vm.CanRunPrimaryAction, vm.ShowBringBackAsSecondary, vm.ShowDriverPageAsSecondary), state.ToString());
+            launcher.OpenedUrls.Clear();
+            await vm.ExecutePrimaryActionAsync();
+            Assert.AreEqual(MainViewModel.DriverPageUrl, launcher.OpenedUrls.Single());
+        }
+        Assert.IsFalse(client.SentCommands.Any(c => c.Command == Command.BringBack));
+
+        // What replaced ours can be the new NVIDIA driver already.
+        client.EmitStatus(In(ServiceState.Replaced, missing: true));
+        Assert.AreEqual(("Park GPU again", true, true), (vm.PrimaryActionLabel, vm.ShowBringBackAsSecondary, vm.ShowDriverPageAsSecondary));
+        client.EmitStatus(In(ServiceState.Parked));
+        Assert.AreEqual(("Bring back GPU", false, false), (vm.PrimaryActionLabel, vm.ShowBringBackAsSecondary, vm.ShowDriverPageAsSecondary));
+    }
+
+    [TestMethod]
+    public void WhatHappensBehindAHiddenWindowIsNoticedOnce()
+    {
+        List<AppNotice> After(Action<StubServiceClient> change, params Status[] before)
+        {
+            var (vm, client, _, _, _) = CreateVm();
+            using var _ = vm;
+            foreach (var s in before) client.EmitStatus(s);
+            var notices = new List<AppNotice>();
+            vm.NoticeRaised += notices.Add;
+            change(client);
+            return notices;
+        }
+
+        foreach (var state in new[] { ServiceState.Replaced, ServiceState.NeedsAttention, ServiceState.RestartNeeded })
+        {
+            var once = After(c =>
+            {
+                c.EmitStatus(In(state));
+                c.EmitStatus(In(state));
+                c.EmitConnectionState(ServiceConnectionState.Disconnected);
+                c.EmitStatus(In(state));
+            }, In(ServiceState.Parked));
+            Assert.AreEqual(AppPage.Overview, once.Single().Page, state.ToString());
+            // For example after an update that restarted Windows: the app starts in the tray.
+            Assert.AreEqual(1, After(c => c.EmitStatus(In(state))).Count, $"{state} at the start");
+            Assert.AreEqual(2, After(c => { c.EmitStatus(In(state)); c.EmitStatus(In(ServiceState.Normal)); c.EmitStatus(In(state)); }).Count, $"{state} a second time");
+        }
+
+        var running = new Status { State = ServiceState.Trial, Operation = OperationKind.Trial, Step = OperationStep.MeasuringNormal, ServiceVersion = "0.1.0-test" };
+        var ended = In(ServiceState.Normal, last: OperationKind.Trial, outcome: Outcome.Succeeded);
+        ended.Verdict = TrialVerdict.Works;
+        var trial = After(c => { c.EmitStatus(ended); c.EmitStatus(ended); }, running).Single();
+        Assert.AreEqual(AppPage.Trial, trial.Page);
+        StringAssert.Contains(trial.Message.Detail, "passed");
+        Assert.AreEqual(0, After(c => c.EmitStatus(In(ServiceState.Normal, last: OperationKind.Trial, outcome: Outcome.Cancelled)), running).Count, "the user cancelled it");
+        Assert.AreEqual(0, After(c => { c.EmitStatus(In(ServiceState.Normal)); c.EmitStatus(In(ServiceState.Parked)); }).Count, "nothing to call the user for");
+    }
+
+    [TestMethod]
+    public async Task ATrayActionThatOpensTheWindowNeedsNoNotificationToo()
+    {
+        var (vm, client, _, _, _) = CreateVm();
+        using var _ = vm;
+        var (opened, noticed) = (0, 0);
+        vm.TrayActionFailed += () => opened++;
+        vm.NoticeRaised += _ => noticed++;
+        client.EmitStatus(In(ServiceState.Normal));
+        await vm.ParkFromTrayAsync();
+        var failed = In(ServiceState.RestartNeeded, last: OperationKind.Park, outcome: Outcome.RestartNeeded);
+        failed.LastFinished = new DateTime(2026, 12, 31, 10, 0, 0, DateTimeKind.Utc);
+        client.EmitStatus(failed);
+        Assert.AreEqual((1, 0), (opened, noticed));
+    }
+
+    [TestMethod]
+    public void TheQrCodeLeadsToTheRecoveryGuide()
+    {
+        Assert.AreEqual(RecoveryGuide.Url, ReadQrCode(RecoveryGuide.QrRows));
+        StringAssert.StartsWith(CompatibilityReportBuilder.NewIssueBaseUrl, RecoveryGuide.Url.Substring(0, RecoveryGuide.Url.IndexOf("/blob/", StringComparison.Ordinal)));
+        var (vm, _, _, _, launcher) = CreateVm();
+        using var _ = vm;
+        vm.Help.OpenRecoveryGuideCommand.Execute(null);
+        Assert.AreEqual(RecoveryGuide.Url, launcher.OpenedUrls.Single());
+    }
+
+    /// <summary>Just enough for ours: version 4, error correction L (so all data is in one block), bytes. Corrects no errors.</summary>
+    private static string ReadQrCode(string[] rows)
+    {
+        var n = rows.Length;
+        Assert.AreEqual(33, n);
+        Assert.IsTrue(rows.All(r => r.Length == n));
+        bool Dark(int r, int c) => rows[r][c] == '#';
+        var format = 0;
+        for (var c = 0; c < 5; c++) format = format << 1 | (Dark(8, c) ? 1 : 0);
+        format ^= 0b10101;
+        Assert.AreEqual(1, format >> 3, "level L");
+        bool Masked(int r, int c) => (format & 7) switch
+        {
+            0 => (r + c) % 2 == 0,
+            1 => r % 2 == 0,
+            2 => c % 3 == 0,
+            3 => (r + c) % 3 == 0,
+            4 => (r / 2 + c / 3) % 2 == 0,
+            5 => r * c % 2 + r * c % 3 == 0,
+            6 => (r * c % 2 + r * c % 3) % 2 == 0,
+            _ => ((r + c) % 2 + r * c % 3) % 2 == 0,
+        };
+        bool IsPattern(int r, int c) => r < 9 && (c < 9 || c >= n - 8) || r >= n - 8 && c < 9 || r == 6 || c == 6 || Math.Abs(r - (n - 7)) <= 2 && Math.Abs(c - (n - 7)) <= 2;
+
+        var bits = new List<bool>();
+        var up = true;
+        for (var right = n - 1; right > 0; right -= 2)
+        {
+            if (right == 6) right--;
+            for (var i = 0; i < n; i++)
+            {
+                var r = up ? n - 1 - i : i;
+                foreach (var c in new[] { right, right - 1 })
+                    if (!IsPattern(r, c)) bits.Add(Dark(r, c) ^ Masked(r, c));
+            }
+            up = !up;
+        }
+        int Number(int from, int length) => bits.Skip(from).Take(length).Aggregate(0, (value, bit) => value << 1 | (bit ? 1 : 0));
+        Assert.AreEqual(4, Number(0, 4), "bytes");
+        return Encoding.ASCII.GetString(Enumerable.Range(0, Number(4, 8)).Select(i => (byte)Number(12 + 8 * i, 8)).ToArray());
+    }
+
     [TestMethod]
     public async Task AnAppWithoutAWindowIsLeftToTheUser()
     {
@@ -784,11 +1003,14 @@ public class BehaviorAndSafetyTests
     public void AMissingBrowserIsSaidAndDoesNotEndTheApp()
     {
         using var vm = new MainViewModel(new StubServiceClient(), new StubScreenAwakeController(), new StubProcessCloser(), new BrokenLauncher(), dispatch: a => a());
-        foreach (var command in new[] { vm.Help.OpenCompatibilityReportCommand, vm.Help.OpenStartupSettingsCommand })
+        foreach (var command in new[] { vm.Help.OpenCompatibilityReportCommand, vm.Help.OpenStartupSettingsCommand, vm.Help.OpenRecoveryGuideCommand })
         {
             command.Execute(null);
             Assert.IsFalse(string.IsNullOrWhiteSpace(vm.Help.ErrorBanner?.NextStep));
         }
+        vm.ApplyStatusDirect(In(ServiceState.Parked, missing: true));
+        vm.PrimaryActionCommand.Execute(null);
+        StringAssert.Contains(vm.AlertBanner!.NextStep, "nvidia.com/drivers");
     }
 
     [TestMethod]

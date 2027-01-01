@@ -200,6 +200,34 @@ public class CopyAndVocabularyTests
         }
     }
 
+    /// <summary>Windows cuts off what is longer, without a word.</summary>
+    [TestMethod]
+    public void EveryNotificationFitsAndSaysWhatToDo()
+    {
+        var all = new List<CopyMessage>();
+        foreach (ServiceState state in Enum.GetValues(typeof(ServiceState)))
+            foreach (var missing in new[] { false, true })
+                if (AppCopy.ForNotification(state, missing) is { } notice) all.Add(notice);
+        Assert.AreEqual(6, all.Count);
+        foreach (TrialVerdict verdict in Enum.GetValues(typeof(TrialVerdict)))
+            all.Add(AppCopy.ForTrialNotification(AppCopy.ForTrialVerdict(verdict, 15.2, 6.1)));
+        foreach (var notice in all)
+        {
+            AssertValidCopy(notice, notice.Title);
+            Assert.IsTrue(notice.Title.Length <= AppCopy.MaxNotificationTitle, notice.Title);
+            Assert.IsTrue($"{notice.Detail} {notice.NextStep}".Length <= AppCopy.MaxNotificationText, notice.Detail);
+            Assert.IsFalse(ForbiddenWords.IsMatch($"{notice.Title} {notice.Detail} {notice.NextStep}"), notice.Title);
+        }
+    }
+
+    [TestMethod]
+    public void FirstTimeUsersAreToldWhatParkingIs()
+    {
+        var first = AppCopy.ForState(ServiceState.Normal, ParkedDetail.None, trialPassed: false, pausedForUpdate: false, updateFinished: false);
+        Assert.AreEqual(AppCopy.WhatParkingDoes, first.Detail);
+        StringAssert.Contains(first.NextStep, "8-minute trial");
+    }
+
     [TestMethod]
     public void ConsentPointsMatchContractWordForWordForBothRoutes()
     {

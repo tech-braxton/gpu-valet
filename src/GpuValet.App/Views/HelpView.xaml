@@ -87,6 +87,8 @@
                             AutomationProperties.Name="Copy valetctl recover command" />
                 </StackPanel>
 
+                <views:PhoneGuideView ShowOpenInBrowser="True" Margin="0,14,0,0" />
+
                 <Border Style="{StaticResource SubtlePanelStyle}" Margin="0,14,0,0" Padding="14,12">
                     <DockPanel LastChildFill="True">
                         <Button DockPanel.Dock="Right"
