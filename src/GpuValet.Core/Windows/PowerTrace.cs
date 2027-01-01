@@ -224,7 +224,10 @@ internal sealed class PowerTrace : IPowerEvents
 
     private static void Enable(ulong session, Guid provider, ulong keywords, params ushort[] ids) => Enable(session, provider, keywords, ids, 0);
 
-    /// <summary>Only the events with these numbers, so that listening costs next to nothing.</summary>
+    /// <summary>
+    /// Keeps only the events with these numbers. Windows filters by event number only after building each event of the
+    /// keyword, so every event of the keyword still costs CPU; this is why the session runs only while tracking is on.
+    /// </summary>
     /// <param name="withStack">For this one, Windows also tells where it was asked. 0 for none.</param>
     private static void Enable(ulong session, Guid provider, ulong keywords, ushort[] ids, ushort withStack)
     {

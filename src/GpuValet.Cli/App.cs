@@ -29,6 +29,8 @@ Options
   --json                 one JSON object, for scripts
   --no-wait              do not wait until the GPU has been switched
   trial --accept <n>     you have read version <n> of the notes that 'valetctl trial' shows
+  wakes --on             start counting what wakes the GPU
+  wakes --off            stop counting what wakes the GPU (keeps the results)
   wakes --reset          start that count anew
 
 Exit codes
@@ -48,7 +50,8 @@ Exit codes
     private readonly bool _canAsk;
     private readonly TextReader _in;
     private readonly TextWriter _out, _err;
-    private bool _json, _noWait, _reset;
+    private bool _json, _noWait;
+    private Command? _wakeAction;
     private int? _accept;
 
     public App(Func<Task<Stream>> connect, Func<int> recover, Func<bool> isElevated, bool canAsk, TextReader input, TextWriter output, TextWriter error) =>
@@ -90,7 +93,9 @@ Exit codes
             {
                 case "--json": break;
                 case "--no-wait": _noWait = true; break;
-                case "--reset": _reset = true; break;
+                case "--on": if (!SetWake(Command.TrackWakes)) return null; break;
+                case "--off": if (!SetWake(Command.StopTrackingWakes)) return null; break;
+                case "--reset": if (!SetWake(Command.ResetWakes)) return null; break;
                 case "--accept":
                     if (++i >= args.Length || !int.TryParse(args[i], NumberStyles.None, CultureInfo.InvariantCulture, out var n)) return null;
                     _accept = n;
@@ -101,9 +106,16 @@ Exit codes
                     break;
             }
         if (_accept != null && command != "trial") return null;
-        if (_reset && command != "wakes") return null;
+        if (_wakeAction != null && command != "wakes") return null;
         if (_noWait && command is not ("trial" or "park" or "back" or "pause")) return null;
         return command is "status" or "check" or "trial" or "park" or "back" or "pause" or "wakes" or "diagnostics" or "recover" ? command : null;
+
+        bool SetWake(Command action)
+        {
+            if (_wakeAction != null) return false;
+            _wakeAction = action;
+            return true;
+        }
     }
 
     private End Do(string command) => command switch
@@ -112,7 +124,7 @@ Exit codes
         "check" => Ask(Command.GetReadiness, d => Describe(Readiness.From(d))),
         "diagnostics" => Ask(Command.GetDiagnostics, d => string.Join("\n\n", Diagnostics.From(d).Sections.Select(s => $"== {s.Key}\n{s.Value}"))),
         "recover" => Recover(),
-        "wakes" => _reset ? ResetWakes() : Ask(Command.GetWakes, d => Describe(WakeReport.From(d))),
+        "wakes" => _wakeAction is { } wake ? ChangeWakes(wake) : Ask(Command.GetWakes, d => Describe(WakeReport.From(d))),
         "trial" => Trial(),
         "park" => Operate(Command.Park),
         "back" => Operate(Command.BringBack),
@@ -126,11 +138,20 @@ Exit codes
         return reply.Ok && reply.Data != null ? new End { Data = reply.Data, Text = describe(reply.Data) } : Refused(reply.Refusal, null);
     }
 
-    private End ResetWakes()
+    private End ChangeWakes(Command command)
     {
         using var link = Open();
-        var reply = link.Ask(new Request(link.NextId(), Command.ResetWakes));
-        return reply.Ok ? new End { Text = "The count starts anew." } : Refused(reply.Refusal, null);
+        var reply = link.Ask(new Request(link.NextId(), command));
+        if (!reply.Ok) return Refused(reply.Refusal, null);
+        return new End
+        {
+            Text = command switch
+            {
+                Command.TrackWakes => "Wake tracking is on.",
+                Command.StopTrackingWakes => "Wake tracking is off. Earlier results are kept.",
+                _ => "The count starts anew.",
+            },
+        };
     }
 
     // ---------------------------------------------------------------- operations
@@ -339,21 +360,37 @@ Exit codes
 
     private static string Describe(WakeReport r)
     {
-        var lines = new List<string>();
-        if (!r.Watching) lines.Add("Nothing is being counted now: Windows does not say when the GPU turns on. If this stays so, 'valetctl diagnostics' shows why.");
-        lines.Add(FormattableString.Invariant($"Since {r.Since.ToLocalTime():yyyy-MM-dd HH:mm}:"));
+        var lines = new List<string>
+        {
+            r.Tracking
+                ? r.TrackingSince is { } onSince
+                    ? FormattableString.Invariant($"Wake tracking is on, since {onSince.ToLocalTime():yyyy-MM-dd HH:mm}.")
+                    : "Wake tracking is on."
+                : "Wake tracking is off. Run 'valetctl wakes --on' to switch it on.",
+        };
+        if (r.Tracking && !r.Watching)
+            lines.Add("Nothing is being counted right now: Windows does not say when the GPU turns on. If this stays so, 'valetctl diagnostics' shows why.");
+        lines.Add(FormattableString.Invariant($"Recorded since {r.Since.ToLocalTime():yyyy-MM-dd HH:mm}:"));
         foreach (GpuMode mode in Enum.GetValues(typeof(GpuMode)))
         {
             var t = r.Of(mode);
-            var hours = t.SecondsWatched / 3600;
-            lines.Add(hours < 0.01 ? $"{Name(mode)}: not watched yet"
-                : FormattableString.Invariant($"{Name(mode)}: {t.Count} wakes in {hours:0.0} h ({t.Count / hours:0.0} per hour), on for {100 * t.SecondsAwake / t.SecondsWatched:0.0}% of the time"));
+            var wakes = t.Count == 1 ? "1 wake" : FormattableString.Invariant($"{t.Count} wakes");
+            if (t.SecondsWatched < 60)
+                lines.Add(t.Count == 0 ? $"{Name(mode)}: not watched yet" : $"{Name(mode)}: {wakes} in under 1 min");
+            else
+            {
+                var rate = t.PerHour is { } perHour ? FormattableString.Invariant($" ({perHour:0.0} per hour)") : "";
+                lines.Add(FormattableString.Invariant($"{Name(mode)}: {wakes} in {FormatWatched(t.SecondsWatched)}{rate}, on for {100 * t.SecondsAwake / t.SecondsWatched:0.0}% of the time"));
+            }
             lines.AddRange(r.Reasons.Where(x => x.Mode == mode).Take(10).Select(x => $"  {x.Count,5}  {Describe(x.Cause, x.Name)}"));
         }
         if (r.Log.Count > 0) lines.Add("Last wakes:");
         lines.AddRange(r.Log.Take(20).Select(e => FormattableString.Invariant($"  {e.Time.ToLocalTime():yyyy-MM-dd HH:mm:ss}  {Name(e.Mode),-6}  {(e.Seconds == null ? "" : FormattableString.Invariant($"{e.Seconds:0} s")),6}  {Describe(e.Cause, e.Name)}")));
         return string.Join("\n", lines);
     }
+
+    private static string FormatWatched(double seconds) =>
+        seconds < 3600 ? FormattableString.Invariant($"{(long)(seconds / 60)} min") : FormattableString.Invariant($"{seconds / 3600:0.0} h");
 
     private static string Name(GpuMode mode) => mode == GpuMode.Parked ? "Parked" : "Normal";
 

@@ -18,8 +18,8 @@ A laptop with two GPUs should turn its NVIDIA GPU off when nothing needs it. Oft
 pays for that. GPU Valet swaps NVIDIA's driver for a tiny one that does nothing except let Windows cut the GPU's power. Apps
 cannot wake it until you bring it back, which takes a few seconds and normally no restart.
 
-If your GPU already sleeps well, parking saves little or nothing. The app counts how often your GPU wakes up, normally and parked,
-and what wakes it, so you can [see for yourself](docs/user/wakes.md).
+If your GPU already sleeps well, parking saves little or nothing. When you want to check, you can switch on [wake tracking](docs/user/wakes.md)
+to record how often your GPU wakes up, normally and parked, and what wakes it.
 
 ## How it works
 

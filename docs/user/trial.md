@@ -6,7 +6,7 @@ Before you can park your GPU for the first time, GPU Valet requires a short tria
 
 Every laptop model handles GPU power differently. The firmware pre-check (*Looks supported*, *Unknown*, or *Looks unsupported*) is advice only. The trial checks that the GPU really turns off when it is parked, that it stays off when a program calls it, and that it comes back cleanly.
 
-It does not measure battery use, as that depends on everything else your laptop does. To see over time whether parking helps you, use the [Wakes page](wakes.md).
+It does not measure battery use, as that depends on everything else your laptop does. If you want to record what wakes your GPU over time, you can switch on tracking on the [Wakes page](wakes.md).
 
 ## Before you start
 

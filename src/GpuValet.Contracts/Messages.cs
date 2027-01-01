@@ -100,6 +100,9 @@ public sealed class Status
     /// <summary>While parked: the original NVIDIA package is no longer on this PC, so the GPU cannot simply be brought back.</summary>
     public bool OriginalDriverMissing { get; set; }
 
+    /// <summary>True while wake tracking is switched on.</summary>
+    public bool TracksWakes { get; set; }
+
     public bool? OnCharger { get; set; }
     public int? BatteryPercent { get; set; }
     /// <summary>What the battery gives now. Null on the charger, or if it cannot be read.</summary>
@@ -125,6 +128,7 @@ public sealed class Status
         .Set("trialTurnedOff", TrialTurnedOff).Set("trialAsked", TrialAsked).Set("trialWoke", TrialWoke)
         .Set("pausedForUpdate", PausedForUpdate).Set("updateFinished", UpdateFinished)
         .Set("originalDriverMissing", OriginalDriverMissing)
+        .Set("tracksWakes", TracksWakes)
         .Set("onCharger", OnCharger).Set("batteryPercent", BatteryPercent).Set("watts", Watts)
         .Set("serviceVersion", ServiceVersion).Set("signing", Signing).Set("order", Order);
 
@@ -138,6 +142,7 @@ public sealed class Status
         TrialTurnedOff = f.Has("trialTurnedOff") ? f.Bool("trialTurnedOff") : null, TrialAsked = f.OptionalInt("trialAsked"), TrialWoke = f.OptionalInt("trialWoke"),
         PausedForUpdate = f.Bool("pausedForUpdate"), UpdateFinished = f.Bool("updateFinished"),
         OriginalDriverMissing = f.Bool("originalDriverMissing"),
+        TracksWakes = f.Bool("tracksWakes"),
         OnCharger = f.Has("onCharger") ? f.Bool("onCharger") : null,
         BatteryPercent = f.OptionalInt("batteryPercent"), Watts = f.OptionalNumber("watts"),
         ServiceVersion = f.Text("serviceVersion"), Signing = f.Enum<SigningRoute>("signing"), Order = f.OptionalInt("order"),

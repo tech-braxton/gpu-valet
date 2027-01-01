@@ -38,7 +38,7 @@ Not planned: AMD GPUs, desktops, external GPUs, Arm, overclocking, fan control, 
 8. Recovery: automatic after a crash, and one button or command by hand.
 9. Diagnostics file, shown to the user before it is saved. Never sent anywhere.
 10. Compatibility report: opens a filled-in GitHub issue in the browser. The user decides whether to post it.
-11. Wake count: how often the GPU is turned on, normally and parked, and by what. So users can compare the two themselves.
+11. Wake count (off by default): how often the GPU is turned on, normally and parked, and by what, when the user switches it on.
 
 **Later:** automatic parking on battery (off by default, never closes apps), a "this game needs the GPU" prompt, battery
 history, update notices, winget, translations.
@@ -87,7 +87,9 @@ Length-prefixed UTF-8 JSON, at most 64 KB per message, version 1.
 | `GetGpuUsers` | none | No, but it can wake the GPU |
 | `GetDiagnostics` | none | No |
 | `GetWakes` | none | No |
-| `ResetWakes` | none | No. It deletes the wake count |
+| `ResetWakes` | none | No. It deletes the wake count, without changing the switch |
+| `TrackWakes` | none | No. Switches wake tracking on and starts its trace session |
+| `StopTrackingWakes` | none | No. Switches wake tracking off and stops its trace session; keeps results |
 | `StartTrial` | version of the consent text that was shown | Yes |
 | `CancelTrial` | none | Yes: brings the GPU back |
 | `Park` | none | Yes |
@@ -161,11 +163,12 @@ If the PC sleeps meanwhile, the step starts again. A result of version 0.1.2 or 
 
 ### Wake count
 
-The service listens to Windows' power events (`Kernel-Power`, `DxgKrnl`, `Kernel-Process`, `Kernel-PnP`, `WMI-Activity`) in a trace session of its own, `GpuValetWakes`.
-It never asks the GPU anything.
+Wake tracking is a plain on/off switch. It is **off by default**, including after an update from 0.2.0 (existing counts in `wakes.json` are kept). While off, no trace session exists at all. Windows makes every event of an enabled keyword before it filters by event number, so keeping a trace session open costs kernel processor time even when few events are kept.
+
+When switched on (`TrackWakes`), the service listens to Windows' power events (`Kernel-Power`, `DxgKrnl`, `Kernel-Process`, `Kernel-PnP`, `WMI-Activity`) in a trace session of its own, `GpuValetWakes`. It never asks the GPU anything. Tracking stays on across closing the app and restarting the service or PC, with no timer or automatic off, until switched off (`StopTrackingWakes`). Switching off keeps the results; switching on again adds to them. Only `ResetWakes` clears them, without changing the switch.
 
 - A wake begins when the GPU or its slot turns on, and ends when both are off. Where the slot never sleeps, the GPU counts alone.
-- It counts for the state at that moment, `Normal` or `Parked`. Switches, the trial and the time that the PC sleeps count for neither.
+- It counts for the state at that moment, `Normal` or `Parked`. Switches, the trial, the time that the PC sleeps and the time while tracking is off count for neither.
 - The cause is the program that asked Windows for the GPU up to half a second before. If that was Windows Management, it is the program that asked there.
   Without one it is the first of these that fits: the PC waking up, the parked driver's own extra cycle, a look for new hardware on the card or its slot
   up to 3 seconds before, the driver that asked for the first device of the card, or *not known*. Windows' own parts that pass on every request (`pci`, `ACPI` and so on) are not named.
@@ -173,9 +176,9 @@ It never asks the GPU anything.
 - The part of the card that was needed first is kept with each wake. For the last 20 wakes while parked that stay *not known*, so are the process, the latest look for
   new hardware, and the list of drivers and offsets that led to the request, without memory addresses. The app shows these only in the copied log.
 - What GPU Valet wakes itself, to list the apps on the GPU, is in the log but not in the totals. The parked driver's extra cycle does count.
-- The comparison needs 30 minutes of each state, and a difference larger than twice the statistical spread of the two counts.
+- A rate per hour is shown for a state only once it has been watched for at least 30 minutes. GPU Valet does not compare the two states or give a verdict, because wakes depend on what the user does.
 - Names of programs are stored without their folder, on this PC only, and are not in the diagnostics.
-- If it fails, everything else goes on, and the app says that nothing is counted.
+- If it fails while tracking is on, everything else goes on, and the app says that Windows is not telling right now.
 
 ## 7. Security
 

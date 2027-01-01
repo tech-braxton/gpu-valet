@@ -134,6 +134,12 @@ internal sealed class PipeServiceClient : IServiceClient
     public async Task<Refusal> ResetWakesAsync(CancellationToken cancel = default) =>
         (await SendAsync(Command.ResetWakes, null, cancel).ConfigureAwait(false)).Refusal;
 
+    public async Task<Refusal> TrackWakesAsync(CancellationToken cancel = default) =>
+        (await SendAsync(Command.TrackWakes, null, cancel).ConfigureAwait(false)).Refusal;
+
+    public async Task<Refusal> StopTrackingWakesAsync(CancellationToken cancel = default) =>
+        (await SendAsync(Command.StopTrackingWakes, null, cancel).ConfigureAwait(false)).Refusal;
+
     public async Task<Refusal> StartTrialAsync(int consentVersion, CancellationToken cancel = default) =>
         (await SendAsync(Command.StartTrial, consentVersion, cancel).ConfigureAwait(false)).Refusal;
 

@@ -87,6 +87,7 @@ public sealed class FakeServiceController
             _forcedRefusals.Clear();
             var route = signing ?? _status.Signing;
             _status = CreateBaseStatus(route);
+            _status.TracksWakes = _wakes.Tracking;
             _readiness = new Readiness(FirmwareHint.LooksSupported, Array.Empty<ReadinessItem>());
             _gpuUsers = new GpuUsers(false, Array.Empty<GpuUser>());
             _diagnostics = CreateDefaultDiagnostics();
@@ -319,8 +320,38 @@ public sealed class FakeServiceController
                     return Reply.Accept(request.Id, _wakes.ToFields());
 
                 case Command.ResetWakes:
-                    _wakes = new WakeReport { Watching = true, Since = DateTime.UtcNow };
+                    _wakes = new WakeReport
+                    {
+                        Tracking = _wakes.Tracking,
+                        TrackingSince = _wakes.TrackingSince,
+                        Watching = _wakes.Tracking && _wakes.Watching,
+                        Since = DateTime.UtcNow,
+                    };
                     return Reply.Accept(request.Id);
+
+                case Command.TrackWakes:
+                    if (!_wakes.Tracking || !_status.TracksWakes)
+                    {
+                        if (!_wakes.Tracking) _wakes.TrackingSince = DateTime.UtcNow;
+                        _wakes.Tracking = true;
+                        _wakes.Watching = true;
+                        _status.TracksWakes = true;
+                        changedStatus = CloneStatus(_status);
+                    }
+                    reply = Reply.Accept(request.Id);
+                    break;
+
+                case Command.StopTrackingWakes:
+                    if (_wakes.Tracking || _status.TracksWakes)
+                    {
+                        _wakes.Tracking = false;
+                        _wakes.TrackingSince = null;
+                        _wakes.Watching = false;
+                        _status.TracksWakes = false;
+                        changedStatus = CloneStatus(_status);
+                    }
+                    reply = Reply.Accept(request.Id);
+                    break;
 
                 case Command.StartTrial:
                     reply = HandleStartTrialLocked(request, out changedStatus, out postReplyWork);
@@ -690,6 +721,7 @@ public sealed class FakeServiceController
         GpuName = "NVIDIA GeForce RTX 4070 Laptop GPU",
         TrialPassed = false,
         Verdict = TrialVerdict.None,
+        TracksWakes = true,
         OnCharger = false,
         BatteryPercent = 78,
         Watts = 14.8,
@@ -702,7 +734,7 @@ public sealed class FakeServiceController
         var now = DateTime.UtcNow;
         return new WakeReport
         {
-            Watching = true, Since = now.AddHours(-9),
+            Tracking = true, TrackingSince = now.AddHours(-9), Watching = true, Since = now.AddHours(-9),
             Normal = new WakeTotals { Count = 41, SecondsWatched = 5 * 3600, SecondsAwake = 620 },
             Parked = new WakeTotals { Count = 2, SecondsWatched = 4 * 3600, SecondsAwake = 27 },
             Reasons = new[]
@@ -744,6 +776,7 @@ public sealed class FakeServiceController
         PausedForUpdate = s.PausedForUpdate,
         UpdateFinished = s.UpdateFinished,
         OriginalDriverMissing = s.OriginalDriverMissing,
+        TracksWakes = s.TracksWakes,
         OnCharger = s.OnCharger,
         BatteryPercent = s.BatteryPercent,
         Watts = s.Watts,

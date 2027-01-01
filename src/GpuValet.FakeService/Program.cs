@@ -93,7 +93,7 @@ internal static class Program
                         return;
 
                     case "help":
-                        Console.WriteLine("Commands: scenario <name>, state <ServiceState> [ParkedDetail], refuse <Command> <Refusal>, clear-refusals, watts <number>, charger <on|off>, driver-missing <on|off>, drop, stop, start, update-finished, quit");
+                        Console.WriteLine("Commands: scenario <name>, state <ServiceState> [ParkedDetail], refuse <Command> <Refusal>, clear-refusals, watts <number>, charger <on|off>, driver-missing <on|off>, wakes <on|off>, drop, stop, start, update-finished, quit");
                         break;
 
                     case "scenario" when parts.Length >= 2 && Enum.TryParse(parts[1], true, out FakeScenario sc):
@@ -137,6 +137,12 @@ internal static class Program
                         var missing = parts[1].Equals("on", StringComparison.OrdinalIgnoreCase);
                         controller.UpdateStatus(s => s.OriginalDriverMissing = missing);
                         Console.WriteLine($"OriginalDriverMissing set to {missing}.");
+                        break;
+
+                    case "wakes" when parts.Length >= 2:
+                        var track = parts[1].Equals("on", StringComparison.OrdinalIgnoreCase);
+                        controller.HandleRequest(new Request(0, track ? Command.TrackWakes : Command.StopTrackingWakes), out _);
+                        Console.WriteLine($"Wake tracking set to {track}.");
                         break;
 
                     case "drop":
