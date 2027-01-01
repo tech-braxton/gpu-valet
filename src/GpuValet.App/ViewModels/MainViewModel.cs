@@ -118,7 +118,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             goOn: () => _status is { State: ServiceState.Normal, TrialPassed: false } ? OpenTrialSetupAsync() : ParkFromOtherPageAsync());
         GpuUsers.UsersChanged += OnGpuUsersChanged;
         Help = new HelpViewModel(_client, _launcher, appVersion);
-        Wakes = new WakesViewModel(_client, _confirm);
+        Wakes = new WakesViewModel(_client, _confirm, _utcNow);
 
         PrimaryActionCommand = new AsyncRelayCommand(ExecutePrimaryActionAsync, () => CanRunPrimaryAction);
         ParkCommand = new AsyncRelayCommand(ParkAsync, () => CanPark);

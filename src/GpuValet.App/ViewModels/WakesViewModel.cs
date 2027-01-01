@@ -74,15 +74,18 @@ public sealed class WakesViewModel : ObservableObject
 
     private readonly IServiceClient _client;
     private readonly Func<string, bool> _confirm;
-    private bool _isConnected, _isAsking;
+    private readonly Func<DateTime> _utcNow;
+    private bool _isConnected, _isRefreshing, _isUserActionRunning;
+    private int _generation;
     private WakeReport? _report;
     private CopyMessage? _errorBanner;
 
-    public WakesViewModel(IServiceClient client, Func<string, bool> confirm)
+    public WakesViewModel(IServiceClient client, Func<string, bool> confirm, Func<DateTime>? utcNow = null)
     {
-        (_client, _confirm) = (client, confirm);
-        ToggleTrackingCommand = new AsyncRelayCommand(ToggleTrackingAsync, () => _isConnected && _report != null && !_isAsking);
-        ClearCommand = new AsyncRelayCommand(ClearAsync, () => _isConnected && HasResults && !_isAsking);
+        (_client, _confirm, _utcNow) = (client, confirm, utcNow ?? (() => DateTime.UtcNow));
+        // Keep the switch enabled while its own command or a silent refresh runs so keyboard focus stays on it.
+        ToggleTrackingCommand = new AsyncRelayCommand(ToggleTrackingAsync, () => _isConnected && _report != null, disableWhileRunning: false);
+        ClearCommand = new AsyncRelayCommand(ClearAsync, () => _isConnected && HasResults && !_isUserActionRunning);
     }
 
     public AsyncRelayCommand ToggleTrackingCommand { get; }
@@ -108,7 +111,11 @@ public sealed class WakesViewModel : ObservableObject
             if (_report.TrackingSince is DateTime since)
             {
                 var local = since.ToLocalTime();
-                return $"On since {local.ToString("dddd", CultureInfo.CurrentCulture)} {local.ToString("t", CultureInfo.CurrentCulture)}";
+                var days = (_utcNow().ToLocalTime().Date - local.Date).Days;
+                var when = days is >= 0 and <= 6
+                    ? $"{local.ToString("dddd", CultureInfo.CurrentCulture)} {local.ToString("t", CultureInfo.CurrentCulture)}"
+                    : local.ToString("g", CultureInfo.CurrentCulture);
+                return $"On since {when}";
             }
             return "On";
         }
@@ -132,59 +139,93 @@ public sealed class WakesViewModel : ObservableObject
     public void ApplyConnectionState(ServiceConnectionState state)
     {
         _isConnected = state == ServiceConnectionState.Connected;
-        if (!_isConnected) ErrorBanner = AppCopy.ForDisconnected(state == ServiceConnectionState.Connecting);
-        else if (ErrorBanner?.Badge == StatusBadgeKind.Disconnected) ErrorBanner = null;
+        if (!_isConnected)
+        {
+            _generation++;
+            ErrorBanner = AppCopy.ForDisconnected(state == ServiceConnectionState.Connecting);
+        }
+        else if (ErrorBanner?.Badge == StatusBadgeKind.Disconnected)
+        {
+            ErrorBanner = null;
+        }
         RaiseCommandStates();
     }
 
-    /// <summary>When the page opens, and every 10 seconds while tracking is on and the page is shown.</summary>
-    public Task RefreshAsync() => AskAsync("Reading the wake count", LoadReportAsync);
-
-    private async Task ToggleTrackingAsync()
+    /// <summary>When the page opens, and every 10 seconds while it can be seen.</summary>
+    public async Task RefreshAsync()
     {
-        if (_report == null) return;
+        if (!_isConnected || _isRefreshing || _isUserActionRunning) return;
+        _isRefreshing = true;
+        var generation = ++_generation;
+        try
+        {
+            await LoadReportAsync(generation);
+        }
+        catch (TimeoutException) { if (generation == _generation) ErrorBanner = AppCopy.ForCommandTimeout("Reading the wake count"); }
+        catch (ProtocolException e) { if (generation == _generation) ErrorBanner = AppCopy.ForRefusal(e.Refusal); }
+        catch (Exception e) when (e is IOException or ObjectDisposedException or OperationCanceledException)
+        {
+            if (generation == _generation) ErrorBanner = AppCopy.ForDisconnected(connecting: false);
+        }
+        finally
+        {
+            _isRefreshing = false;
+        }
+    }
+
+    private Task ToggleTrackingAsync()
+    {
+        if (_report == null) return Task.CompletedTask;
         var turnOn = !_report.Tracking;
-        await AskAsync(turnOn ? "Turning wake tracking on" : "Turning wake tracking off", async () =>
+        return RunUserActionAsync(turnOn ? "Turning wake tracking on" : "Turning wake tracking off", async () =>
         {
             var refusal = turnOn ? await _client.TrackWakesAsync() : await _client.StopTrackingWakesAsync();
             if (refusal != Refusal.None) ErrorBanner = AppCopy.ForRefusal(refusal);
-            else await LoadReportAsync();
+            else await LoadReportAsync(++_generation);
         });
     }
 
-    private async Task ClearAsync()
+    private Task ClearAsync()
     {
-        if (!_confirm(AppCopy.ClearWakesQuestion)) return;
-        await AskAsync("Clearing the wake count", async () =>
+        if (!_confirm(AppCopy.ClearWakesQuestion)) return Task.CompletedTask;
+        return RunUserActionAsync("Clearing the wake count", async () =>
         {
             var refusal = await _client.ResetWakesAsync();
             if (refusal != Refusal.None) ErrorBanner = AppCopy.ForRefusal(refusal);
-            else await LoadReportAsync();
+            else await LoadReportAsync(++_generation);
         });
     }
 
-    private async Task LoadReportAsync()
+    private async Task RunUserActionAsync(string what, Func<Task> action)
     {
-        var (refusal, report) = await _client.GetWakesAsync();
-        if (refusal != Refusal.None) ErrorBanner = AppCopy.ForRefusal(refusal);
-        else if (report != null) { ErrorBanner = null; Apply(report); }
-    }
-
-    private async Task AskAsync(string what, Func<Task> ask)
-    {
-        if (!_isConnected || _isAsking) return;
-        _isAsking = true;
-        RaiseCommandStates();
-        try { await ask(); }
+        if (!_isConnected || _isUserActionRunning) return;
+        _isUserActionRunning = true;
+        _generation++;      // drops any silent refresh that was already in flight
+        ClearCommand.RaiseCanExecuteChanged();
+        try
+        {
+            await action();
+        }
         catch (TimeoutException) { ErrorBanner = AppCopy.ForCommandTimeout(what); }
         catch (ProtocolException e) { ErrorBanner = AppCopy.ForRefusal(e.Refusal); }
-        catch (Exception e) when (e is IOException or ObjectDisposedException or OperationCanceledException) { ErrorBanner = AppCopy.ForDisconnected(connecting: false); }
+        catch (Exception e) when (e is IOException or ObjectDisposedException or OperationCanceledException)
+        {
+            ErrorBanner = AppCopy.ForDisconnected(connecting: false);
+        }
         finally
         {
-            _isAsking = false;
+            _isUserActionRunning = false;
             OnPropertyChanged(nameof(IsTracking));
-            RaiseCommandStates();
+            ClearCommand.RaiseCanExecuteChanged();
         }
+    }
+
+    private async Task LoadReportAsync(int generation)
+    {
+        var (refusal, report) = await _client.GetWakesAsync();
+        if (generation != _generation) return;
+        if (refusal != Refusal.None) ErrorBanner = AppCopy.ForRefusal(refusal);
+        else if (report != null) { ErrorBanner = null; Apply(report); }
     }
 
     private void RaiseCommandStates()
@@ -195,6 +236,8 @@ public sealed class WakesViewModel : ObservableObject
 
     public void Apply(WakeReport report)
     {
+        var hadReport = HasReport;
+        var hadResults = HasResults;
         _report = report;
         Show(Reasons, report.Reasons.Take(ShownReasons).Select(r => new WakeLine(AppCopy.ModeName(r.Mode), AppCopy.ForWakeCause(r.Cause, r.Name), $"{r.Count}x")));
         Show(Wakes, report.Log.Take(ShownWakes).Select(e => new WakeLine(AppCopy.ModeName(e.Mode), AppCopy.ForWakeCause(e.Cause, e.Name), When(e))));
@@ -204,7 +247,8 @@ public sealed class WakesViewModel : ObservableObject
             nameof(TrackingStatus), nameof(Normal), nameof(Parked), nameof(WatchingNote), nameof(HasWakes), nameof(HasReasons),
         })
             OnPropertyChanged(name);
-        RaiseCommandStates();
+        if (hadReport != HasReport) ToggleTrackingCommand.RaiseCanExecuteChanged();
+        if (hadResults != HasResults) ClearCommand.RaiseCanExecuteChanged();
     }
 
     private static string When(WakeEntry e)
@@ -228,7 +272,8 @@ public sealed class WakesViewModel : ObservableObject
         if (_report == null) return string.Empty;
         var text = new StringBuilder();
         foreach (var s in new[] { Normal!, Parked! }) text.AppendLine(s.Spoken);
-        text.AppendLine(TrackingStatus).AppendLine().AppendLine("Time\tState\tSeconds\tCause\tFirst\tDetails");
+        text.AppendLine($"Counting since {_report.Since.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)}.")
+            .AppendLine().AppendLine("Time\tState\tSeconds\tCause\tFirst\tDetails");
         foreach (var e in _report.Log)
             text.AppendLine(string.Join("\t", e.Time.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture), AppCopy.ModeName(e.Mode),
                 e.Seconds?.ToString("0.0", CultureInfo.InvariantCulture) ?? "", AppCopy.ForWakeCause(e.Cause, e.Name), AppCopy.ForCardPart(e.First), e.Details ?? ""));
