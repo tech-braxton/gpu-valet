@@ -979,60 +979,320 @@ public class BehaviorAndSafetyTests
         StringAssert.StartsWith(vm.GpuUsers.StatusMessage, "No apps");
     }
 
-    private static WakeReport Counted(int normal, double normalHours, int parked, double parkedHours) => new()
+    private static WakeReport Counted(
+        int normal,
+        double normalMinutes,
+        int parked,
+        double parkedMinutes,
+        bool tracking = true,
+        bool watching = true,
+        DateTime? trackingSince = null,
+        double? normalAwakeSeconds = null,
+        double? parkedAwakeSeconds = null) => new()
     {
-        Watching = true, Since = new DateTime(2026, 12, 28, 8, 0, 0, DateTimeKind.Utc),
-        Normal = new WakeTotals { Count = normal, SecondsWatched = normalHours * 3600, SecondsAwake = normal * 13.5 },
-        Parked = new WakeTotals { Count = parked, SecondsWatched = parkedHours * 3600, SecondsAwake = parked * 13.5 },
-        Reasons = new[] { new WakeReason(GpuMode.Normal, WakeCause.Program, "PhotoEditor", normal) },
-        Log = new[] { new WakeEntry(new DateTime(2026, 12, 28, 9, 0, 0, DateTimeKind.Utc), GpuMode.Normal, WakeCause.Program, "PhotoEditor", 13.5) },
+        Tracking = tracking,
+        TrackingSince = tracking ? trackingSince ?? new DateTime(2026, 12, 29, 14, 10, 0, DateTimeKind.Utc) : null,
+        Watching = watching,
+        Since = new DateTime(2026, 12, 28, 8, 0, 0, DateTimeKind.Utc),
+        Normal = new WakeTotals { Count = normal, SecondsWatched = normalMinutes * 60, SecondsAwake = normalAwakeSeconds ?? normal * 13.5 },
+        Parked = new WakeTotals { Count = parked, SecondsWatched = parkedMinutes * 60, SecondsAwake = parkedAwakeSeconds ?? parked * 13.5 },
+        Reasons = normal > 0 ? new[] { new WakeReason(GpuMode.Normal, WakeCause.Program, "PhotoEditor", normal) } : Array.Empty<WakeReason>(),
+        Log = normal > 0 ? new[] { new WakeEntry(new DateTime(2026, 12, 28, 9, 0, 0, DateTimeKind.Utc), GpuMode.Normal, WakeCause.Program, "PhotoEditor", 13.5) } : Array.Empty<WakeEntry>(),
     };
 
     [TestMethod]
-    public void WakesAreComparedPerHourAndOnlyWithEnoughOfBoth()
+    public async Task WakeTrackingSwitchFollowsTheServiceAndHandlesRefusalAndDisconnect()
     {
-        var c = WakeComparison.From(Counted(40, 5, 2, 4))!;
-        Assert.AreEqual(("8.0 per hour", "0.5 per hour", 1.0), (c.NormalText, c.ParkedText, c.NormalShare));
-        StringAssert.Contains(c.Summary, "less often");
-        StringAssert.Contains(WakeComparison.From(Counted(2, 4, 40, 4))!.Summary, "more often");
-        StringAssert.Contains(WakeComparison.From(Counted(3, 1, 1, 1))!.Summary, "No clear difference", "two wakes are chance");
-        StringAssert.Contains(WakeComparison.From(Counted(0, 1, 0, 1))!.Summary, "No clear difference");
-        Assert.IsNull(WakeComparison.From(Counted(40, 5, 0, 0.4)));
-        Assert.IsNull(WakeComparison.From(null));
+        var now = new DateTime(2026, 12, 29, 15, 0, 0, DateTimeKind.Utc);
+        var since = new DateTime(2026, 12, 29, 14, 10, 0, DateTimeKind.Utc);
+        var client = new StubServiceClient { NextWakes = new WakeReport { Tracking = false, Watching = false, Since = since.AddDays(-1) } };
+        using var vm = new MainViewModel(client, new StubScreenAwakeController(), new StubProcessCloser(), new StubExternalLauncher(), dispatch: a => a(), utcNow: () => now);
+        client.EmitStatus(In(ServiceState.Parked));
+
+        await vm.LookAtWakesAsync();
+        Assert.AreEqual(0, client.SentCommands.Count(c => c.Command == Command.GetWakes), "nobody looks");
+
+        // If the first GetWakes fails while off, a later timer tick recovers and enables the switch.
+        client.Responder = (cmd, _) => cmd == Command.GetWakes ? new CommandReply(Refusal.Failed) : new CommandReply(Refusal.None);
+        await vm.OpenWakesAsync();
+        Assert.IsTrue(vm.IsWakesPage);
+        Assert.IsFalse(vm.Wakes.HasReport);
+        Assert.IsFalse(vm.Wakes.ToggleTrackingCommand.CanExecute(null));
+        Assert.IsTrue(vm.Wakes.HasErrorBanner);
+
+        client.Responder = null;
+        await vm.LookAtWakesAsync();
+        Assert.IsTrue(vm.Wakes.HasReport);
+        Assert.IsFalse(vm.Wakes.HasErrorBanner);
+        Assert.IsFalse(vm.Wakes.IsTracking);
+        Assert.AreEqual("Off. Nothing is recorded.", vm.Wakes.TrackingStatus);
+        Assert.IsTrue(vm.Wakes.ShowOffEmptyNote);
+        Assert.IsFalse(vm.Wakes.ShowResults);
+        Assert.AreEqual("", vm.Wakes.WatchingNote, "no Windows-not-telling note while off");
+        Assert.IsTrue(vm.Wakes.ToggleTrackingCommand.CanExecute(null));
+
+        // Switching on keeps the switch enabled (so Space keeps keyboard focus), ignores further presses
+        // while in flight without showing a wish, then refreshes.
+        var trackWait = new TaskCompletionSource<CommandReply>();
+        client.AsyncResponder = (cmd, _) => cmd switch
+        {
+            Command.TrackWakes => trackWait.Task,
+            Command.GetWakes => Task.FromResult(new CommandReply(Refusal.None, client.NextWakes.ToFields())),
+            _ => Task.FromResult(new CommandReply(Refusal.None)),
+        };
+        var turnOnTask = vm.Wakes.ToggleTrackingCommand.ExecuteAsync();
+        Assert.IsFalse(vm.Wakes.IsTracking, "switch shows the service state, not a wish");
+        Assert.IsTrue(vm.Wakes.ToggleTrackingCommand.CanExecute(null), "switch stays enabled so keyboard focus stays on it");
+        await vm.Wakes.ToggleTrackingCommand.ExecuteAsync();
+        Assert.AreEqual(1, client.SentCommands.Count(c => c.Command == Command.TrackWakes), "further presses are ignored until answered");
+
+        client.NextWakes = Counted(12, 130, 1, 14, tracking: true, watching: true, trackingSince: since, normalAwakeSeconds: 1404, parkedAwakeSeconds: 17);
+        trackWait.SetResult(new CommandReply(Refusal.None));
+        await turnOnTask;
+        client.AsyncResponder = null;
+
+        Assert.IsTrue(vm.Wakes.IsTracking);
+        Assert.IsTrue(vm.Wakes.ToggleTrackingCommand.CanExecute(null));
+        var expectedLocal = since.ToLocalTime();
+        Assert.AreEqual($"On since {expectedLocal.ToString("dddd", System.Globalization.CultureInfo.CurrentCulture)} {expectedLocal.ToString("t", System.Globalization.CultureInfo.CurrentCulture)}", vm.Wakes.TrackingStatus);
+        Assert.IsFalse(vm.Wakes.ShowOffEmptyNote);
+        Assert.IsTrue(vm.Wakes.ShowResults);
+        Assert.AreEqual(1, client.SentCommands.Count(c => c.Command == Command.TrackWakes));
+        Assert.AreEqual(3, client.SentCommands.Count(c => c.Command == Command.GetWakes));
+
+        // Switching off sends StopTrackingWakes, refreshes, and keeps earlier results visible.
+        client.NextWakes = Counted(12, 130, 1, 14, tracking: false, watching: false, normalAwakeSeconds: 1404, parkedAwakeSeconds: 17);
+        await vm.Wakes.ToggleTrackingCommand.ExecuteAsync();
+        Assert.AreEqual(1, client.SentCommands.Count(c => c.Command == Command.StopTrackingWakes));
+        Assert.IsFalse(vm.Wakes.IsTracking);
+        Assert.AreEqual("Off. Nothing is recorded.", vm.Wakes.TrackingStatus);
+        Assert.IsTrue(vm.Wakes.ShowResults, "earlier results stay visible while off");
+        Assert.IsFalse(vm.Wakes.ShowOffEmptyNote);
+        Assert.AreEqual("", vm.Wakes.WatchingNote, "no Windows-not-telling note while off");
+
+        // Refused TrackWakes keeps the switch off and shows the error banner.
+        client.Responder = (cmd, _) => cmd == Command.TrackWakes ? new CommandReply(Refusal.Failed) : new CommandReply(Refusal.None, client.NextWakes.ToFields());
+        await vm.Wakes.ToggleTrackingCommand.ExecuteAsync();
+        Assert.IsFalse(vm.Wakes.IsTracking);
+        Assert.IsTrue(vm.Wakes.HasErrorBanner);
+        client.Responder = null;
+
+        // Disconnected disables the switch and Clear, and sends nothing.
+        var sentBeforeDisconnect = client.SentCommands.Count;
+        client.EmitConnectionState(ServiceConnectionState.Disconnected);
+        Assert.IsFalse(vm.Wakes.ToggleTrackingCommand.CanExecute(null));
+        Assert.IsFalse(vm.Wakes.ClearCommand.CanExecute(null));
+        Assert.IsTrue(vm.Wakes.HasErrorBanner);
+        await vm.Wakes.ToggleTrackingCommand.ExecuteAsync();
+        Assert.AreEqual(sentBeforeDisconnect, client.SentCommands.Count);
     }
 
     [TestMethod]
-    public async Task TheWakesPageShowsTheCountAndStartsAnewOnlyAfterAYes()
+    public async Task SilentWakeRefreshDoesNotDisableButtonsOrOverrideUserClick()
     {
-        var client = new StubServiceClient { NextWakes = Counted(40, 5, 0, 0) };
-        var answer = false;
-        using var vm = new MainViewModel(client, new StubScreenAwakeController(), new StubProcessCloser(), new StubExternalLauncher(), dispatch: a => a(), confirm: _ => answer);
-        client.EmitStatus(In(ServiceState.Parked));
-        await vm.LookAtWakesAsync();
-        Assert.AreEqual(0, client.SentCommands.Count(c => c.Command == Command.GetWakes), "nobody looks");
+        var since = new DateTime(2026, 12, 29, 14, 10, 0, DateTimeKind.Utc);
+        var initial = Counted(12, 130, 1, 14, tracking: false, watching: false, normalAwakeSeconds: 1404, parkedAwakeSeconds: 17);
+        var client = new StubServiceClient { NextWakes = initial };
+        using var vm = new MainViewModel(client, new StubScreenAwakeController(), new StubProcessCloser(), new StubExternalLauncher(), dispatch: a => a(), confirm: _ => true);
+        client.EmitStatus(In(ServiceState.Normal));
         await vm.OpenWakesAsync();
-        Assert.IsTrue(vm.IsWakesPage);
-        Assert.AreEqual(("40 wakes", "Not watched yet"), (vm.Wakes.Normal!.Count, vm.Wakes.Parked!.Detail));
-        StringAssert.Contains(vm.Wakes.Normal.Detail, "8.0 per hour over 5 h 0 min");
-        StringAssert.Contains(vm.Wakes.Hint, "30 minutes");
+
+        var switchCanExecuteChanges = 0;
+        var clearCanExecuteChanges = 0;
+        vm.Wakes.ToggleTrackingCommand.CanExecuteChanged += (_, _) => switchCanExecuteChanges++;
+        vm.Wakes.ClearCommand.CanExecuteChanged += (_, _) => clearCanExecuteChanges++;
+
+        // Silent refresh in flight must never change CanExecute of either command.
+        var staleRefresh = new TaskCompletionSource<CommandReply>();
+        var getWakesCalls = 0;
+        client.AsyncResponder = (cmd, _) => cmd switch
+        {
+            Command.GetWakes when ++getWakesCalls == 1 => staleRefresh.Task,
+            Command.GetWakes => Task.FromResult(new CommandReply(Refusal.None, client.NextWakes.ToFields())),
+            _ => Task.FromResult(new CommandReply(Refusal.None)),
+        };
+
+        var refreshTask = vm.LookAtWakesAsync();
+        Assert.IsTrue(vm.Wakes.ToggleTrackingCommand.CanExecute(null), "silent refresh must not disable the switch");
+        Assert.IsTrue(vm.Wakes.ClearCommand.CanExecute(null), "silent refresh must not disable Clear");
+        Assert.AreEqual((0, 0), (switchCanExecuteChanges, clearCanExecuteChanges));
+
+        // Clicking the switch while that silent refresh is still running must not be lost.
+        client.NextWakes = Counted(12, 130, 1, 14, tracking: true, watching: true, trackingSince: since, normalAwakeSeconds: 1404, parkedAwakeSeconds: 17);
+        await vm.Wakes.ToggleTrackingCommand.ExecuteAsync();
+        Assert.AreEqual(1, client.SentCommands.Count(c => c.Command == Command.TrackWakes));
+        Assert.IsTrue(vm.Wakes.IsTracking);
+
+        // When the older silent refresh finishes later with Tracking = false, it must be dropped.
+        staleRefresh.SetResult(new CommandReply(Refusal.None, initial.ToFields()));
+        await refreshTask;
+        Assert.IsTrue(vm.Wakes.IsTracking, "an answer asked before the switch must not revert it");
+
+        // Same for Clear while a silent refresh is in flight.
+        var staleBeforeClear = new TaskCompletionSource<CommandReply>();
+        getWakesCalls = 0;
+        client.AsyncResponder = (cmd, _) => cmd switch
+        {
+            Command.GetWakes when ++getWakesCalls == 1 => staleBeforeClear.Task,
+            Command.GetWakes => Task.FromResult(new CommandReply(Refusal.None, client.NextWakes.ToFields())),
+            _ => Task.FromResult(new CommandReply(Refusal.None)),
+        };
+        var refreshBeforeClear = vm.LookAtWakesAsync();
+        client.NextWakes = new WakeReport { Tracking = true, TrackingSince = since, Watching = true, Since = since };
+        await vm.Wakes.ClearCommand.ExecuteAsync();
+        Assert.AreEqual(1, client.SentCommands.Count(c => c.Command == Command.ResetWakes));
+        Assert.IsFalse(vm.Wakes.HasResults);
+
+        staleBeforeClear.SetResult(new CommandReply(Refusal.None, initial.ToFields()));
+        await refreshBeforeClear;
+        Assert.IsFalse(vm.Wakes.HasResults, "an answer asked before Clear must not bring old results back");
+        Assert.IsTrue(vm.Wakes.IsTracking);
+    }
+
+    [TestMethod]
+    public async Task WakesTextsCoverNeverWatchedUnderAndOverThirtyMinutesAndCopyLog()
+    {
+        var localNow = new DateTime(2027, 1, 5, 15, 0, 0, DateTimeKind.Local);
+        var now = localNow.ToUniversalTime();
+        var countedSince = new DateTime(2026, 12, 28, 8, 0, 0, DateTimeKind.Utc);
+        var client = new StubServiceClient
+        {
+            NextWakes = Counted(12, 130, 1, 14, tracking: true, watching: true, trackingSince: now.AddHours(-1), normalAwakeSeconds: 1404, parkedAwakeSeconds: 17),
+        };
+        using var vm = new MainViewModel(client, new StubScreenAwakeController(), new StubProcessCloser(), new StubExternalLauncher(), dispatch: a => a(), utcNow: () => now);
+        client.EmitStatus(In(ServiceState.Normal));
+        await vm.OpenWakesAsync();
+
+        // Over 30 minutes shows per-hour rate; under 30 minutes omits rate (uses WakeTotals.PerHour).
+        Assert.AreEqual(("12 wakes in 2 h 10 min", "5.5 per hour", "GPU on 18% of the time"),
+            (vm.Wakes.Normal!.Headline, vm.Wakes.Normal.Rate, vm.Wakes.Normal.Awake));
+        Assert.AreEqual(("1 wake in 14 min", "", "GPU on 2% of the time"),
+            (vm.Wakes.Parked!.Headline, vm.Wakes.Parked.Rate, vm.Wakes.Parked.Awake));
+        Assert.AreEqual("", vm.Wakes.WatchingNote);
         Assert.AreEqual("PhotoEditor", vm.Wakes.Wakes.Single().Text);
+
+        // TrackingStatus: weekday and time within the last 6 days; date and time ("g") at 7 days or older.
+        var sixLocal = localNow.AddDays(-6);
+        vm.Wakes.Apply(Counted(1, 10, 0, 0, tracking: true, watching: true, trackingSince: sixLocal.ToUniversalTime()));
+        Assert.AreEqual($"On since {sixLocal.ToString("dddd", System.Globalization.CultureInfo.CurrentCulture)} {sixLocal.ToString("t", System.Globalization.CultureInfo.CurrentCulture)}", vm.Wakes.TrackingStatus);
+
+        foreach (var olderLocal in new[] { localNow.AddDays(-7).AddHours(2), localNow.AddDays(-7), localNow.AddDays(-20) })
+        {
+            vm.Wakes.Apply(Counted(1, 10, 0, 0, tracking: true, watching: true, trackingSince: olderLocal.ToUniversalTime()));
+            Assert.AreEqual($"On since {olderLocal.ToString("g", System.Globalization.CultureInfo.CurrentCulture)}", vm.Wakes.TrackingStatus);
+        }
+
+        // Copy log works without WakeComparison, keeps "Counting since <g>.", and raw details stay only in the copied text.
+        vm.Wakes.Apply(Counted(12, 130, 1, 14, tracking: true, watching: true, trackingSince: now.AddHours(-1), normalAwakeSeconds: 1404, parkedAwakeSeconds: 17));
+        StringAssert.Contains(vm.Wakes.AsText(), $"Counting since {countedSince.ToLocalTime().ToString("g", System.Globalization.CultureInfo.CurrentCulture)}.");
         StringAssert.Contains(vm.Wakes.AsText(), "\tNormal\t13.5\tPhotoEditor\t\t");
-        vm.Wakes.Apply(new WakeReport { Log = new[] { new WakeEntry(DateTime.UtcNow, GpuMode.Parked, WakeCause.Driver, "HDAudBus", 13.5, CardPart.Audio), new WakeEntry(DateTime.UtcNow, GpuMode.Parked, WakeCause.Unknown, null, 13.5, CardPart.Slot, "no stack") } });
+        vm.Wakes.Apply(new WakeReport
+        {
+            Tracking = true,
+            Watching = false,
+            TrackingSince = now.AddHours(-1),
+            Since = countedSince,
+            Log = new[]
+            {
+                new WakeEntry(DateTime.UtcNow, GpuMode.Parked, WakeCause.Driver, "HDAudBus", 13.5, CardPart.Audio),
+                new WakeEntry(DateTime.UtcNow, GpuMode.Parked, WakeCause.Unknown, null, 13.5, CardPart.Slot, "no stack"),
+            },
+        });
+        Assert.AreEqual(("Not watched yet", "", ""), (vm.Wakes.Normal!.Headline, vm.Wakes.Normal.Rate, vm.Wakes.Normal.Awake));
+        Assert.AreEqual(("Not watched yet", "", ""), (vm.Wakes.Parked!.Headline, vm.Wakes.Parked.Rate, vm.Wakes.Parked.Awake));
+        StringAssert.Contains(vm.Wakes.WatchingNote, "Windows does not say when the GPU turns on");
         StringAssert.Contains(vm.Wakes.AsText(), "\tA driver: HDAudBus\tSound\t");
         StringAssert.Contains(vm.Wakes.AsText(), "\tNot known\tSlot\tno stack");
         Assert.IsFalse(vm.Wakes.Wakes.Any(w => w.Text.Contains("stack")), "only in the copied log");
 
-        await vm.Wakes.ResetCommand.ExecuteAsync();
-        Assert.AreEqual(0, client.SentCommands.Count(c => c.Command == Command.ResetWakes));
-        (answer, client.NextWakes) = (true, new WakeReport { Watching = false, Since = DateTime.UtcNow });
-        await vm.Wakes.ResetCommand.ExecuteAsync();
-        Assert.AreEqual(1, client.SentCommands.Count(c => c.Command == Command.ResetWakes));
-        Assert.AreEqual(("0 wakes", false), (vm.Wakes.Normal!.Count, vm.Wakes.HasWakes));
-        StringAssert.Contains(vm.Wakes.WatchingNote, "Nothing is being counted");
+        // Off with no results explains what tracking does and mentions processor time.
+        StringAssert.Contains(WakesViewModel.OffEmptyNote.ToLowerInvariant(), "processor time");
+        StringAssert.Contains(WakesViewModel.CompareNote, "Wakes depend on what you do");
 
+        // Timeout on refresh surfaces ErrorBanner.
         client.Responder = (_, _) => throw new TimeoutException();
         await vm.LookAtWakesAsync();
         Assert.IsTrue(vm.Wakes.HasErrorBanner);
+    }
+
+    [TestMethod]
+    public async Task ClearingWakesRequiresAYesAndKeepsTheSwitch()
+    {
+        var since = new DateTime(2026, 12, 29, 14, 10, 0, DateTimeKind.Utc);
+        var client = new StubServiceClient { NextWakes = Counted(12, 130, 0, 0, tracking: true, watching: true, trackingSince: since) };
+        var answer = false;
+        string? asked = null;
+        using var vm = new MainViewModel(client, new StubScreenAwakeController(), new StubProcessCloser(), new StubExternalLauncher(), dispatch: a => a(), confirm: q =>
+        {
+            asked = q;
+            return answer;
+        });
+        client.EmitStatus(In(ServiceState.Parked));
+        await vm.OpenWakesAsync();
+
+        await vm.Wakes.ClearCommand.ExecuteAsync();
+        Assert.AreEqual(0, client.SentCommands.Count(c => c.Command == Command.ResetWakes));
+        StringAssert.Contains(asked!, "Clear");
+        Assert.IsFalse(asked!.Contains("Start anew"));
+
+        answer = true;
+        client.NextWakes = new WakeReport { Tracking = true, TrackingSince = since, Watching = true, Since = DateTime.UtcNow };
+        await vm.Wakes.ClearCommand.ExecuteAsync();
+        Assert.AreEqual(1, client.SentCommands.Count(c => c.Command == Command.ResetWakes));
+        Assert.AreEqual(0, client.SentCommands.Count(c => c.Command is Command.TrackWakes or Command.StopTrackingWakes), "Clear does not change the switch");
+        Assert.IsTrue(vm.Wakes.IsTracking, "switch stays on after Clear");
+        Assert.AreEqual(("Not watched yet", false, false), (vm.Wakes.Normal!.Headline, vm.Wakes.HasWakes, vm.Wakes.HasResults));
+
+        // While off with earlier results, Clear empties them, shows the off-empty note, and keeps the switch off.
+        vm.Wakes.Apply(Counted(5, 60, 0, 0, tracking: false, watching: false));
+        client.NextWakes = new WakeReport { Tracking = false, Watching = false, Since = DateTime.UtcNow };
+        await vm.Wakes.ClearCommand.ExecuteAsync();
+        Assert.AreEqual(2, client.SentCommands.Count(c => c.Command == Command.ResetWakes));
+        Assert.AreEqual(0, client.SentCommands.Count(c => c.Command is Command.TrackWakes or Command.StopTrackingWakes));
+        Assert.IsFalse(vm.Wakes.IsTracking);
+        Assert.IsTrue(vm.Wakes.ShowOffEmptyNote);
+        Assert.IsFalse(vm.Wakes.ShowResults);
+    }
+
+    [TestMethod]
+    public async Task OverviewShowsTrackingLineOnlyWhileTracksWakesIsTrueAndRaisesNoNotification()
+    {
+        var (vm, client, _, _, _) = CreateVm();
+        using var _ = vm;
+        var notices = new List<AppNotice>();
+        vm.NoticeRaised += notices.Add;
+
+        var off = In(ServiceState.Normal);
+        off.TracksWakes = false;
+        client.EmitStatus(off);
+        Assert.IsFalse(vm.TracksWakes);
+
+        var on = In(ServiceState.Normal);
+        on.TracksWakes = true;
+        client.EmitStatus(on);
+        Assert.IsTrue(vm.TracksWakes);
+        Assert.AreEqual(0, notices.Count, "no notification for wake tracking");
+
+        await vm.OpenWakesCommand.ExecuteAsync();
+        Assert.AreEqual(AppPage.Wakes, vm.ActivePage);
+        Assert.AreEqual(1, client.SentCommands.Count(c => c.Command == Command.GetWakes));
+
+        client.EmitStatus(off);
+        Assert.IsFalse(vm.TracksWakes);
+        Assert.AreEqual(0, notices.Count);
+
+        client.EmitStatus(on);
+        client.EmitConnectionState(ServiceConnectionState.Disconnected);
+        Assert.IsFalse(vm.TracksWakes);
+    }
+
+    [TestMethod]
+    public void NoWakeVerdictTypesRemainInApp()
+    {
+        var types = typeof(WakesViewModel).Assembly.GetTypes().Select(t => t.Name).ToList();
+        CollectionAssert.DoesNotContain(types, "WakeComparison");
+        CollectionAssert.DoesNotContain(types, "WakeComparisonView");
+        CollectionAssert.DoesNotContain(types, "ShareBar");
     }
 
     [TestMethod]

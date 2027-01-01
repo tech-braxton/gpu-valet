@@ -17,11 +17,12 @@ internal sealed class StubServiceClient : IServiceClient
     public ServiceConnectionState ConnectionState { get; private set; } = ServiceConnectionState.Connected;
     public List<(Command Command, int? Consent)> SentCommands { get; } = new();
     public Func<Command, int?, CommandReply>? Responder { get; set; }
+    public Func<Command, int?, Task<CommandReply>>? AsyncResponder { get; set; }
     public Status NextStatus { get; set; } = new() { State = ServiceState.Normal, ServiceVersion = "0.1.0-test", Signing = SigningRoute.LocalCertificate };
     public Readiness NextReadiness { get; set; } = new(FirmwareHint.LooksSupported, Array.Empty<ReadinessItem>());
     public GpuUsers NextGpuUsers { get; set; } = new(false, Array.Empty<GpuUser>());
     public Diagnostics NextDiagnostics { get; set; } = new(new[] { new KeyValuePair<string, string>("Summary", "OK") });
-    public WakeReport NextWakes { get; set; } = new() { Watching = true, Since = new DateTime(2026, 12, 28, 8, 0, 0, DateTimeKind.Utc) };
+    public WakeReport NextWakes { get; set; } = new() { Since = new DateTime(2026, 12, 28, 8, 0, 0, DateTimeKind.Utc) };
 
     public event Action<ServiceConnectionState>? ConnectionStateChanged;
     public event Action<Status>? StatusReceived;
@@ -43,6 +44,10 @@ internal sealed class StubServiceClient : IServiceClient
     public Task<CommandReply> SendAsync(Command command, int? consent = null, CancellationToken cancel = default)
     {
         SentCommands.Add((command, consent));
+        if (AsyncResponder != null)
+        {
+            return AsyncResponder(command, consent);
+        }
         if (Responder != null)
         {
             return Task.FromResult(Responder(command, consent));
@@ -100,6 +105,12 @@ internal sealed class StubServiceClient : IServiceClient
 
     public async Task<Refusal> ResetWakesAsync(CancellationToken cancel = default) =>
         (await SendAsync(Command.ResetWakes, null, cancel)).Refusal;
+
+    public async Task<Refusal> TrackWakesAsync(CancellationToken cancel = default) =>
+        (await SendAsync(Command.TrackWakes, null, cancel)).Refusal;
+
+    public async Task<Refusal> StopTrackingWakesAsync(CancellationToken cancel = default) =>
+        (await SendAsync(Command.StopTrackingWakes, null, cancel)).Refusal;
 
     public async Task<Refusal> StartTrialAsync(int consentVersion, CancellationToken cancel = default) =>
         (await SendAsync(Command.StartTrial, consentVersion, cancel)).Refusal;

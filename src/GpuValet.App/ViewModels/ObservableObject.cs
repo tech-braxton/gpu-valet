@@ -51,25 +51,27 @@ public sealed class AsyncRelayCommand : ICommand
 {
     private readonly Func<Task> _execute;
     private readonly Func<bool>? _canExecute;
+    private readonly bool _disableWhileRunning;
     private bool _running;
 
-    public AsyncRelayCommand(Func<Task> execute, Func<bool>? canExecute = null)
+    public AsyncRelayCommand(Func<Task> execute, Func<bool>? canExecute = null, bool disableWhileRunning = true)
     {
         _execute = execute ?? throw new ArgumentNullException(nameof(execute));
         _canExecute = canExecute;
+        _disableWhileRunning = disableWhileRunning;
     }
 
     public event EventHandler? CanExecuteChanged;
 
-    public bool CanExecute(object? parameter) => !_running && (_canExecute?.Invoke() ?? true);
+    public bool CanExecute(object? parameter) => (!_running || !_disableWhileRunning) && (_canExecute?.Invoke() ?? true);
 
     public void Execute(object? parameter) => _ = ExecuteAsync();
 
     public async Task ExecuteAsync()
     {
-        if (!CanExecute(null)) return;
+        if (_running || !CanExecute(null)) return;
         _running = true;
-        RaiseCanExecuteChanged();
+        if (_disableWhileRunning) RaiseCanExecuteChanged();
         try
         {
             await _execute();
@@ -77,7 +79,7 @@ public sealed class AsyncRelayCommand : ICommand
         finally
         {
             _running = false;
-            RaiseCanExecuteChanged();
+            if (_disableWhileRunning) RaiseCanExecuteChanged();
         }
     }
 

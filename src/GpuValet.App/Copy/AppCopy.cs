@@ -488,7 +488,7 @@ public static class AppCopy
                 currentState == ServiceState.Normal
                     ? "Your GPU turned off, stayed off while parked, and came back normally."
                     : $"Your GPU turned off and stayed off while parked. {returnNote}",
-                nextAfterFinish ?? "You can now use Park GPU whenever you want. The Wakes page shows over time whether it helps on your laptop.",
+                nextAfterFinish ?? "You can now use Park GPU whenever you want. To see what wakes the GPU, turn on wake tracking on the Wakes page.",
                 currentState == ServiceState.Normal ? StatusBadgeKind.ParkedOff : StatusBadgeKind.Warning),
             TrialVerdict.DoesNotWork => new CopyMessage(
                 "Parking does not work on this laptop.",
@@ -564,7 +564,7 @@ public static class AppCopy
         "Install the driver again from NVIDIA or your laptop maker before or after selecting Bring back GPU.",
         StatusBadgeKind.Error);
 
-    public const string ResetWakesQuestion = "This deletes the wake count and its log for both states. Start anew?";
+    public const string ClearWakesQuestion = "Clear the recorded wakes and log for both states? Tracking stays as it is.";
 
     public static string ModeName(GpuMode mode) => mode == GpuMode.Parked ? "Parked" : "Normal";
 
