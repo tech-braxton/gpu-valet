@@ -85,6 +85,16 @@ internal sealed class Valet
                 case Command.ResetWakes:
                     _wakes?.Reset();
                     return Reply.Accept(r.Id);
+                case Command.TrackWakes:
+                    if (_wakes == null) return Reply.Refuse(r.Id, Refusal.Failed);
+                    _wakes.StartTracking();
+                    Announce();
+                    return Reply.Accept(r.Id);
+                case Command.StopTrackingWakes:
+                    if (_wakes == null) return Reply.Refuse(r.Id, Refusal.Failed);
+                    _wakes.StopTracking();
+                    Announce();
+                    return Reply.Accept(r.Id);
                 default:
                     var refusal = Start(r.Command, r.Consent);
                     return refusal == Refusal.None ? Reply.Accept(r.Id) : Reply.Refuse(r.Id, refusal);
@@ -529,6 +539,7 @@ internal sealed class Valet
                 GpuName = GpuName(trial), TrialPassed = passed, Verdict = verdict,
                 TrialTurnedOff = last?.TurnedOff, TrialAsked = last?.Asked, TrialWoke = last?.Woke,
                 PausedForUpdate = _w.Pause.Load() != null, UpdateFinished = _updateFinished, OriginalDriverMissing = _missing,
+                TracksWakes = _wakes?.Tracking == true,
                 ServiceVersion = _version, Signing = _w.Package.Route, Order = ++_order,
             };
             if (_battery != null) (s.OnCharger, s.BatteryPercent, s.Watts) = (_battery.OnCharger, _battery.Percent, _battery.OnCharger ? null : Round(_battery.Watts));

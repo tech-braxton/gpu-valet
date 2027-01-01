@@ -107,6 +107,7 @@ internal sealed class ValetService : ServiceBase
         StopCounting();
     }
 
+    /// <summary>Stops the trace if tracking is on, keeping the switch for the next start.</summary>
     private void StopCounting()
     {
         try { _wakes?.Stop(); }

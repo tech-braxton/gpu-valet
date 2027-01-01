@@ -69,8 +69,8 @@ internal interface IWakeFile
 }
 
 /// <summary>
-/// Counts how often the GPU is turned on, with NVIDIA's driver and while parked, and finds out by what. It only listens to
-/// what Windows says, so it never wakes the GPU. Calls from any thread are fine.
+/// Counts how often the GPU is turned on, with NVIDIA's driver and while parked, and finds out by what. It listens only
+/// while switched on and never wakes the GPU. Calls from any thread are fine.
 /// </summary>
 internal sealed class WakeTracker
 {
@@ -89,13 +89,16 @@ internal sealed class WakeTracker
     private readonly Func<int, string?> _nameOf;
     private readonly Func<ulong[], IReadOnlyList<string>> _where;
     private readonly int _ownPid;
-    private readonly object _gate = new(), _starting = new();
+    // Lock order: _starting, then _saving, then _gate. Never call IPowerEvents.Start or Stop with _gate held.
+    private readonly object _gate = new(), _starting = new(), _saving = new();
 
     // What was counted
     private DateTime _since;
     private WakeTotals _normal = new(), _parked = new();
     private Dictionary<(GpuMode, WakeCause, string?), int> _reasons = new();
     private readonly List<Wake> _wakes = new();      // oldest first
+    private volatile bool _tracking;
+    private DateTime? _trackingSince;
 
     // What is known now. All times are those of the events, which come late.
     private string _gpu = "", _slot = "";
@@ -113,8 +116,9 @@ internal sealed class WakeTracker
     private (DateTime Utc, CardPart? Part) _scan;            // null: a device that is not on the card
     private (PowerEvent Event, CardPart Part)? _first;       // since the card went off
 
-    private bool _pcSleeps, _stopped, _failed, _changed, _wakeSinceSave;
+    private bool _pcSleeps, _stopped, _failed, _stopFailed, _leftoverStopped, _changed, _wakeSinceSave;
     private DateTime _tried, _saved;
+    private long _saveOrder;
 
     private sealed class Wake
     {
@@ -135,11 +139,17 @@ internal sealed class WakeTracker
         _at = _saved = _since = _utcNow();
         if (file.Load() is not { } before) return;
         (_since, _normal, _parked) = (before.Since, before.Normal, before.Parked);
+        _tracking = before.Tracking;
+        _trackingSince = before.Tracking ? before.TrackingSince : null;
+        _leftoverStopped = before.Tracking;
         foreach (var r in before.Reasons) _reasons[(r.Mode, r.Cause, r.Name)] = r.Count;
         _wakes.AddRange(before.Log.Reverse().Select(e => new Wake { Start = e.Time, Mode = e.Mode, Cause = e.Cause, Name = e.Name, Seconds = e.Seconds, First = e.First, Details = e.Details }));
     }
 
     // ---------------------------------------------------------------- from the service
+
+    /// <summary>True while wake tracking is switched on. Lock-free so Status can read it under Valet's gate.</summary>
+    public bool Tracking => _tracking;
 
     /// <summary>The GPU, its slot, and whatever else sits there.</summary>
     public void SetCard(IReadOnlyList<CardDevice> card)
@@ -159,30 +169,91 @@ internal sealed class WakeTracker
         {
             if (_asked == mode) return;
             _asked = mode;
-            if (!_pcSleeps) _modes.Enqueue((_utcNow(), mode));      // events from before this moment are still on their way
+            if (_tracking && !_pcSleeps) _modes.Enqueue((_utcNow(), mode));      // events from before this moment are still on their way
         }
     }
 
     /// <summary>The PC goes to sleep: nothing is counted until it wakes up.</summary>
-    public void PcSleeps() { lock (_gate) { _pcSleeps = true; _modes.Enqueue((_utcNow(), null)); } }
+    public void PcSleeps() { lock (_gate) { _pcSleeps = true; if (_tracking) _modes.Enqueue((_utcNow(), null)); } }
     public void PcWokeUp()
     {
         lock (_gate)
         {
             _resumed = _utcNow();
-            if (_pcSleeps) _modes.Enqueue((_resumed, _asked));
+            if (_pcSleeps && _tracking) _modes.Enqueue((_resumed, _asked));
             _pcSleeps = false;
+        }
+    }
+
+    /// <summary>Switches tracking on, saves it, and starts listening right away.</summary>
+    public void StartTracking()
+    {
+        lock (_starting)
+        {
+            WakeReport? save = null;
+            long order = 0;
+            lock (_gate)
+            {
+                if (_stopped) return;
+                if (_tracking)
+                {
+                    if (_events.IsRunning) return;
+                    _tried = default;
+                }
+                else
+                {
+                    var now = _utcNow();
+                    _tracking = true;
+                    _trackingSince = now;
+                    (_tried, _failed) = (default, false);
+                    _at = now;
+                    _mode = _pcSleeps ? null : _asked;
+                    _modes.Clear();
+                    (_saved, _changed, _wakeSinceSave) = (now, false, false);
+                    (save, order) = (Fitting(), ++_saveOrder);
+                }
+            }
+            if (save != null) Save(save, order);
+            StartIfNeeded();
+        }
+    }
+
+    /// <summary>Stops listening, closes the totals, forgets what was only known while listening, and saves.</summary>
+    public void StopTracking()
+    {
+        lock (_starting)
+        {
+            lock (_gate) if (_stopped || !_tracking) return;
+            // Stop with _tracking still on and without _gate, so events already handed over are still counted.
+            StopEvents();
+            WakeReport last;
+            long order;
+            lock (_gate)
+            {
+                if (_stopped || !_tracking) return;
+                var now = _utcNow();
+                GoOn(now);
+                _tracking = false;
+                _trackingSince = null;
+                ForgetLive();
+                (_failed, _saved, _changed, _wakeSinceSave) = (false, now, false, false);
+                (last, order) = (Fitting(), ++_saveOrder);
+            }
+            _log.Write("Stopped counting what wakes the GPU");
+            Save(last, order);
         }
     }
 
     /// <summary>Every 30 seconds or more often.</summary>
     public void Tick()
     {
-        StartIfNeeded();
+        if (_tracking) StartIfNeeded();
+        else StopLeftoverIfNeeded();
         WakeReport? save = null;
+        long order = 0;
         lock (_gate)
         {
-            if (_stopped) return;
+            if (_stopped || !_tracking) return;
             var now = _utcNow();
             GoOn(now.AddSeconds(-Late));
             if (_events.IsRunning)
@@ -193,18 +264,18 @@ internal sealed class WakeTracker
             var since = (now - _saved).TotalSeconds;
             if (_changed && (since < 0 || since >= (_wakeSinceSave ? SaveAfterWake : SaveAnyway)))
             {
-                (save, _saved, _changed, _wakeSinceSave) = (Fitting(), now, false, false);
+                (save, _saved, _changed, _wakeSinceSave, order) = (Fitting(), now, false, false, ++_saveOrder);
             }
         }
-        if (save != null) Save(save);
+        if (save != null) Save(save, order);
     }
 
     public WakeReport Read()
     {
-        _events.Flush();
+        if (_tracking) _events.Flush();
         lock (_gate)
         {
-            GoOn(_utcNow().AddSeconds(-Late));
+            if (_tracking) GoOn(_utcNow().AddSeconds(-Late));
             return Fitting();
         }
     }
@@ -222,32 +293,47 @@ internal sealed class WakeTracker
     public void Reset()
     {
         WakeReport empty;
+        long order;
         lock (_gate)
         {
-            GoOn(_utcNow().AddSeconds(-Late));
+            if (_tracking) GoOn(_utcNow().AddSeconds(-Late));
             (_normal, _parked, _reasons) = (new(), new(), new());
             _wakes.Clear();
             _now = null;
             // What happened before belongs to the old count, also if Windows tells about it only now.
             _since = _saved = _at = _utcNow();
             (_changed, _wakeSinceSave) = (false, false);
-            empty = Report(0);
+            (empty, order) = (Report(0), ++_saveOrder);
         }
-        Save(empty);
+        Save(empty, order);
     }
 
+    /// <summary>For service shutdown: stops the trace if running, keeps the switch, and saves.</summary>
     public void Stop()
     {
-        WakeReport last;
-        lock (_gate)
+        lock (_starting)
         {
-            if (_stopped) return;
-            _stopped = true;
-            GoOn(_utcNow());
-            last = Fitting();
+            bool tracking, needStop;
+            lock (_gate)
+            {
+                if (_stopped) return;
+                (tracking, needStop) = (_tracking, _tracking || !_leftoverStopped);
+            }
+            if (needStop) StopEvents();
+            WakeReport? last = null;
+            long order = 0;
+            lock (_gate)
+            {
+                if (_stopped) return;
+                _stopped = true;
+                if (tracking)
+                {
+                    GoOn(_utcNow());
+                    (last, order) = (Fitting(), ++_saveOrder);
+                }
+            }
+            if (last != null) Save(last, order);
         }
-        lock (_starting) _events.Stop();
-        Save(last);
     }
 
     private void StartIfNeeded()
@@ -257,34 +343,84 @@ internal sealed class WakeTracker
             lock (_gate)
             {
                 var now = _utcNow();
-                if (_stopped || _events.IsRunning || _tried != default && (now - _tried).TotalSeconds is >= 0 and < TryAgain) return;
+                if (_stopped || !_tracking || _events.IsRunning || _tried != default && (now - _tried).TotalSeconds is >= 0 and < TryAgain) return;
                 _tried = now;
                 _devices.Clear();
-                (_awake, _now, _alive) = (null, null, default);
+                (_awake, _now, _at, _alive) = (null, null, now, now.AddSeconds(Alive));
             }
             try
             {
                 _events.Start(Seen);
                 _log.Write("Counting what wakes the GPU");
-                _failed = false;
+                lock (_gate) (_failed, _leftoverStopped) = (false, true);
             }
             catch (Exception e)      // counting is an extra: whatever goes wrong here must not stop the service
             {
-                if (!_failed) _log.Write($"What wakes the GPU cannot be counted: {e.GetType().Name}: {e.Message}");
-                _failed = true;
+                lock (_gate)
+                {
+                    _alive = default;
+                    if (!_failed) _log.Write($"What wakes the GPU cannot be counted: {e.GetType().Name}: {e.Message}");
+                    _failed = true;
+                }
             }
         }
     }
 
-    private void Save(WakeReport report)
+    /// <summary>A trace session outlives a killed process. While tracking is off, stop any leftover once.</summary>
+    private void StopLeftoverIfNeeded()
     {
-        try { _file.Save(report); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _log.Write("The wake count could not be saved: " + e.Message); }
+        lock (_starting)
+        {
+            lock (_gate) if (_stopped || _tracking || _leftoverStopped) return;
+            StopEvents();
+        }
+    }
+
+    /// <summary>Call with _starting held and without _gate.</summary>
+    private void StopEvents()
+    {
+        try
+        {
+            _events.Stop();
+            lock (_gate) (_leftoverStopped, _stopFailed) = (true, false);
+        }
+        catch (Exception e)
+        {
+            lock (_gate)
+            {
+                _leftoverStopped = false;
+                if (!_stopFailed) _log.Write($"What wakes the GPU could not be stopped: {e.GetType().Name}: {e.Message}");
+                _stopFailed = true;
+            }
+        }
+    }
+
+    /// <summary>Call with _gate held. Keeps the card, mode asked by the service, and counts.</summary>
+    private void ForgetLive()
+    {
+        _devices.Clear();
+        _programs.Clear();
+        _ended.Clear();
+        _modes.Clear();
+        (_mode, _slotSleeps, _awake, _now, _first) = (null, false, null, null, null);
+        (_alive, _need, _lastOn, _driverStarted, _parkedSince) = (default, default, default, default, default);
+        (_ask, _management, _started, _scan) = (default, default, default, default);
+    }
+
+    private void Save(WakeReport report, long order)
+    {
+        lock (_saving)
+        {
+            lock (_gate) if (order != _saveOrder) return;
+            try { _file.Save(report); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _log.Write("The wake count could not be saved: " + e.Message); }
+        }
     }
 
     private WakeReport Report(int most) => new()
     {
-        Watching = _events.IsRunning && _awake != null, Since = _since,
+        Tracking = _tracking, TrackingSince = _trackingSince,
+        Watching = _tracking && _events.IsRunning && _awake != null, Since = _since,
         Normal = Copy(_normal), Parked = Copy(_parked),
         Reasons = _reasons.OrderByDescending(r => r.Value).ThenBy(r => r.Key.Item3, StringComparer.OrdinalIgnoreCase).Take(MaxReasons)
             .Select(r => new WakeReason(r.Key.Item1, r.Key.Item2, r.Key.Item3, r.Value)).Take(most < MaxLog ? Math.Max(20, most) : MaxReasons).ToList(),
@@ -329,7 +465,7 @@ internal sealed class WakeTracker
     {
         lock (_gate)
         {
-            if (_stopped) return;
+            if (_stopped || !_tracking) return;
             GoOn(e.Utc);
             switch (e.Kind)
             {
