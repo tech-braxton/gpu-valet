@@ -57,6 +57,8 @@ Steps 9 to 11 also show that the parked driver starts when its certificate is no
 - [ ] Narrator (`Ctrl+Win+Enter`) reads the buttons, the battery values and the parked state, and says by itself how parking goes.
 - [ ] A Windows contrast theme (`Left Alt+Left Shift+Print Screen`) keeps everything readable.
 - [ ] The tray icon is easy to see on a light and on a dark taskbar.
+- [ ] Start a trial, close the window and wait: a notification says how it ended, and selecting it opens the result.
+- [ ] A phone reads the QR code under **Help**, in the light and in the dark theme, and opens the recovery guide.
 
 ## If something fails
 

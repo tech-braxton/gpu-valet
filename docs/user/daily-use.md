@@ -9,6 +9,8 @@ Open GPU Valet from the Start menu or the notification area icon.
 
 ![GPU Valet Overview screen while the NVIDIA GPU is parked and off](images/overview-parked.png)
 
+If something stops parking, GPU Valet says so right above **Park GPU**: what it is, and what to do about it. Anything else worth knowing is listed below.
+
 ### What the parked states mean
 
 GPU Valet only reports what Windows confirms:
@@ -19,9 +21,9 @@ GPU Valet only reports what Windows confirms:
 
 ## Apps using the GPU
 
-If apps are still using the NVIDIA GPU, GPU Valet will refuse to park.
+If apps are still using the NVIDIA GPU, GPU Valet will refuse to park, and opens the list of those apps with the reason.
 
-1. Select **Apps using GPU**.
+1. Select **Apps using GPU**, if it is not open yet.
 2. Tick the apps you want to close. Nothing is ticked by default.
 3. Select **Ask selected apps to close**. GPU Valet asks each app to close normally and waits up to 20 seconds so it can ask you to save your work.
 4. If an app does not close normally, GPU Valet warns you that **unsaved work can be lost** before offering to force-close it, with **Keep apps open** highlighted.
@@ -39,6 +41,16 @@ Right-click the GPU Valet tray icon to see the current state, **Park GPU**, **Br
 - Clicking the window's **X** button hides GPU Valet to the tray.
 - Choosing **Exit** closes the tray app **without changing your GPU**. If your GPU is parked, it stays parked until you open GPU Valet again and bring it back.
 
+## Notifications
+
+When GPU Valet's window is not in front, a Windows notification tells you that:
+
+- something replaced the parked driver, so your GPU may be using power
+- your GPU needs attention, or Windows needs a restart
+- the trial has finished
+
+Select the notification to open GPU Valet. It has to be running, in the notification area at least. Windows can hold notifications back, for example while **Do not disturb** is on.
+
 ## NVIDIA driver updates
 
 ### Planned update (recommended)
@@ -53,7 +65,7 @@ If Windows Update or another installer replaces the parked driver while the GPU 
 
 ### If the original NVIDIA driver is missing
 
-If Windows removes the stored NVIDIA driver package while your GPU is parked, GPU Valet warns you that **Bring back** alone may not be enough. Download and install the driver again from NVIDIA or your laptop maker, then select **Bring back GPU**.
+If Windows removes the stored NVIDIA driver package while your GPU is parked, GPU Valet warns you that **Bring back** alone may not be enough. Select **Get the NVIDIA driver**, which opens NVIDIA's download page in your browser, or go to your laptop maker's support page. Install the driver, then select **Bring back GPU**.
 
 ## Command line
 

@@ -131,7 +131,8 @@ internal static class Program
         using var tray = new TrayController(
             viewModel,
             openWindow: () => app.Dispatcher.BeginInvoke(new Action(window.BringToFront)),
-            requestUserExit: () => app.Dispatcher.BeginInvoke(new Action(RequestUserExit)));
+            requestUserExit: () => app.Dispatcher.BeginInvoke(new Action(RequestUserExit)),
+            isWindowInFront: () => window.IsVisible && window.IsActive && window.WindowState != WindowState.Minimized);
 
         // Wire exit and activation handlers BEFORE creating Names.AppExitEvent so no startup signal is missed.
         // If a modal MessageBox or file dialog blocks the UI thread, the watchdog exits the process within ~1.5s.

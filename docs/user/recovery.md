@@ -1,6 +1,6 @@
 # Recovery
 
-Keep this page on your phone in case your laptop ever freezes or your NVIDIA GPU does not come back.
+Keep this page on your phone in case your laptop ever freezes or your NVIDIA GPU does not come back. GPU Valet shows a QR code for it before the trial, and under **Help**.
 
 ---
 

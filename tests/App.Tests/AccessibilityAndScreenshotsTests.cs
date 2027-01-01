@@ -41,6 +41,17 @@ public class AccessibilityAndScreenshotsTests
                 ConfigureOverviewReady(vm);
                 AssertAccessibilityAndKeyboard(root, "Overview");
 
+                // At the size that the window opens with, what is in the way and the button are both on the screen.
+                ConfigureOverviewInTheWay(vm);
+                AssertAccessibilityAndKeyboard(root, "Overview-InTheWay");
+                var opening = PrepareForRender(window, AppThemeMode.Light, window.Width, 520);      // 560 with the title bar
+                var main = FindVisualChildren<Button>(opening).Single(b => AutomationProperties.GetName(b) == "Park GPU" && IsEffectivelyVisible(b, opening));
+                var footer = opening.ActualHeight - 33;
+                var bottom = main.TransformToAncestor(opening).Transform(new Point(0, main.ActualHeight)).Y;
+                Assert.IsTrue(bottom <= footer, $"Park GPU ends at {bottom:0}, below the visible part ({footer:0}).");
+                StringAssert.Contains(AutomationProperties.GetHelpText(main), "PhotoEditor");
+                root = PrepareForRender(window, AppThemeMode.Light, 560, 740);
+
                 ConfigureTrialReadiness(vm);
                 AssertAccessibilityAndKeyboard(root, "Trial-Readiness");
 
@@ -105,9 +116,9 @@ public class AccessibilityAndScreenshotsTests
 
                 foreach (var (name, configure) in new (string, Action<MainViewModel>)[]
                 {
-                    ("first run", ConfigureOverviewFirstRun), ("ready", ConfigureOverviewReady), ("parked", ConfigureOverviewParkedOff), ("driver missing", ConfigureOverviewOriginalDriverMissing),
+                    ("first run", ConfigureOverviewFirstRun), ("ready", ConfigureOverviewReady), ("in the way", ConfigureOverviewInTheWay), ("parked", ConfigureOverviewParkedOff), ("driver missing", ConfigureOverviewOriginalDriverMissing),
                     ("replaced", ConfigureOverviewReplaced), ("update", ConfigureOverviewUpdateFinished), ("restart", ConfigureOverviewRestartNeeded), ("readiness", ConfigureTrialReadiness),
-                    ("consent", m => ConfigureTrialConsent(m, SigningRoute.LocalCertificate)), ("progress", ConfigureTrialProgress), ("result", ConfigureTrialResult), ("apps", ConfigureGpuUsers), ("help", ConfigureHelp),
+                    ("consent", m => ConfigureTrialConsent(m, SigningRoute.LocalCertificate)), ("progress", ConfigureTrialProgress), ("result", ConfigureTrialResult), ("apps", ConfigureGpuUsers), ("apps after a refusal", ConfigureGpuUsersAfterRefusal), ("help", ConfigureHelp),
                 })
                 {
                     configure(vm);
@@ -444,6 +455,7 @@ public class AccessibilityAndScreenshotsTests
         {
             ("main-first-run", ConfigureOverviewFirstRun, 980),
             ("main-normal", ConfigureOverviewReady, 590),
+            ("main-in-the-way", ConfigureOverviewInTheWay, 560),
             ("main-parked-off", ConfigureOverviewParkedOff, 590),
             ("main-parked-turning-off", ConfigureOverviewParkedTurningOff, 590),
             ("main-driver-missing", ConfigureOverviewOriginalDriverMissing, 660),
@@ -452,11 +464,12 @@ public class AccessibilityAndScreenshotsTests
             ("main-restart-needed", ConfigureOverviewRestartNeeded, 660),
             ("main-disconnected", ConfigureOverviewDisconnected, 560),
             ("trial-readiness", ConfigureTrialReadiness, 820),
-            ("trial-consent-local", vm => ConfigureTrialConsent(vm, SigningRoute.LocalCertificate), 880),
+            ("trial-consent-local", vm => ConfigureTrialConsent(vm, SigningRoute.LocalCertificate), 1100),
             ("trial-progress", ConfigureTrialProgress, 580),
             ("trial-result", ConfigureTrialResult, 540),
             ("gpu-users", ConfigureGpuUsers, 760),
-            ("help-recovery", ConfigureHelp, 1340),
+            ("gpu-users-refused", ConfigureGpuUsersAfterRefusal, 680),
+            ("help-recovery", ConfigureHelp, 1560),
         };
 
         var themes = new (string Label, AppThemeMode Mode)[]
@@ -680,6 +693,17 @@ public class AccessibilityAndScreenshotsTests
         vm.ApplyReadiness(new Readiness(FirmwareHint.LooksSupported, Array.Empty<ReadinessItem>()));
     }
 
+    private static void ConfigureOverviewInTheWay(MainViewModel vm)
+    {
+        ConfigureOverviewReady(vm);
+        vm.ApplyReadiness(new Readiness(FirmwareHint.LooksSupported, new[]
+        {
+            new ReadinessItem(ReadinessCode.AppsUsingGpu, Severity.BlocksParking, "PhotoEditor"),
+            new ReadinessItem(ReadinessCode.DisplayOnGpu, Severity.BlocksParking, "External monitor"),
+            new ReadinessItem(ReadinessCode.UsbControllerOnGpu, Severity.Notice),
+        }));
+    }
+
     private static void ConfigureOverviewParkedOff(MainViewModel vm)
     {
         vm.ActivePage = AppPage.Overview;
@@ -892,6 +916,24 @@ public class AccessibilityAndScreenshotsTests
         }));
         vm.GpuUsers.SetForceConfirmationForPreview("PhotoEditor");
         vm.ActivePage = AppPage.GpuUsers;
+    }
+
+    private static void ConfigureGpuUsersAfterRefusal(MainViewModel vm)
+    {
+        ConfigureGpuUsers(vm);
+        vm.GpuUsers.ClearForceConfirmation();
+        foreach (var user in vm.GpuUsers.Users) user.IsSelected = false;
+        vm.ApplyStatusDirect(new Status
+        {
+            State = ServiceState.Normal,
+            TrialPassed = true,
+            LastOperation = OperationKind.Park,
+            LastOutcome = Outcome.Failed,
+            LastRefusal = Refusal.GpuInUse,
+            LastFinished = new DateTime(2026, 12, 28, 9, 0, 0, DateTimeKind.Utc),
+            GpuName = "NVIDIA GeForce RTX 4070 Laptop GPU",
+            ServiceVersion = "0.1.0",
+        });
     }
 
     private static void ConfigureHelp(MainViewModel vm)

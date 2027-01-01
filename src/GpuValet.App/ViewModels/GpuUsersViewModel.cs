@@ -79,6 +79,11 @@ public sealed class GpuUsersViewModel : ObservableObject
 
     public ObservableCollection<GpuUserItemViewModel> Users { get; }
 
+    /// <summary>After a new answer about which apps use the GPU, and after apps were closed here.</summary>
+    public event Action? UsersChanged;
+    /// <summary>Windows' own programs do not stop the GPU from being parked.</summary>
+    public bool HasAppsInTheWay => Users.Any(u => !u.IsSystem);
+
     public AsyncRelayCommand RefreshCommand { get; }
     public AsyncRelayCommand CloseSelectedCommand { get; }
     public AsyncRelayCommand ForceCloseCommand { get; }
@@ -196,6 +201,7 @@ public sealed class GpuUsersViewModel : ObservableObject
         }
 
         RefreshCommandStates();
+        UsersChanged?.Invoke();
     }
 
     public async Task RefreshAsync()
@@ -288,6 +294,7 @@ public sealed class GpuUsersViewModel : ObservableObject
         {
             IsClosing = false;
         }
+        UsersChanged?.Invoke();
     }
 
     public async Task ForceClosePendingAsync()
@@ -322,6 +329,7 @@ public sealed class GpuUsersViewModel : ObservableObject
         {
             IsClosing = false;
         }
+        UsersChanged?.Invoke();
     }
 
     /// <summary>An app that is no longer ticked is never forced to close, and the warning no longer names it.</summary>

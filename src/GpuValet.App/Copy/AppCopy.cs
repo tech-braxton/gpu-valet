@@ -38,6 +38,10 @@ public sealed class CopyMessage
 /// </summary>
 public static class AppCopy
 {
+    /// <summary>For people who see the app for the first time, before anything asks them to do something.</summary>
+    public const string WhatParkingDoes =
+        "Some apps keep waking your NVIDIA GPU, and that uses battery. Parking stops them from waking it, so it can stay off until you bring it back.";
+
     public static CopyMessage ForState(
         ServiceState state,
         ParkedDetail parkedDetail,
@@ -68,9 +72,9 @@ public static class AppCopy
                 if (!trialPassed)
                 {
                     return new CopyMessage(
-                        "Your NVIDIA GPU is active and ready for a quick trial.",
-                        "Run the 8-minute trial on battery first so GPU Valet can confirm parking works on this laptop.",
-                        "Select Start trial to check readiness and begin.",
+                        "Your NVIDIA GPU is active.",
+                        WhatParkingDoes,
+                        "Start with the 8-minute trial on battery. It shows whether parking works on this laptop.",
                         StatusBadgeKind.Normal);
                 }
                 return new CopyMessage(
@@ -209,7 +213,7 @@ public static class AppCopy
         Refusal.NotReady => new CopyMessage(
             "Your laptop is not ready right now.",
             "One or more checks are blocking this action.",
-            "Review the items listed under What is in the way and fix them before trying again.",
+            "Fix what is listed below as in the way, then try again.",
             StatusBadgeKind.Warning),
         Refusal.TrialNeeded => new CopyMessage(
             "Run the trial before parking.",
@@ -224,7 +228,7 @@ public static class AppCopy
         Refusal.GpuInUse => new CopyMessage(
             "Apps are still using the NVIDIA GPU.",
             "GPU Valet cannot park the GPU while programs are using it.",
-            "Open Apps using GPU to close the ones you choose, then try again.",
+            "Close the ones you choose under Apps using GPU, then try again.",
             StatusBadgeKind.Warning),
         Refusal.DisplayAttached => new CopyMessage(
             "A display is connected to the NVIDIA GPU.",
@@ -559,6 +563,45 @@ public static class AppCopy
         "Windows removed or replaced the stored NVIDIA driver package while the GPU was parked. Bring back may not be enough by itself.",
         "Install the driver again from NVIDIA or your laptop maker before or after selecting Bring back GPU.",
         StatusBadgeKind.Error);
+
+    /// <summary>Windows cuts off a notification's title after 63 characters, and its text after 255.</summary>
+    public const int MaxNotificationTitle = 63, MaxNotificationText = 255;
+
+    /// <summary>For a Windows notification, when nobody may be looking at the window. Null if the state is nothing to call the user for.</summary>
+    public static CopyMessage? ForNotification(ServiceState state, bool originalDriverMissing)
+    {
+        const string openForNextStep = "Open GPU Valet to see what to do next.";
+        return state switch
+        {
+            ServiceState.Replaced => new CopyMessage(
+                "Your NVIDIA GPU is no longer parked",
+                "Something, usually a driver update, replaced the parked driver. Your GPU may be using power.",
+                originalDriverMissing ? openForNextStep : "Open GPU Valet to park it again or bring it back.",
+                StatusBadgeKind.Warning),
+            ServiceState.RestartNeeded or ServiceState.NeedsAttention when originalDriverMissing => new CopyMessage(
+                "Your NVIDIA GPU could not come back",
+                "The original NVIDIA driver is missing from this PC.",
+                openForNextStep,
+                StatusBadgeKind.Error),
+            ServiceState.RestartNeeded => new CopyMessage(
+                "Windows needs a restart",
+                "GPU Valet cannot go on until then.",
+                "Save your work and choose Restart in the Start menu, not Shut down.",
+                StatusBadgeKind.Error),
+            ServiceState.NeedsAttention => new CopyMessage(
+                "Your NVIDIA GPU needs attention",
+                "GPU Valet could not confirm that the original driver came back.",
+                openForNextStep,
+                StatusBadgeKind.Error),
+            _ => null,
+        };
+    }
+
+    public static CopyMessage ForTrialNotification(CopyMessage verdict) =>
+        new("The trial has finished", verdict.Title, verdict.NextStep, verdict.Badge);
+
+    public static CopyMessage ForPageThatDidNotOpen(string reason, string instead) =>
+        new("Windows could not open that page.", reason, instead, StatusBadgeKind.Warning);
 
     public static IReadOnlyList<string> ConsentPoints(SigningRoute route) => Consent.Points(route);
 

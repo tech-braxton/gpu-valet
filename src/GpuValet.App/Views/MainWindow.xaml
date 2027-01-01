@@ -114,12 +114,87 @@
                 <Grid.RenderTransform>
                     <TranslateTransform x:Name="PageSlideTransform" Y="0" />
                 </Grid.RenderTransform>
-                <views:OverviewView Visibility="{Binding IsOverviewPage, Converter={StaticResource BoolToVis}}" />
-                <views:TrialWizardView DataContext="{Binding Trial}"
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- Refusal or last-outcome alert banner (semantic tint, icon, left bar). On Overview, and on the page that a refusal opens. -->
+                <Border Grid.Row="0"
+                        Tag="{Binding AlertBanner.Badge}"
+                        Style="{StaticResource SemanticSurfaceBorderStyle}"
+                        CornerRadius="11"
+                        Margin="0,0,0,14"
+                        Visibility="{Binding ShowAlertBanner, Converter={StaticResource BoolToVis}}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0"
+                                Width="3.5"
+                                Margin="10,12,0,12"
+                                CornerRadius="2"
+                                Tag="{Binding AlertBanner.Badge}"
+                                Style="{StaticResource SemanticAccentStripStyle}" />
+                        <StackPanel Grid.Column="1" Margin="14,14,16,14">
+                            <DockPanel LastChildFill="True">
+                                <Button DockPanel.Dock="Right"
+                                        Content="Dismiss"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        Command="{Binding DismissAlertCommand}"
+                                        AutomationProperties.Name="Dismiss notice"
+                                        Padding="11,4"
+                                        MinHeight="28"
+                                        Margin="10,0,0,0"
+                                        VerticalAlignment="Top" />
+                                <DockPanel VerticalAlignment="Center">
+                                    <Path DockPanel.Dock="Left"
+                                          Width="15"
+                                          Height="15"
+                                          Tag="{Binding AlertBanner.Badge}"
+                                          Style="{StaticResource SemanticGlyphPathStyle}"
+                                          Data="{Binding AlertBanner.Badge, Converter={StaticResource BadgeGeometry}}"
+                                          Margin="0,2,8,0"
+                                          VerticalAlignment="Top" />
+                                    <TextBlock views:Announcer.Text="{Binding AlertBanner.Title}"
+                                               Tag="{Binding AlertBanner.Badge}"
+                                               Style="{StaticResource SemanticTextStyle}"
+                                               FontSize="14"
+                                               FontWeight="SemiBold"
+                                               TextWrapping="Wrap"
+                                               VerticalAlignment="Center" />
+                                </DockPanel>
+                            </DockPanel>
+                            <TextBlock Text="{Binding AlertBanner.Detail}"
+                                       Tag="{Binding AlertBanner.Badge}"
+                                       Style="{StaticResource SemanticTextStyle}"
+                                       FontSize="13"
+                                       LineHeight="19"
+                                       TextWrapping="Wrap"
+                                       Margin="23,6,0,0" />
+                            <TextBlock Text="{Binding AlertBanner.NextStep}"
+                                       Tag="{Binding AlertBanner.Badge}"
+                                       Style="{StaticResource SemanticTextStyle}"
+                                       FontSize="13"
+                                       FontWeight="SemiBold"
+                                       LineHeight="19"
+                                       TextWrapping="Wrap"
+                                       Margin="23,6,0,0" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <views:OverviewView Grid.Row="1"
+                                    Visibility="{Binding IsOverviewPage, Converter={StaticResource BoolToVis}}" />
+                <views:TrialWizardView Grid.Row="1"
+                                       DataContext="{Binding Trial}"
                                        Visibility="{Binding DataContext.IsTrialPage, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
-                <views:GpuUsersView DataContext="{Binding GpuUsers}"
+                <views:GpuUsersView Grid.Row="1"
+                                    DataContext="{Binding GpuUsers}"
                                     Visibility="{Binding DataContext.IsGpuUsersPage, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
-                <views:HelpView DataContext="{Binding Help}"
+                <views:HelpView Grid.Row="1"
+                                DataContext="{Binding Help}"
                                 Visibility="{Binding DataContext.IsHelpPage, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
             </Grid>
         </ScrollViewer>

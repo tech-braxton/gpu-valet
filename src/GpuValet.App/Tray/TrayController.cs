@@ -10,7 +10,7 @@ using Microsoft.Win32;
 namespace GpuValet.App.Tray;
 
 /// <summary>
-/// Notification-area tray icon and menu: State label, Park, Bring back, Open, Exit.
+/// Notification-area tray icon and menu: State label, Park, Bring back, Open, Exit. Also shows Windows notifications.
 /// Automatically tracks Windows taskbar theme (Light/Dark/High Contrast) and system DPI icon size.
 /// </summary>
 internal sealed class TrayController : IDisposable
@@ -18,6 +18,7 @@ internal sealed class TrayController : IDisposable
     private readonly MainViewModel _viewModel;
     private readonly Action _openWindow;
     private readonly Action _requestUserExit;
+    private readonly Func<bool> _isWindowInFront;
 
     private readonly System.Windows.Threading.Dispatcher _dispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
     private readonly NotifyIcon _notifyIcon;
@@ -32,13 +33,15 @@ internal sealed class TrayController : IDisposable
     private TaskbarTheme? _lastTaskbarTheme;
     private int _lastIconSize;
     private Icon? _currentIcon;
+    private AppNotice? _lastNotice;
     private bool _disposed;
 
-    public TrayController(MainViewModel viewModel, Action openWindow, Action requestUserExit)
+    public TrayController(MainViewModel viewModel, Action openWindow, Action requestUserExit, Func<bool> isWindowInFront)
     {
         _viewModel = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
         _openWindow = openWindow ?? throw new ArgumentNullException(nameof(openWindow));
         _requestUserExit = requestUserExit ?? throw new ArgumentNullException(nameof(requestUserExit));
+        _isWindowInFront = isWindowInFront ?? throw new ArgumentNullException(nameof(isWindowInFront));
 
         _statusItem = new ToolStripMenuItem("GPU Valet") { Enabled = false };
         _parkItem = new ToolStripMenuItem("Park GPU", null, (_, _) => _ = _viewModel.ParkFromTrayAsync());
@@ -67,6 +70,13 @@ internal sealed class TrayController : IDisposable
             if (e.Button == MouseButtons.Left) _openWindow();
         };
 
+        _notifyIcon.BalloonTipClicked += (_, _) =>
+        {
+            if (_lastNotice != null) _viewModel.ActivePage = _lastNotice.Page;
+            _openWindow();
+        };
+
+        _viewModel.NoticeRaised += ShowNotice;
         _viewModel.StateRefreshed += Refresh;
         _viewModel.TrayActionFailed += _openWindow;      // it says there what went wrong
         SystemEvents.UserPreferenceChanged += OnSystemPreferenceChanged;
@@ -99,6 +109,21 @@ internal sealed class TrayController : IDisposable
         }
     }
 
+    /// <summary>Windows 11 shows it as a notification, and keeps it in the notification center. Not needed by somebody who looks at the window.</summary>
+    private void ShowNotice(AppNotice notice)
+    {
+        if (_disposed || _isWindowInFront()) return;
+        _lastNotice = notice;
+        var icon = notice.Message.Badge switch
+        {
+            StatusBadgeKind.Error => ToolTipIcon.Error,
+            StatusBadgeKind.Warning => ToolTipIcon.Warning,
+            _ => ToolTipIcon.Info,
+        };
+        // Windows decides itself for how long.
+        _notifyIcon.ShowBalloonTip(10000, notice.Message.Title, $"{notice.Message.Detail} {notice.Message.NextStep}", icon);
+    }
+
     private void OnSystemPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
     {
         RefreshOnUiThread();
@@ -119,6 +144,7 @@ internal sealed class TrayController : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        _viewModel.NoticeRaised -= ShowNotice;
         _viewModel.StateRefreshed -= Refresh;
         _viewModel.TrayActionFailed -= _openWindow;
         SystemEvents.UserPreferenceChanged -= OnSystemPreferenceChanged;

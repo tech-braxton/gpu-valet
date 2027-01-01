@@ -17,7 +17,7 @@ Every laptop model handles GPU power differently. The firmware pre-check (*Looks
 ## What happens during the trial
 
 1. GPU Valet checks readiness and shows what is in the way, if anything.
-2. You read every consent point and tick the box to agree.
+2. You read every consent point, scan the QR code to have the [recovery guide](recovery.md) on your phone, and tick the box to agree.
 3. GPU Valet measures your normal battery draw while idle.
 4. GPU Valet parks the NVIDIA GPU, waits for it to power down, and measures again.
 5. GPU Valet **always brings the NVIDIA GPU back** before finishing.
